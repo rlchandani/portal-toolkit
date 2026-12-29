@@ -71,9 +71,58 @@ class ReminderCommandsTest {
     @Test fun editingAVisibleReminderStartsNotPrivate() {
         val draft = ReminderDraft.of(Reminder("r1", "Vet", "p_maya", "Maya", 50L, seq = 3), board)
         assertEquals(ReminderDraft("r1", "Vet", "p_maya", 50L, private = false, base = 3), draft)
-        val gone = ReminderDraft.of(Reminder("r2", "Old", "p_gone"), board)
-        assertEquals("", gone.person)
         assertFalse(ReminderDraft(title = " ").valid)
+    }
+
+    @Test fun aTitleEditKeepsAnOwnerThePortalDoesNotKnow() {
+        val r = Reminder("r2", "Old", "p_nana", "Nana", 50L, seq = 3)
+        val draft = ReminderDraft.of(r, board)
+        assertEquals(listOf("Maya", "Leo", "Nana"), draft.choices(board).map { it.name })
+        assertFalse("nothing is known about them here", draft.showsPrivate(board))
+        val body = ReminderCommand.save(draft.copy(title = "New")).body()
+        // Hearthpane 1.391 and later keep the owner only when their id is sent back; an empty one means the household.
+        assertEquals("p_nana", body.getString("person"))
+        assertEquals("New", body.getString("title"))
+        assertEquals(50L, body.getLong("due"))
+        assertFalse("the Portal keeps what it has", body.has("private"))
+        assertEquals("p_gone", ReminderDraft.of(Reminder("r3", "Old", "p_gone"), board).person)
+        assertEquals("Someone", ReminderDraft.of(Reminder("r3", "Old", "p_gone"), board).choices(board).last().name)
+    }
+
+    @Test fun onlyAChoiceChangesTheOwnerAndItCanBeTakenBack() {
+        val draft = ReminderDraft.of(Reminder("r2", "Old", "p_nana", "Nana"), board)
+        val nana = draft.choices(board).last()
+        assertEquals("", ReminderCommand.save(draft.forPerson(null)).body().getString("person"))
+        assertEquals("p_maya", ReminderCommand.save(draft.forPerson(maya)).body().getString("person"))
+        assertEquals(draft, draft.forPerson(nana))
+        assertEquals(draft, draft.forPerson(maya).copy(private = true).forPerson(nana))
+    }
+
+    @Test fun theSamePersonEnrolledOnAnotherPortalIsOneChoiceAndKeepsTheirId() {
+        val draft = ReminderDraft.of(Reminder("r2", "Vet", "p_maya_office", "maya"), board)
+        val choices = draft.choices(board)
+        assertEquals(listOf("Maya", "Leo"), choices.map { it.name })
+        assertEquals("p_maya_office", draft.person)
+        assertEquals(draft, draft.forPerson(choices.first()))
+        assertTrue(draft.showsPrivate(board))
+        assertEquals(false, draft.private)
+        // Once the Portal on screen lists that id itself, it is an ordinary choice.
+        val office = board.copy(people = listOf(ReminderPerson("p_maya_office", "Maya", kid = false)))
+        assertEquals(office.people, draft.choices(office))
+    }
+
+    @Test fun householdAndListedOwnersOfferNobodyExtra() {
+        assertEquals(board.people, ReminderDraft().choices(board))
+        assertEquals(board.people, ReminderDraft.of(Reminder("r1", "Bins"), board).choices(board))
+        assertEquals("", ReminderDraft.of(Reminder("r1", "Bins"), board).person)
+        assertEquals(board.people, ReminderDraft.of(Reminder("r1", "Vet", "p_leo", "Leo"), board).choices(board))
+    }
+
+    @Test fun aTitleEditSendsAnyDueTimeBackExactly() {
+        listOf(0L, at(2025, 1, 1, 9) + 12_345L, at(2026, 11, 19, 9), at(2028, 12, 31, 18, 30) + 1L).forEach { due ->
+            val draft = ReminderDraft.of(Reminder("r1", "Vet", "p_maya", "Maya", due), board).copy(title = "New")
+            assertEquals(due, ReminderCommand.save(draft).body().getLong("due"))
+        }
     }
 
     @Test fun openFirstSoonestThenUndatedThenDone() {
