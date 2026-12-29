@@ -62,7 +62,7 @@ internal fun ReminderEditorSheet(initial: ReminderDraft, board: ReminderBoard, n
             Label("For")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(draft.person.isEmpty(), { draft = draft.forPerson(null) }, label = { Text(ReminderLimits.HOME) })
-                board.people.forEach { p ->
+                draft.choices(board).forEach { p ->
                     FilterChip(draft.person == p.id, { draft = draft.forPerson(p) }, label = { Text(p.name) })
                 }
             }
@@ -70,7 +70,7 @@ internal fun ReminderEditorSheet(initial: ReminderDraft, board: ReminderBoard, n
             DueChips(draft.due, nowMs, zone, onPick = { picking = true }) { draft = draft.copy(due = it) }
             if (draft.due > 0) Text(ReminderCopy.due(draft.due, nowMs, zone), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (draft.showsPrivate(board)) PrivateSwitch(draft.private ?: false, board.person(draft.person)?.name.orEmpty()) {
+            if (draft.showsPrivate(board)) PrivateSwitch(draft.private ?: false, draft.target(board)?.name.orEmpty()) {
                 draft = draft.copy(private = it)
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

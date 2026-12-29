@@ -44,6 +44,8 @@ data class ReminderBoard(
 
 object ReminderLimits {
     const val HOME = "Home"
+    /** An owner without a name, as the Portals say it. */
+    const val SOMEONE = "Someone"
     const val TITLE_MAX = 80
     const val NAME_MAX = 40
     const val BY_MAX = 40
@@ -56,6 +58,9 @@ object ReminderLimits {
 /**
  * What the phone edits. [id] null = a new reminder; [person] "" = Home; [private] null = let the
  * Portal decide (Home and kids are never private), otherwise the switch's value; [base] = the seq seen.
+ * [elsewhere] = the edited reminder's owner when the answering Portal doesn't list them (enrolled on another one). Their
+ * id is sent back, because a Portal reads an empty one as the household. Whether they are a kid isn't known here, so
+ * they count as one: no Private switch, and the Portal keeps what it has.
  */
 data class ReminderDraft(
     val id: String? = null,
@@ -64,12 +69,26 @@ data class ReminderDraft(
     val due: Long = 0L,
     val private: Boolean? = null,
     val base: Long = 0L,
+    val elsewhere: ReminderPerson? = null,
 ) {
     val valid: Boolean get() = cleanTitle != null
     val cleanTitle: String? get() = ChoreText.clean(title, ReminderLimits.TITLE_MAX)
 
+    /**
+     * Who can be picked besides Home: the people [board] lists, and [elsewhere]. Portals match an unknown id by name, so
+     * someone listed under that name is the same person: one choice, which keeps the reminder's own id.
+     */
+    fun choices(board: ReminderBoard): List<ReminderPerson> {
+        val other = elsewhere?.takeIf { board.person(it.id) == null } ?: return board.people
+        val same = board.people.firstOrNull { it.name.equals(other.name, ignoreCase = true) } ?: return board.people + other
+        return board.people.map { if (it.id == same.id) it.copy(id = other.id) else it }
+    }
+
+    /** The picked person, or null for Home. */
+    fun target(board: ReminderBoard): ReminderPerson? = choices(board).firstOrNull { it.id == person }
+
     /** The Private switch only makes sense for a grown-up. */
-    fun showsPrivate(board: ReminderBoard): Boolean = board.person(person)?.kid == false
+    fun showsPrivate(board: ReminderBoard): Boolean = target(board)?.kid == false
 
     /** Who it's for; a new reminder for a grown-up defaults to private, an edit keeps showing (it was visible). */
     fun forPerson(target: ReminderPerson?): ReminderDraft = copy(
@@ -78,7 +97,11 @@ data class ReminderDraft(
     )
 
     companion object {
-        fun of(r: Reminder, board: ReminderBoard): ReminderDraft =
-            ReminderDraft(id = r.id, title = r.title, due = r.due, base = r.seq).forPerson(board.person(r.person))
+        fun of(r: Reminder, board: ReminderBoard): ReminderDraft {
+            val elsewhere = if (r.person.isEmpty() || board.person(r.person) != null) null
+                else ReminderPerson(r.person, r.forName.takeIf { it != ReminderLimits.HOME } ?: ReminderLimits.SOMEONE, kid = true)
+            val draft = ReminderDraft(id = r.id, title = r.title, person = r.person, due = r.due, base = r.seq, elsewhere = elsewhere)
+            return draft.forPerson(draft.target(board))
+        }
     }
 }
