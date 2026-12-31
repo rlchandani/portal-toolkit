@@ -113,6 +113,27 @@ internal fun toolsKeepScreenOn(
     profile is ProfileApplyState.Applying || backup is BackupState.Creating || backup is BackupState.Restoring ||
     upload is UploadSummaryState.Uploading || files is FileTransferState.Working
 
+/**
+ * Keeps the phone's screen on until the device tools' work is done: work over ADB can stop if the
+ * phone falls asleep halfway. It goes on after the person leaves [MainScreen], so this belongs to
+ * the screen around it and reads the same (activity-wide) view models.
+ */
+@Composable
+internal fun DeviceToolsScreenHold(
+    apps: AppsViewModel = viewModel(),
+    backup: BackupViewModel = viewModel(),
+    screensaver: ScreensaverViewModel = viewModel(),
+    files: FileManagerViewModel = viewModel(),
+) {
+    val install by apps.installState.collectAsStateWithLifecycle()
+    val uninstall by apps.uninstallState.collectAsStateWithLifecycle()
+    val profile by apps.profileApplyState.collectAsStateWithLifecycle()
+    val saving by backup.backupState.collectAsStateWithLifecycle()
+    val upload by screensaver.uploadState.collectAsStateWithLifecycle()
+    val transfer by files.transferState.collectAsStateWithLifecycle()
+    if (toolsKeepScreenOn(install, uninstall, profile, saving, upload, transfer)) KeepScreenOn()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -174,10 +195,6 @@ fun MainScreen(
     val appProfiles by container.appProfileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val useDynamicColor by container.settingsStore.useDynamicColor.collectAsStateWithLifecycle(initialValue = false)
-
-    // Long work over ADB stops if the phone falls asleep halfway.
-    if (toolsKeepScreenOn(installState, uninstallState, profileApplyState, backupState, screensaverUploadState,
-            fileTransferState)) KeepScreenOn()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val navController = rememberNavController()

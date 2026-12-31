@@ -38,12 +38,13 @@ internal fun visiblePageRefreshes(tab: CenterTab, detail: CenterDetail, showCata
     }
 
 /**
- * Pages of the control center that keep the phone's screen on: the remote, and any page while this
- * phone is still [sending] to the Portals (a sleeping phone could stop halfway). Live cameras and
+ * Pages of the control center that keep the phone's screen on: the remote, Calls (a sleeping phone
+ * can't be rung without "Ring when closed"), and any page while this phone is still [sending] to
+ * the Portals (a sleeping phone could stop halfway). Live cameras and
  * the screen mirror hold the screen themselves, calls have their own window.
  */
 internal fun keepsScreenOn(tab: CenterTab, detail: CenterDetail, advancedTools: Boolean, sending: Boolean): Boolean =
-    sending || (!advancedTools && detail == CenterDetail.NONE && tab == CenterTab.REMOTE)
+    sending || (!advancedTools && (detail == CenterDetail.CALLS || detail == CenterDetail.NONE && tab == CenterTab.REMOTE))
 
 internal fun centerRefreshRequests(
     page: List<CenterRefresh>,

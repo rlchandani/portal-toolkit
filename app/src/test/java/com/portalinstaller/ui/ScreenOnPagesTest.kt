@@ -23,13 +23,18 @@ import org.junit.Test
 
 /** Which pages keep the phone's screen on. */
 class ScreenOnPagesTest {
-    @Test fun onlyTheRemoteKeepsTheScreenOn() {
+    @Test fun ofTheTabsOnlyTheRemoteKeepsTheScreenOn() {
         val awake = CenterTab.entries.filter { keepsScreenOn(it, CenterDetail.NONE, advancedTools = false, sending = false) }
         assertEquals(listOf(CenterTab.REMOTE), awake)
     }
 
-    @Test fun aPageOrTheDeviceToolsOverTheRemoteLetItSleep() {
-        CenterDetail.entries.filter { it != CenterDetail.NONE }.forEach {
+    @Test fun theCallsPageKeepsItOnSoTheOpenPhoneCanBeRung() {
+        CenterTab.entries.forEach { assertTrue(it.name, keepsScreenOn(it, CenterDetail.CALLS, advancedTools = false, sending = false)) }
+        assertFalse(keepsScreenOn(CenterTab.HOME, CenterDetail.CALLS, advancedTools = true, sending = false))
+    }
+
+    @Test fun anyOtherPageOrTheDeviceToolsOverTheRemoteLetItSleep() {
+        CenterDetail.entries.filter { it != CenterDetail.NONE && it != CenterDetail.CALLS }.forEach {
             assertFalse(it.name, keepsScreenOn(CenterTab.REMOTE, it, advancedTools = false, sending = false))
         }
         assertFalse(keepsScreenOn(CenterTab.REMOTE, CenterDetail.NONE, advancedTools = true, sending = false))

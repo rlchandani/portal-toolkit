@@ -126,8 +126,8 @@ expired or revoked pairing requires pairing again rather than automatic retries.
 Activity history uses independently measured, full-width lazy rows; a long
 history does not compose every retained operation at once.
 
-Portal Toolkit keeps the phone's screen awake on the Remote page, while a live
-camera or the screen mirror is shown, during calls, and while it is sending or
-installing something. Every other page lets the screen sleep after the phone's
+Portal Toolkit keeps the phone's screen awake on the Remote and Calls pages, while a live
+camera or the screen mirror is shown, during calls, and while it is sending,
+installing or backing up something, also after leaving the device tools. Every other page lets the screen sleep after the phone's
 own timeout. This uses Android's window flag rather than a background wake lock
 or a system timeout change.

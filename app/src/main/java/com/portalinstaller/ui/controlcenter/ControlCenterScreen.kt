@@ -97,6 +97,7 @@ import com.portalinstaller.data.companion.ControlCenterState
 import com.portalinstaller.data.companion.SettingsDomain
 import com.portalinstaller.data.companion.CompanionTargets
 import com.portalinstaller.data.store.ThemeMode
+import com.portalinstaller.ui.DeviceToolsScreenHold
 import com.portalinstaller.ui.MainScreen
 import com.portalinstaller.ui.common.ChoiceDropdown
 import com.portalinstaller.ui.common.ChoiceOption
@@ -135,6 +136,8 @@ fun ControlCenterScreen() {
     var tab by rememberSaveable { mutableStateOf(CenterTab.HOME) }
     var detail by rememberSaveable(state.activeDeviceId) { mutableStateOf(CenterDetail.NONE) }
     var advancedTools by rememberSaveable { mutableStateOf(false) }
+    // Their view models start with the first visit; their work may outlast it.
+    var toolsVisited by rememberSaveable { mutableStateOf(false) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
     var pairAddress by rememberSaveable { mutableStateOf("") }
     var pendingRestore by remember { mutableStateOf<RestoreCandidate?>(null) }
@@ -168,6 +171,8 @@ fun ControlCenterScreen() {
     val musicVisible = controlCenterVisible && detail == CenterDetail.NONE &&
         tab in setOf(CenterTab.HOME, CenterTab.REMOTE)
     if (keepsScreenOn(tab, detail, advancedTools, sending = state.groupOperations.any { it.running })) KeepScreenOn()
+    LaunchedEffect(advancedTools) { if (advancedTools) toolsVisited = true }
+    if (toolsVisited) DeviceToolsScreenHold()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
         if (it.isNotEmpty()) {
