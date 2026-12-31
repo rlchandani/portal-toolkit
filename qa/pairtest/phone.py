@@ -72,6 +72,18 @@ class Phone(App):
         find = find or (lambda s: self.button(s, label))
         self.tap(self.seek(f"the button “{label}”", find))
 
+    def seek(self, what: str, wanted, tries: int = 7, step: float = 0.5):
+        """A sheet opens half-way, and nothing in it can be scrolled then: it is pulled up first, as a person does."""
+        screen = self.look()
+        found = wanted(screen)
+        if found:
+            return found
+        for handle in screen.named("Drag handle")[:1]:
+            x, y = handle.box.center
+            self.device.shell(f"input swipe {x} {y} {x} {max(100, y - 1100)} 400")
+            self.pause(1.5)
+        return super().seek(what, wanted, tries, step)
+
     def tab(self, label: str) -> None:
         """In the bar at the bottom: the same word can be on the page too. The tab that is open says it cannot be tapped, but it can: that
         closes the page that is open over it."""

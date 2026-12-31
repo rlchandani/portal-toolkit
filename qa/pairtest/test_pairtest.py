@@ -331,6 +331,13 @@ class Hands(unittest.TestCase):
         self.phone.write(1, "123456")
         self.assertEqual((self.taps, text["now"]), ([(40, 1100, 1000, 1200)], "123456"))
 
+    def test_a_sheet_is_pulled_up(self):
+        up = []
+        self.phone.device.shell.side_effect = lambda command, **_: up.append(command)
+        self.phone.look = lambda: screen(node(desc="Drag handle", box=(498, 1258, 582, 1269)), *([node("Save", (800, 2200, 1000, 2300), True)] if up else []))
+        self.phone.press("Save")
+        self.assertEqual((up, self.taps), (["input swipe 540 1263 540 163 400"], [(800, 2200, 1000, 2300)]))
+
     def test_never_pressed(self):
         self.shows(node("Update now", (0, 0, 500, 100), True))
         self.assertRaises(ValueError, self.phone.press, "Update now")
