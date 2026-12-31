@@ -153,7 +153,12 @@ private fun rememberDial(): (CallContact, Boolean) -> Unit {
     return { contact, video ->
         val wanted = callPermissions(video).filterNot { has(context, it) }
         if (wanted.isEmpty()) { if (PhoneCalls.dial(contact, video)) PhoneCallActivity.open(context) }
-        else { pending = contact to video; launcher.launch(wanted.toTypedArray()) }
+        else {
+            // A double tap must not ask twice: the second question would lose the reply to the first.
+            val open = pending != null
+            pending = contact to video
+            if (!open) launcher.launch(wanted.toTypedArray())
+        }
     }
 }
 

@@ -128,6 +128,8 @@ internal fun rememberAnswer(): (String, Boolean) -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         val callId = askedFor ?: return@rememberLauncherForActivityResult
         askedFor = null
+        // Android gave no reply at all (the question was cut off): nobody refused, so the call keeps ringing.
+        if (granted.isEmpty()) return@rememberLauncherForActivityResult
         val mic = granted[Manifest.permission.RECORD_AUDIO] ?: has(context, Manifest.permission.RECORD_AUDIO)
         val camera = granted[Manifest.permission.CAMERA] ?: has(context, Manifest.permission.CAMERA)
         if (mic) PhoneCalls.answer(callId, audioOnly || !camera) else PhoneCalls.decline(callId)
@@ -137,7 +139,13 @@ internal fun rememberAnswer(): (String, Boolean) -> Unit {
         when {
             !PhoneCalls.state.value.rings(callId) -> Unit
             wanted.isEmpty() -> PhoneCalls.answer(callId, only)
-            else -> { askedFor = callId; audioOnly = only; launcher.launch(wanted.toTypedArray()) }
+            else -> {
+                // One question at a time: Android answers a second one at once with nothing, and the reply to the first is lost.
+                val open = askedFor != null
+                askedFor = callId
+                audioOnly = only
+                if (!open) launcher.launch(wanted.toTypedArray())
+            }
         }
     }
 }
