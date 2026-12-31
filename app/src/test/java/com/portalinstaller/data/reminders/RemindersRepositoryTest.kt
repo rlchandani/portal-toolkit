@@ -61,6 +61,21 @@ class RemindersRepositoryTest {
         assertEquals("http://kitchen:8723/remote/reminders", http.calls.first { it.url.startsWith("http://kitchen") }.url)
     }
 
+    @Test fun anEndedPairingIsOfferedAgainOnlyWhenNoPortalAnswers() = runTest {
+        val ended = CompanionResponse(401, """{"ok":false,"error":"unauthorized"}""")
+        var den: () -> CompanionResponse = { throw IOException("off") }
+        val repository = repo(Http { r -> if (r.url.startsWith("http://kitchen")) ended else den() })
+        repository.refresh()
+        assertEquals(listOf("kitchen"), repository.state.value.pairAgain.map { it.id })
+        den = { CompanionResponse(403, """{"ok":false,"error":"refused"}""") }
+        repository.refresh()
+        assertEquals("a refusal is no lost pairing", listOf("kitchen"), repository.state.value.pairAgain.map { it.id })
+        den = { answer("Den", "Bins out") }
+        repository.refresh()
+        assertTrue(repository.state.value.pairAgain.isEmpty())
+        assertFalse(repository.state.value.notOnHomeWifi)
+    }
+
     @Test fun aCommandGoesToThePortalOnScreenAndItsAnswerReplacesTheBoard() = runTest {
         val http = Http { r ->
             when {

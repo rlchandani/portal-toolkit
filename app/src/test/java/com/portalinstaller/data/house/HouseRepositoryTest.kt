@@ -76,6 +76,37 @@ class HouseRepositoryTest {
         assertEquals(HouseStatus.NEEDS_UPDATE, HouseStatusRules.status(null, r.state.value.reach, 0, 0))
     }
 
+    private fun refusal(status: Int, code: String) = CompanionResponse(status, """{"ok":false,"error":"$code"}""")
+
+    @Test fun anEndedPairingIsNotOffline() = runTest {
+        // The den could show the house again; the kitchen never had Home Assistant.
+        val http = Http { req -> if (req.url.startsWith("http://den")) refusal(401, "unauthorized") else refusal(503, "ha_not_configured") }
+        val r = repo(http, store(kitchen, den, active = "kitchen"))
+        r.poll()
+        assertEquals(HouseStatus.PAIRING_ENDED, HouseStatusRules.status(null, r.state.value.reach, 0, 0))
+        assertEquals("den", r.state.value.pairAgain?.id)
+        val both = repo(Http { refusal(401, "unauthorized") }, store(kitchen, den, active = "den"))
+        both.poll()
+        assertEquals("the viewed Portal first", "den", both.state.value.pairAgain?.id)
+    }
+
+    @Test fun pairingAgainOrAnotherPortalBringsTheHouseBack() = runTest {
+        var known = false
+        val r = repo(Http { if (known) state(1) else refusal(401, "unauthorized") }, store(kitchen))
+        r.poll(); known = true; r.poll()
+        assertEquals(HouseReach.OK, r.state.value.reach)
+        assertEquals(null, r.state.value.pairAgain)
+        val other = repo(Http { req -> if (req.url.startsWith("http://den")) refusal(401, "unauthorized") else state(1) }, store(den, kitchen, active = "den"))
+        other.poll()
+        assertEquals(HouseReach.OK, other.state.value.reach)
+    }
+
+    @Test fun aRefusalIsNoLostPairing() = runTest {
+        val r = repo(Http { refusal(403, "refused") }, store(kitchen))
+        r.poll()
+        assertEquals(HouseReach.OFFLINE, r.state.value.reach)
+    }
+
     @Test fun everyPortalDownKeepsLastKnownValues() = runTest {
         var up = true
         val r = repo(Http { if (up) state(1) else throw IOException("gone") }, store(kitchen))

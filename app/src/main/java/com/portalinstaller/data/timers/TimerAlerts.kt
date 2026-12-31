@@ -26,6 +26,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.portalinstaller.MainActivity
+import com.portalinstaller.data.notices.PhoneNotices
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import com.portalinstaller.data.dinner.DinnerRepository
@@ -83,15 +84,18 @@ object TimerAlerts {
         WorkManager.getInstance(context).enqueueUniqueWork(WORK_PREFIX + alarm.id, policy, request)
     }
 
-    /** One notification per timer (a later one for the same timer replaces it). */
+    /** One notification per timer (a later one for the same timer replaces it); one that couldn't be shown is tried again. */
     @Synchronized fun notify(context: Context, id: String, seq: Long, name: String, room: String, expected: Boolean) {
-        val key = TimerAlertPlan.key(id, seq)
-        val seen = notifiedList(context)
-        if (key in seen) return
-        prefs(context).edit().putString(KEY_NOTIFIED, TimerAlertPlan.remember(seen, key).joinToString("\n")).apply()
+        TimerAlertPlan.announce(notifiedList(context), TimerAlertPlan.key(id, seq)) { show(context, id, name, room, expected) }
+            ?.let { prefs(context).edit().putString(KEY_NOTIFIED, it.joinToString("\n")).apply() }
+    }
+
+    /** False when notices (or this channel) are off, or Android refused it. */
+    private fun show(context: Context, id: String, name: String, room: String, expected: Boolean): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannel(context)
+        if (!PhoneNotices.allowed(context, CHANNEL)) return false
         val notificationId = NOTIFICATION_BASE + (id.hashCode() and NOTIFICATION_SPAN)
         val open = PendingIntent.getActivity(context, notificationId, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -103,8 +107,8 @@ object TimerAlerts {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open).setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(notificationId, notification) }
-            .onFailure { Log.w(TAG, "timer notification failed: ${it.javaClass.simpleName}") }
+        return runCatching { NotificationManagerCompat.from(context).notify(notificationId, notification) }
+            .onFailure { Log.w(TAG, "timer notification failed: ${it.javaClass.simpleName}") }.isSuccess
     }
 
     private fun notified(context: Context): Set<String> = notifiedList(context).toSet()

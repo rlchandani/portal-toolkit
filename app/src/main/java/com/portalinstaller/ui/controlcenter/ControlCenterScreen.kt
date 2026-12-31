@@ -94,6 +94,8 @@ import com.portalinstaller.data.AppContainer
 import com.portalinstaller.data.companion.CompanionPlayback
 import com.portalinstaller.data.companion.CompanionConnection
 import com.portalinstaller.data.companion.ControlCenterState
+import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.data.companion.SettingsDomain
 import com.portalinstaller.data.companion.CompanionTargets
 import com.portalinstaller.data.store.ThemeMode
@@ -136,6 +138,11 @@ fun ControlCenterScreen() {
     var advancedTools by rememberSaveable { mutableStateOf(false) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
     var pairAddress by rememberSaveable { mutableStateOf("") }
+    val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
+    val pairAgain: (String?) -> Unit = { id ->
+        pairAddress = state.devices.firstOrNull { it.id == id }?.endpoint.orEmpty()
+        pairDialog = true
+    }
     var pendingRestore by remember { mutableStateOf<RestoreCandidate?>(null) }
     var exportDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var importDevice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -309,6 +316,7 @@ fun ControlCenterScreen() {
     BackHandler(enabled = detail != CenterDetail.NONE || advancedTools) {
         if (advancedTools) advancedTools = false else detail = CenterDetail.NONE
     }
+    com.portalinstaller.ui.notices.AskForNotices(connected)
     if (advancedTools) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TextButton(onClick = { advancedTools = false }, modifier = Modifier.fillMaxWidth()) {
@@ -366,18 +374,18 @@ fun ControlCenterScreen() {
                 key(state.activeDeviceId, state.sessionGeneration) {
                 // These screens scroll themselves; nesting them in the page LazyColumn crashes
                 // (infinite max height), so they render in place of it.
-                if (shown == CenterTab.LIST.name) HouseholdListScreen(Modifier.fillMaxSize())
-                else if (shown == CenterTab.HOUSE.name) com.portalinstaller.ui.house.HouseScreen(Modifier.fillMaxSize())
+                if (shown == CenterTab.LIST.name) HouseholdListScreen(Modifier.fillMaxSize(), connected, pairAgain)
+                else if (shown == CenterTab.HOUSE.name) com.portalinstaller.ui.house.HouseScreen(Modifier.fillMaxSize(), onPairAgain = pairAgain)
                 else if (shown == CenterDetail.MUSIC.name)
                     com.portalinstaller.ui.music.MusicPageScreen { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.TIMERS.name)
-                    com.portalinstaller.ui.timers.TimersPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.timers.TimersPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.CHORES.name)
-                    com.portalinstaller.ui.chores.ChoresPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.chores.ChoresPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.REMINDERS.name)
-                    com.portalinstaller.ui.reminders.RemindersPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.reminders.RemindersPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.CALLS.name)
-                    com.portalinstaller.ui.calls.CallsPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.calls.CallsPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.ROUTINES.name)
                     com.portalinstaller.ui.routines.RoutinesScreen(vm.routines, state.deviceName) { detail = CenterDetail.NONE }
                 else
@@ -462,6 +470,9 @@ fun ControlCenterScreen() {
                                 com.portalinstaller.ui.update.AppUpdateBanner()
                                 com.portalinstaller.ui.update.PortalUpdatesCard()
                                 ManageAppsCard(onOpenApps = { tab = CenterTab.APPS; detail = CenterDetail.NONE })
+                                PairAgain.others(state.devices, state.activeDeviceId, troubles).forEach { other ->
+                                    PairAgainCard(other.name, PortalTrouble.PAIRING_ENDED, enabled = !state.busy) { pairAgain(other.id) }
+                                }
                                 if (state.connection == CompanionConnection.CONNECTING) {
                                     GroupCard {
                                         Text("Connecting to ${state.activeDevice?.name ?: "your Portal"}",
@@ -469,17 +480,7 @@ fun ControlCenterScreen() {
                                         LinearProgressIndicator(Modifier.fillMaxWidth())
                                     }
                                 } else if (state.connection == CompanionConnection.UNAUTHORIZED && state.activeDevice != null) {
-                                    // A removed phone, or one unused for 180 days, gets 401: offer the fix.
-                                    GroupCard {
-                                        Text("Pair ${state.deviceName} again",
-                                            style = MaterialTheme.typography.titleMedium)
-                                        Text("This phone's pairing ended. It was removed on the Portal, or not used for a long time. " +
-                                            "On the Portal, open Settings › Phone Remote › Show pairing code, then pair again.")
-                                        Button(onClick = {
-                                            pairAddress = state.activeDevice?.endpoint.orEmpty()
-                                            pairDialog = true
-                                        }, enabled = !state.busy) { Text("Pair again") }
-                                    }
+                                    PairAgainCard(state.deviceName, PortalTrouble.PAIRING_ENDED, enabled = !state.busy) { pairAgain(state.activeDeviceId) }
                                 } else if (state.connection == CompanionConnection.OFFLINE && state.activeDevice != null) {
                                     GroupCard {
                                         Text("${state.deviceName} is offline",
@@ -661,7 +662,7 @@ fun ControlCenterScreen() {
                                         onActiveApply = { domain, body -> vm.writeActiveSettings(domain, body) }) }
                                         ?: EmptyMessage("Portal settings unavailable", "Connect to load its complete settings registry.")
                                 },
-                                phonePreferences = { PhonePreferences(); com.portalinstaller.ui.update.AppUpdateSettingsRow() },
+                                phonePreferences = { PhonePreferences(); com.portalinstaller.ui.notices.NoticesOffRow(); com.portalinstaller.ui.update.AppUpdateSettingsRow() },
                                 onTools = { advancedTools = true }, onPair = { pairDialog = true })
                         }
                     }

@@ -21,13 +21,18 @@ object ReminderCopy {
     private const val WEEK_DAYS = 6
     private const val NOON = 12
 
+    /** Every code the Portal's `/remote/reminders` can answer. */
     fun refused(code: String): String = when (code) {
         "unknown_reminder" -> "That reminder was removed on another device."
-        "unknown_person" -> "That person isn’t on your Portals any more."
+        "unknown_person", "bad_person" -> "That person isn’t on your Portals any more."
         "bad_title" -> "Give it a title (a short one)."
-        "stale", "conflict" -> "It changed on another device. Here’s the latest."
-        "not_ready" -> "Set up the household key first."
-        "too_many" -> "That’s a lot of reminders. Clear some first."
+        "bad_due" -> "That date and time don’t work. Pick another."
+        "invalid_reminder" -> "Check the title and the date. A reminder can be up to two years ahead."
+        "duplicate_reminder" -> "You already have that one."
+        "too_many_reminders" -> "That’s a lot of reminders. Clear some first."
+        "companion_storage_unavailable" -> "The Portal can’t save right now. Restart it, then try again."
+        "bad_action", "bad_id", "bad_base", "bad_private", "bad_json", "method_not_allowed" ->
+            "This phone and the Portal don’t match. Update Portal Toolkit and Hearthpane."
         "unauthorized" -> "Pair this phone with the Portal again."
         else -> "The Portal couldn’t do that. Try again."
     }

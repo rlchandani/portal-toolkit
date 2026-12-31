@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.list
 
+import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.CompanionError
 import com.portalinstaller.data.companion.CompanionException
 import java.io.IOException
@@ -14,6 +15,9 @@ import org.json.JSONObject
 
 /** A Portal that keeps a tiny list and answers /remote/list like the real one. */
 class FakeListPortal(override val name: String, var reachable: Boolean = true) : ListPortal {
+    override val device = CompanionDevice(name, name, "http://portal:8723")
+    /** The Portal no longer knows this phone. */
+    var ended = false
     val posts = mutableListOf<JSONObject>()
     var items = listOf<JSONObject>()
     var rejectWith: Int? = null
@@ -25,11 +29,13 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
 
     override suspend fun get(): JSONObject {
         if (!reachable) throw IOException("unreachable")
+        if (ended) throw CompanionException(CompanionError("unauthorized", "ended", 401))
         return state()
     }
 
     override suspend fun post(body: JSONObject): JSONObject {
         if (!reachable) throw IOException("unreachable")
+        if (ended) throw CompanionException(CompanionError("unauthorized", "ended", 401))
         rejectWith?.let { throw CompanionException(CompanionError("bad_actions", "bad", it)) }
         posts += body
         val results = JSONArray()

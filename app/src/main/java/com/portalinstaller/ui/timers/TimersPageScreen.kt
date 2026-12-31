@@ -6,12 +6,7 @@
  */
 package com.portalinstaller.ui.timers
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,9 +42,11 @@ import com.portalinstaller.data.timers.TimerMerge
 import com.portalinstaller.data.timers.TimersRepository
 import com.portalinstaller.data.timers.timersRepository
 import com.portalinstaller.ui.controlcenter.EmptyMessage
+import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.launch
 
 /** The Portals are read again this often while the page is visible. */
@@ -64,7 +60,7 @@ private const val TICK_MS = 1_000L
  * visible; a phone notification says when a timer ends ([TimerAlerts]).
  */
 @Composable
-fun TimersPageScreen(onBack: () -> Unit) {
+fun TimersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { timersRepository(context) }
     val state by repository.state.collectAsStateWithLifecycle()
@@ -72,7 +68,7 @@ fun TimersPageScreen(onBack: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snackbars = remember { SnackbarHostState() }
     var custom by remember { mutableStateOf(false) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askForNotices = rememberNoticeQuestion()
     LaunchedEffect(repository, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -92,8 +88,7 @@ fun TimersPageScreen(onBack: () -> Unit) {
         }
     }
     val start: (String, Long) -> Unit = { name, ms ->
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        askForNotices()
         send(TimerCommand.Start(name, ms))
     }
     val shown = TimerMerge.display(state.timers, now)
@@ -107,6 +102,7 @@ fun TimersPageScreen(onBack: () -> Unit) {
             when {
                 !state.loaded -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 state.portals == 0 -> item(key = "none") { EmptyMessage("No Portals yet", "Pair a Portal to start timers in every room.") }
+                state.pairAgain.isNotEmpty() -> pairAgainItems(state.pairAgain, onPairAgain)
                 state.notOnHomeWifi -> item(key = "away") { EmptyMessage("Can’t reach your Portals", TimersRepository.OFFLINE) }
                 state.needsUpdate -> item(key = "update") {
                     EmptyMessage("Update Hearthpane", "Your Portals need the latest Hearthpane for shared timers.")

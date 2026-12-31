@@ -6,6 +6,8 @@
  */
 package com.portalinstaller.data.list
 
+import com.portalinstaller.data.companion.CompanionDevice
+
 /** A snackbar message; [undoable] shows Undo. [key] makes repeats of the same text distinct. */
 data class ListSnack(val text: String, val undoable: Boolean, val key: Long)
 
@@ -19,6 +21,8 @@ data class HouseholdListUiState(
     val snack: ListSnack? = null,
     /** Notes the person already acknowledged here (shown once). */
     val dismissedNotes: Set<String> = emptySet(),
+    /** No Portal took the list, and these ended this phone's pairing. */
+    val pairAgain: List<CompanionDevice> = emptyList(),
 )
 
 /** How to take back the last change: cancel it if it never left the phone, otherwise send [inverse]. */

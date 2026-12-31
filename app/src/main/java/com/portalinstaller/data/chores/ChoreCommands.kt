@@ -86,6 +86,7 @@ object ChoreCopy {
     const val OFFLINE = "Couldn’t reach your Portals. Check that this phone is on home Wi-Fi."
     private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
+    /** Every code the Portal's `/remote/chores` can answer. */
     fun refused(code: String): String = when (code) {
         "too_many_kids" -> "That’s the most kids for now (${ChoreLimits.MAX_KIDS})."
         "too_many_chores" -> "That’s a lot of chores. Remove one first."
@@ -93,6 +94,17 @@ object ChoreCopy {
         "unknown_chore" -> "That chore was removed on another device."
         "unknown_tick", "invalid_state" -> "That was already sorted on another device."
         "invalid_name", "invalid_title" -> "Use a shorter name."
+        "invalid_reward" -> "Use a shorter reward."
+        "invalid_goal" -> "Pick a goal of up to ${ChoreLimits.MAX_GOAL} stars."
+        "invalid_stars" -> "Pick ${ChoreLimits.MIN_STARS} to ${ChoreLimits.MAX_STARS} stars."
+        "invalid_schedule" -> "Pick the days again."
+        "already_done" -> "That one’s already done."
+        "duplicate_tick" -> "That was already ticked."
+        "not_today" -> "That chore isn’t for today."
+        "not_their_chore" -> "That chore is for someone else."
+        "companion_storage_unavailable" -> "The Portal can’t save right now. Restart it, then try again."
+        "missing_action", "unknown_action", "invalid_id", "invalid_kid", "invalid_chore", "invalid_avatar", "invalid_color", "invalid_pic",
+        "bad_json", "method_not_allowed" -> "This phone and the Portal don’t match. Update Portal Toolkit and Hearthpane."
         "unauthorized" -> "Pair this phone with the Portal again."
         else -> "The Portal couldn’t do that. Try again."
     }

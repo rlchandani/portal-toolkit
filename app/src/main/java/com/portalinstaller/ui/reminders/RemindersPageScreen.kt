@@ -43,6 +43,7 @@ import com.portalinstaller.data.reminders.ReminderDraft
 import com.portalinstaller.data.reminders.RemindersRepository
 import com.portalinstaller.ui.chores.ConfirmRemoveDialog
 import com.portalinstaller.ui.controlcenter.EmptyMessage
+import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -60,7 +61,7 @@ private class ReminderActions(val toggle: (Reminder) -> Unit, val edit: (Reminde
  * ones never leave that person's Home; the phone only sees how many there are.
  */
 @Composable
-fun RemindersPageScreen(onBack: () -> Unit) {
+fun RemindersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { RemindersRepository.create(context) }
     val state by repository.state.collectAsStateWithLifecycle()
@@ -89,6 +90,7 @@ fun RemindersPageScreen(onBack: () -> Unit) {
             when {
                 !state.loaded -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 state.portals == 0 -> item(key = "none") { EmptyMessage("No Portals yet", "Pair a Portal to add reminders.") }
+                state.pairAgain.isNotEmpty() -> pairAgainItems(state.pairAgain, onPairAgain)
                 state.notOnHomeWifi -> item(key = "away") { EmptyMessage("Can’t reach your Portals", ReminderCopy.OFFLINE) }
                 state.needsUpdate || board == null -> item(key = "update") {
                     EmptyMessage("Update Hearthpane", "Your Portals need the latest Hearthpane for reminders.")

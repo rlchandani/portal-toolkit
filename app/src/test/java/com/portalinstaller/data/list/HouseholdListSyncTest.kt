@@ -34,6 +34,16 @@ class HouseholdListSyncTest {
         assertEquals(listOf("Family Area"), out.unreached)
     }
 
+    @Test fun anEndedPairingKeepsTheQueueAndIsNotCalledUnreached() = runTest {
+        val fa = FakeListPortal("Family Area").apply { ended = true }; val la = FakeListPortal("Living Area", reachable = false)
+        for (queue in listOf(listOf(milk), emptyList())) {
+            val out = HouseholdListSync.run(listOf(fa, la), queue, "P", null)
+            assertEquals(listOf("Family Area"), out.ended.map { it.name })
+            assertEquals(listOf("Living Area"), out.unreached)
+            assertTrue(out.acked.isEmpty() && out.dropped.isEmpty())
+        }
+    }
+
     @Test fun anEmptyQueueOnlyReads() = runTest {
         val fa = FakeListPortal("Family Area")
         val out = HouseholdListSync.run(listOf(fa), emptyList(), "P", null)

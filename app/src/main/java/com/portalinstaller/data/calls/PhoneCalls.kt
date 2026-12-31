@@ -12,7 +12,9 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.portalinstaller.data.calls.PhoneCallEffect as Fx
+import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.data.companion.PrefsHouseholdKeySource
 import com.portalinstaller.data.dinner.DinnerRepository
 import com.portalinstaller.ui.calls.PhoneCallActivity
@@ -70,6 +72,7 @@ object PhoneCalls : DefaultLifecycleObserver {
     private val parkJobs = HashMap<String, Job>()
     @Volatile private var endpoints: Map<String, CallEndpoint> = emptyMap()
     private val http = OkHttpCallHttp()
+    private val probe = CallTroubleProbe(CompanionClient())
 
     fun install(application: Application) {
         app = application
@@ -270,13 +273,25 @@ object PhoneCalls : DefaultLifecycleObserver {
         val client = client() ?: return null
         val background = standby.value != CallStandbyPolicy.Mode.OFF
         val result = try { client.poll(endpoint, phoneName(), aliases(), background, waitMs) }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { noteTrouble(endpoint, e); return null }
         val t = now()
+        PortalTroubleBoard.shared.clear(endpoint.sessionId)
         mutableContacts.update { CallContacts.polled(it, endpoint.sessionId, result.portal, t) }
         val directory = directory()
         result.messages.forEach { dispatch(PhoneCallEvent.FromPortal(endpoint.sessionId, result.portal.id, it, t, directory)) }
         if (result.videoMessages.isNotEmpty()) PhoneMessages.collect(endpoint, result.portal.name, result.videoMessages)
         return result
+    }
+
+    /** Why [endpoint]'s Portal didn't answer, for its row and the "Pair again" cards. */
+    private suspend fun noteTrouble(endpoint: CallEndpoint, error: Exception) {
+        val key = PrefsHouseholdKeySource(app).peek() ?: return
+        val trouble = probe.of(endpoint, key, error)
+        // Paired again (or forgotten) meanwhile: that answer was about the old pairing.
+        if (endpoints[endpoint.sessionId]?.token != endpoint.token) return
+        mutableContacts.update { CallContacts.failed(it, endpoint.sessionId, trouble) }
+        if (trouble == null) PortalTroubleBoard.shared.clear(endpoint.sessionId)
+        else PortalTroubleBoard.shared.report(endpoint.sessionId, trouble)
     }
 
     /** Our id on each paired Portal whose id we know: Portals name us to each other with it. */

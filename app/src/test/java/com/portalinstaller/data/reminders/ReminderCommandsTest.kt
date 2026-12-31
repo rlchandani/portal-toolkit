@@ -33,6 +33,15 @@ class ReminderCommandsTest {
         assertFalse(body.has("id"))
     }
 
+    @Test fun theTitleFieldStopsWhereThePortalWouldCut() {
+        assertEquals("the launcher's ReminderLimits.TITLE_MAX", 60, ReminderLimits.TITLE_MAX)
+        assertEquals("x".repeat(60), ReminderDraft().typed("x".repeat(61)).title)
+        val full = "🗑".repeat(60)
+        assertEquals("an emoji is one character", full, ReminderDraft().typed(full).title)
+        assertEquals(full, ReminderDraft().typed(full + "🗑").title)
+        assertEquals("what the field shows is what is sent", full, ReminderCommand.save(ReminderDraft().typed(full + "🗑")).body().getString("title"))
+    }
+
     @Test fun editCarriesIdBaseAndPrivate() {
         val draft = ReminderDraft(id = "r1", title = "Vet", person = "p_maya", due = 123L, private = false, base = 9)
         val body = ReminderCommand.save(draft).body()
@@ -159,7 +168,13 @@ class ReminderCommandsTest {
 
     @Test fun refusalsAreFriendly() {
         assertEquals("That reminder was removed on another device.", ReminderCopy.refused("unknown_reminder"))
-        listOf("unknown_person", "bad_title", "stale", "not_ready", "too_many", "unauthorized").forEach {
+        assertEquals("You already have that one.", ReminderCopy.refused("duplicate_reminder"))
+        assertEquals("That’s a lot of reminders. Clear some first.", ReminderCopy.refused("too_many_reminders"))
+        assertTrue("a date too far ahead comes back as this", ReminderCopy.refused("invalid_reminder").contains("two years"))
+        // The launcher's ReminderRequests, ReminderOps, RemindersRoute and the session check before them (main, 2026-12-31).
+        listOf("unauthorized", "bad_json", "method_not_allowed", "companion_storage_unavailable", "bad_action", "bad_id", "bad_base", "bad_title",
+            "bad_person", "bad_due", "bad_private", "unknown_person", "unknown_reminder", "duplicate_reminder", "too_many_reminders",
+            "invalid_reminder").forEach {
             assertFalse(it, ReminderCopy.refused(it) == ReminderCopy.refused("whatever"))
         }
     }

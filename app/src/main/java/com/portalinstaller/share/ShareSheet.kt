@@ -6,12 +6,7 @@
  */
 package com.portalinstaller.share
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,8 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,11 +52,10 @@ fun ShareSheetHost(hub: ShareHub, payload: SharePayload?, openJobId: String?, on
     var jobId by remember { mutableStateOf(openJobId) }
     var preparing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val askForNotices = rememberNoticeQuestion()
 
     fun send(option: RoomOption, edited: SharePayload) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        askForNotices()
         LastShareRoom.set(context, option.key)
         preparing = true
         scope.launch {

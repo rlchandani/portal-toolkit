@@ -41,6 +41,7 @@ import com.portalinstaller.data.chores.ChoreLimits
 import com.portalinstaller.data.chores.ChoresRepository
 import com.portalinstaller.data.chores.KidDraft
 import com.portalinstaller.ui.controlcenter.EmptyMessage
+import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -60,7 +61,7 @@ private sealed interface Editing {
  * goal (and the last four), and manage kids, rewards and chores. Everything shows on every Portal.
  */
 @Composable
-fun ChoresPageScreen(onBack: () -> Unit) {
+fun ChoresPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { ChoresRepository.create(context) }
     val state by repository.state.collectAsStateWithLifecycle()
@@ -85,6 +86,7 @@ fun ChoresPageScreen(onBack: () -> Unit) {
             when {
                 !state.loaded -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 state.portals == 0 -> item(key = "none") { EmptyMessage("No Portals yet", "Pair a Portal to set up chores.") }
+                state.pairAgain.isNotEmpty() -> pairAgainItems(state.pairAgain, onPairAgain)
                 state.notOnHomeWifi -> item(key = "away") { EmptyMessage("Can’t reach your Portals", ChoreCopy.OFFLINE) }
                 state.needsUpdate -> item(key = "update") {
                     EmptyMessage("Update Hearthpane", "Your Portals need the latest Hearthpane for chores.")

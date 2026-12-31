@@ -39,6 +39,8 @@ import com.portalinstaller.data.house.HouseSnapshot
 import com.portalinstaller.data.house.HouseStatus
 import com.portalinstaller.data.house.HouseStatusRules
 import com.portalinstaller.data.house.HouseUiState
+import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.ui.controlcenter.PairAgainCard
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,7 +54,7 @@ private const val OFFLINE_POLL_MS = 6_000L
  * as sheets; asking actions confirm on the phone (fingerprint, else a dialog, PIN for disarm).
  */
 @Composable
-fun HouseScreen(modifier: Modifier = Modifier) {
+fun HouseScreen(modifier: Modifier = Modifier, onPairAgain: (String) -> Unit) {
     val context = LocalContext.current
     val repository = remember { HouseRepository.create(context) }
     val scope = rememberCoroutineScope()
@@ -75,7 +77,7 @@ fun HouseScreen(modifier: Modifier = Modifier) {
         Column(Modifier.fillMaxSize()) {
             HouseHeader(title(view, s), s?.security?.people.orEmpty(), chips(s, alerts.size), view) { view = it }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
-                statusItems(status, s, state) { controller.wake.trySend(Unit) }
+                statusItems(status, s, state, onPairAgain) { controller.wake.trySend(Unit) }
                 if (s != null && status != HouseStatus.LOADING) when (view) {
                     HouseView.MAP -> mapItems(state, s, floor, lens, enabled, controller, { floor = it }, { lens = it }, { room = it })
                     HouseView.TESLA -> houseTesla(s.tesla, enabled, { controller.send(HouseAct.car(it)) }, { controller.send(HouseAct.carLimit(it)) })
@@ -109,7 +111,15 @@ private fun HouseOverlays(s: HouseSnapshot, state: HouseUiState, repository: Hou
     }
 }
 
-private fun LazyListScope.statusItems(status: HouseStatus, s: HouseSnapshot?, state: HouseUiState, onRetry: () -> Unit) {
+private fun LazyListScope.statusItems(status: HouseStatus, s: HouseSnapshot?, state: HouseUiState, onPairAgain: (String) -> Unit,
+                                      onRetry: () -> Unit) {
+    val again = state.pairAgain
+    if (status == HouseStatus.PAIRING_ENDED && again != null) {
+        item(key = "pair") {
+            Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { PairAgainCard(again.name, PortalTrouble.PAIRING_ENDED) { onPairAgain(again.id) } }
+        }
+        return
+    }
     val portal = s?.portal ?: state.via.orEmpty()
     val lastLive = s?.conn?.lastLiveAt?.takeIf { it > 0 }?.let(HouseTime::clock)
     when {

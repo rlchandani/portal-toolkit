@@ -50,6 +50,8 @@ class CompanionRepository(
     private val household: HouseholdKeySource? = null,
     /** How this phone is listed in the Portal's Paired phones (e.g. the device model). */
     private val pairLabel: String? = null,
+    /** Where a Portal that needs pairing again is noted for every page. */
+    private val troubles: PortalTroubleBoard = PortalTroubleBoard(),
 ) {
     private val mutableState = MutableStateFlow(ControlCenterState())
     val state: StateFlow<ControlCenterState> = mutableState.asStateFlow()
@@ -168,6 +170,7 @@ class CompanionRepository(
                         return@withLock
                     }
                     synchronized(lock) { sessions = candidate; current = session }
+                    troubles.clear(session.device.id)
                     provisionHousehold(listOf(session))
                     mutableState.update { it.copy(devices = candidate.map { saved -> saved.device }, activeDeviceId = session.device.id,
                         photoFolder = session.device.photoFolder, photoBrowseAll = session.device.photoBrowseAll, busy = false,
@@ -267,7 +270,7 @@ class CompanionRepository(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             if (!valid()) return null
-            if (error is CompanionException && error.error.status in setOf(401, 403)) {
+            if (error is CompanionException && isAuthenticationFailure(error)) {
                 update(selected) { it.copy(connection = CompanionConnection.UNAUTHORIZED, error = error.error) }
             }
             throw error
@@ -294,7 +297,7 @@ class CompanionRepository(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             if (!valid()) return null
-            if (error is CompanionException && error.error.status in setOf(401, 403)) {
+            if (error is CompanionException && isAuthenticationFailure(error)) {
                 update(selected) { it.copy(connection = CompanionConnection.UNAUTHORIZED, error = error.error) }
             }
             throw error
@@ -475,11 +478,18 @@ class CompanionRepository(
 
     fun writeSettings(domain: String, values: JSONObject): Job {
         val copy = JSONObject(values.toString())
+        val view = state.value
+        val controls = view.settings.firstOrNull { it.id == domain }?.controls.orEmpty()
         return command("settings", JSONObject().put("domain", domain).put("values", copy), listOf("settings")) { result ->
             val applied = result.optJSONArray("applied") ?: JSONArray()
             val appliedKeys = (0 until applied.length()).map { applied.optString(it) }.toSet()
-            val missing = copy.keys().asSequence().filterNot { it in appliedKeys }.toList()
-            if (missing.isNotEmpty()) throw CompanionException(CompanionError("validation_failed", "Portal rejected settings: ${missing.joinToString()}.", details = CompanionClient.sanitized(result).put("rejectedKeys", JSONArray(missing))))
+            val refused = PortalOnlySettings.refused(result)
+            val (locked, missing) = copy.keys().asSequence().filterNot { it in appliedKeys }.toList().partition { it in refused }
+            val portalOnly = if (locked.isEmpty()) null
+                else PortalOnlySettings.message(view.deviceName, copy, locked.toSet(), controls, restSaved = missing.isEmpty())
+            if (missing.isEmpty() && portalOnly != null) throw CompanionException(CompanionError("only_at_portal", portalOnly))
+            if (missing.isNotEmpty()) throw CompanionException(CompanionError("validation_failed",
+                "Portal rejected settings: ${missing.joinToString()}." + portalOnly?.let { " $it" }.orEmpty(), details = CompanionClient.sanitized(result).put("rejectedKeys", JSONArray(missing))))
         }
     }
 
@@ -942,8 +952,7 @@ class CompanionRepository(
         else -> current
     }
     private fun isAuthenticationFailure(error: Throwable): Boolean =
-        error is CompanionException && (error.error.status == 401 ||
-            error.error.status == 403 && error.error.code == "unauthorized")
+        error is CompanionException && PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED
     private fun delta(dx: Float, dy: Float) = JSONObject().put("dx", dx.toDouble()).put("dy", dy.toDouble())
 
     fun startDiscovery() {
@@ -994,7 +1003,7 @@ class CompanionRepository(
             android.util.Log.i(HOUSEHOLD_TAG, "syncing household key with ${targets.size} portal(s)")
             targets.forEach { session ->
                 try {
-                    val held = CompanionHousehold.provision(client, session, source)
+                    val held = CompanionHousehold.provision(client, session, source, troubles)
                     val fp = source.peek()?.let(CompanionHousehold::fingerprint) ?: "none"
                     android.util.Log.i(HOUSEHOLD_TAG, "portal ${session.device.id.take(6)} holds key=$held fp=$fp")
                 }
@@ -1012,6 +1021,7 @@ class CompanionRepository(
 
         fun create(context: Context): CompanionRepository = CompanionRepository(CompanionClient(), FileCompanionSessionStore.create(context),
             discovery = NsdCompanionDiscovery(context.applicationContext), preloadManagement = false,
-            household = PrefsHouseholdKeySource(context), pairLabel = android.os.Build.MODEL)
+            household = PrefsHouseholdKeySource(context), pairLabel = android.os.Build.MODEL,
+            troubles = PortalTroubleBoard.shared)
     }
 }

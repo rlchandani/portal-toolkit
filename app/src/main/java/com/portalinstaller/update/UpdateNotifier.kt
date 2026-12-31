@@ -16,11 +16,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import com.portalinstaller.MainActivity
+import com.portalinstaller.data.notices.PhoneNotices
 
 /** Portal Toolkit's update notifications: "X is available" (with Update), download progress, and "tap to confirm". */
 internal object UpdateNotifier {
@@ -39,7 +41,8 @@ internal object UpdateNotifier {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    fun available(context: Context, manifest: OtaManifest) {
+    /** True when the notice was really shown: only then does the update count as announced. */
+    fun available(context: Context, manifest: OtaManifest): Boolean {
         val open = PendingIntent.getActivity(context, REQUEST_OPEN, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // An activity (not a broadcast): Update may need to open "Install unknown apps", which a receiver can't.
@@ -47,7 +50,7 @@ internal object UpdateNotifier {
             Intent(context, MainActivity::class.java).setAction(AppUpdater.ACTION_UPDATE)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        post(context, AVAILABLE_ID, NotificationCompat.Builder(context, CHANNEL)
+        return post(context, AVAILABLE_ID, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(OtaCopy.available(manifest.versionName))
             .setContentText(manifest.notes.ifBlank { "Tap Update to install it." })
@@ -79,10 +82,13 @@ internal object UpdateNotifier {
 
     fun cancelConfirm(context: Context) = NotificationManagerCompat.from(context).cancel(CONFIRM_ID)
 
-    private fun post(context: Context, id: Int, notification: Notification) {
+    /** False when notices (or this channel) are off, or Android refused it. */
+    private fun post(context: Context, id: Int, notification: Notification): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannel(context)
-        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        if (!PhoneNotices.allowed(context, CHANNEL)) return false
+        return runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+            .onFailure { Log.w(AppUpdater.TAG, "Update notice failed: ${it.javaClass.simpleName}") }.isSuccess
     }
 }

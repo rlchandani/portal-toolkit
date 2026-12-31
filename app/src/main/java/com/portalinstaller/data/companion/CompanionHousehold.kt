@@ -102,6 +102,15 @@ object CompanionHousehold {
         }
     }
 
+    /** [provision], and [board] learns whether this Portal needs pairing again to share the key (403 `pair_again`). */
+    suspend fun provision(client: CompanionClient, session: CompanionSession, source: HouseholdKeySource,
+                          board: PortalTroubleBoard): Boolean = try {
+        provision(client, session, source).also { held -> if (held) board.clear(session.device.id) }
+    } catch (e: CompanionException) {
+        board.report(session.device.id, PortalTrouble.of(e))
+        throw e
+    }
+
     private const val KEY_SIZE = 32
 
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }

@@ -21,12 +21,14 @@ import androidx.core.content.ContextCompat
 import com.portalinstaller.MainActivity
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.PortalTroubleBoard
 
 private const val TAG = "ToolkitDoorbell"
 
 /** The production repository (OkHttp, saved pairings). */
 fun doorbellRepository(context: Context): DoorbellRepository =
-    DoorbellRepository(CompanionClient(), FileCompanionSessionStore.create(context.applicationContext)) { Log.w(TAG, it) }
+    DoorbellRepository(CompanionClient(), FileCompanionSessionStore.create(context.applicationContext),
+        PortalTroubleBoard.shared) { Log.w(TAG, it) }
 
 /**
  * Remembers which doorbell events this phone already announced (so reopening the app doesn't
