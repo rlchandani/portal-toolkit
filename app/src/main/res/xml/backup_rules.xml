@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older, cloud backup and phone-to-phone transfer. Keep in step with data_extraction_rules.xml.
+     The household key stays on this phone: a new phone would take an old copy for the household's
+     current key and push it to the Portals. It gets the key by pairing instead. Everything else is backed up. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="household.xml" />
+</full-backup-content>
