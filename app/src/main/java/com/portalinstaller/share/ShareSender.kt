@@ -11,8 +11,15 @@ import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionPhotos
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionUpload
+import com.portalinstaller.data.companion.AlbumLook
+import com.portalinstaller.data.companion.SharedAlbum
+import com.portalinstaller.data.companion.SharedPhoto
+import com.portalinstaller.data.companion.SharingPlan
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 enum class PhoneNetwork { WIFI, OTHER, NONE }
@@ -31,6 +38,10 @@ interface ShareTransport {
     suspend fun photo(roomId: String, job: ShareJob, item: ShareItem, progress: (Long) -> Unit): ItemState
     suspend fun message(roomId: String, job: ShareJob): ItemState
     suspend fun check(roomId: String, job: ShareJob, item: ShareItem, state: ItemState): ItemState
+    /** Which of the job's Portals share their album, so that one gets the photos and the others copy them. */
+    suspend fun sharing(job: ShareJob): SharingPlan = SharingPlan.OFF
+    /** Which of [expected] (by item id) the Portal has by now, copied from another one. */
+    suspend fun arrived(roomId: String, job: ShareJob, expected: Map<String, SharedPhoto>): Map<String, ItemState> = emptyMap()
 }
 
 /**
@@ -43,6 +54,7 @@ class ShareSender(
     private val uploads: (ShareJob, ShareItem) -> CompanionUpload,
     private val network: () -> PhoneNetwork,
 ) : ShareTransport {
+    private val album = SharedAlbum(client)
 
     override suspend fun reach(roomId: String, kind: ShareKind): Reach {
         when (network()) {
@@ -67,6 +79,29 @@ class ShareSender(
         }
     }
 
+    override suspend fun sharing(job: ShareJob): SharingPlan {
+        if (network() != PhoneNetwork.WIFI) return SharingPlan.OFF
+        val looks = coroutineScope { job.rooms.map { room -> async { room.id to look(room.id) } }.awaitAll() }.toMap()
+        return SharedAlbum.plan(looks, job.items.size, job.items.sumOf { it.bytes })
+    }
+
+    private suspend fun look(roomId: String): AlbumLook {
+        val session = sessionFor(roomId) ?: return AlbumLook.Unknown
+        val look = album.look(session)
+        // One that takes nothing from phones is refused by name, as ever, and isn't waited for.
+        return if (look is AlbumLook.Shared && reach(roomId, ShareKind.PHOTOS) != Reach.Ready) AlbumLook.Unknown else look
+    }
+
+    override suspend fun arrived(roomId: String, job: ShareJob, expected: Map<String, SharedPhoto>): Map<String, ItemState> {
+        val session = sessionFor(roomId) ?: return emptyMap()
+        val found = album.find(session, expected.values) ?: return emptyMap()
+        return job.items.mapNotNull { item ->
+            val path = expected[item.id]?.let { found[it] } ?: return@mapNotNull null
+            markFresh(session, job, item, path)
+            item.id to ItemState(ItemStatus.CONFIRMED, item.bytes, portalPath = path)
+        }.toMap()
+    }
+
     override suspend fun photo(roomId: String, job: ShareJob, item: ShareItem, progress: (Long) -> Unit): ItemState {
         val session = sessionFor(roomId) ?: return ItemState(ItemStatus.FAILED, reason = UNPAIRED)
         val room = session.device.name
@@ -80,12 +115,18 @@ class ShareSender(
             } finally { runCatching { upload.dispose() } }
             return "$folder/$name"
         }
+        val shared = job.mayHaveCome(roomId, item)
+        suspend fun copyFromAnother(): String? = shared?.let { album.find(session, it) }
         val path = try {
-            try { attempt(item.name) }
+            copyFromAnother() ?: try { attempt(item.name) }
             catch (collision: CompanionException) {
-                if (collision.error.code != "collision" || item.fixedName) throw collision
-                sent = 0
-                attempt(uniqueName(item.name, job.id))
+                if (collision.error.code != "collision") throw collision
+                // Another Portal's copy may have come first. A second name would show the photo twice.
+                copyFromAnother() ?: run {
+                    if (item.fixedName) throw collision
+                    sent = 0
+                    attempt(uniqueName(item.name, job.id))
+                }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { return ShareFailures.upload(error, room, sent, item.bytes) }

@@ -16,8 +16,8 @@ import android.util.Log
 import kotlinx.coroutines.Job
 
 /**
- * Sends queued shares when the phone is back on an unmetered (home Wi-Fi) network. The system
- * runs it; nothing polls. If the Portal still can't be reached the job asks for a linear backoff.
+ * Sends queued shares when the phone is back on an unmetered (home Wi-Fi) network, and sees to it that photos the
+ * Portals copy from each other arrive. The system runs it. If the Portal still can't be reached the job asks for a linear backoff.
  */
 class ShareRetryJobService : JobService() {
     private var work: Job? = null
@@ -26,7 +26,7 @@ class ShareRetryJobService : JobService() {
         val hub = ShareHub.get(this)
         work = hub.runner.resumeHeld().also { job ->
             job.invokeOnCompletion {
-                val stillHeld = hub.runner.jobs.value.any { !it.cancelled && it.hasHeld() }
+                val stillHeld = hub.runner.jobs.value.any { it.isUnfinished() }
                 jobFinished(params, stillHeld)
             }
         }

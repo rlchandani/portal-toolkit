@@ -6,8 +6,11 @@
  */
 package com.portalinstaller.share
 
+import com.portalinstaller.data.companion.SharedAlbum
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +23,8 @@ import kotlinx.coroutines.sync.withLock
 interface ShareEvents {
     /** Some files are waiting for a room the phone can't reach; schedule a later attempt. */
     fun held(job: ShareJob)
+    /** Portals copy photos from another one; the phone still has to see them arrive, even when the app is closed. */
+    fun following(job: ShareJob) {}
     /** Every file reached a final state (confirmed, failed, not confirmed or stopped). */
     fun finished(job: ShareJob)
 }
@@ -39,6 +44,7 @@ class ShareRunner(
     private val state = MutableStateFlow(initial.map { it.recoverAfterRestart() })
     val jobs: StateFlow<List<ShareJob>> = state.asStateFlow()
     private val lanes = mutableMapOf<String, Mutex>()
+    private val watches = mutableMapOf<String, Mutex>()
 
     fun job(id: String): ShareJob? = state.value.firstOrNull { it.id == id }
 
@@ -60,9 +66,12 @@ class ShareRunner(
 
     fun update(id: String, transform: (ShareJob) -> ShareJob) { change(id, transform); save() }
 
-    /** Re-tries rooms that were unreachable. Called by the network-gated job and on app start. */
+    /**
+     * Re-tries rooms that were unreachable and looks after photos that follow from another Portal. Called by the
+     * network-gated job and on app start.
+     */
     fun resumeHeld(): Job {
-        val ids = state.value.filter { !it.cancelled && it.hasHeld() }.map { it.id }
+        val ids = state.value.filter { it.isUnfinished() }.map { it.id }
         val runs = ids.map { run(it) }
         return scope.launch { runs.joinAll() }
     }
@@ -79,10 +88,85 @@ class ShareRunner(
 
     private fun run(id: String): Job = scope.launch {
         val job = job(id) ?: return@launch
+        planSharing(job)
         job.rooms.map { room -> launch { runRoom(id, room) } }.joinAll()
-        val after = job(id) ?: return@launch
-        if (after.hasHeld() && !after.cancelled) events.held(after)
+        // What the first Portal didn't take can't be copied from it.
+        sendInstead(id, orphans(id))
+        runWaitingRooms(id)
+        reportHeld(id)
+        val sent = job(id) ?: return@launch
+        if (sent.following().isNotEmpty()) {
+            events.following(sent)
+            watchFollowing(id)
+            if (runWaitingRooms(id)) reportHeld(id)
+        }
         finishIfDone(id)
+    }
+
+    /** Sends what waits; false when nothing did. */
+    private suspend fun runWaitingRooms(id: String): Boolean {
+        val rooms = job(id)?.let { job -> job.rooms.filter { job.pending(it.id).isNotEmpty() } }.orEmpty()
+        coroutineScope { rooms.forEach { room -> launch { runRoom(id, room) } } }
+        return rooms.isNotEmpty()
+    }
+
+    /** Photos that follow although no Portal has them or is about to get them. */
+    private fun orphans(id: String): List<Pair<ShareRoom, ShareItem>> =
+        job(id)?.let { job -> job.following().filterNot { (_, item) -> job.isComing(item.id) } }.orEmpty()
+
+    private fun reportHeld(id: String) {
+        val job = job(id) ?: return
+        if (job.hasHeld() && !job.cancelled) events.held(job)
+    }
+
+    /** Portals that share their album need each photo from this phone only once. */
+    private suspend fun planSharing(job: ShareJob) {
+        val open = job.hasHeld() || job.rooms.any { job.pending(it.id).isNotEmpty() }
+        if (job.kind != ShareKind.PHOTOS || job.rooms.size < 2 || job.cancelled || !open) return
+        val plan = transport.sharing(job)
+        if (!plan.on) return
+        change(job.id) { it.follow(plan) }
+        save()
+    }
+
+    /**
+     * Until every photo that follows is on its Portal. One that nobody has to copy from any more, or that doesn't come,
+     * waits to be sent by this phone when this returns.
+     */
+    private suspend fun watchFollowing(id: String) {
+        val watch = synchronized(watches) { watches.getOrPut(id) { Mutex() } }
+        watch.withLock {
+            var quietMs = 0L
+            while (true) {
+                val job = job(id) ?: return
+                sendInstead(id, orphans(id))
+                val following = job(id)?.following().orEmpty()
+                if (following.isEmpty()) return
+                val news = following.groupBy({ it.first }, { it.second }).map { (room, items) -> takeArrived(job, room, items) }
+                quietMs = if (true in news || job.summary().active) 0 else quietMs + SharedAlbum.POLL_MS
+                if (quietMs > SharedAlbum.PATIENCE_MS) {
+                    sendInstead(id, job(id)?.following().orEmpty())
+                    return
+                }
+                delay(SharedAlbum.POLL_MS)
+            }
+        }
+    }
+
+    private suspend fun takeArrived(job: ShareJob, room: ShareRoom, items: List<ShareItem>): Boolean {
+        val expected = items.mapNotNull { item -> job.confirmedAs(item)?.let { item.id to it } }.toMap()
+        if (expected.isEmpty()) return false
+        val arrived = transport.arrived(room.id, job, expected)
+        if (arrived.isEmpty()) return false
+        change(job.id) { now -> arrived.entries.fold(now) { acc, (itemId, state) -> acc.settle(room.id, itemId, state) } }
+        save()
+        return true
+    }
+
+    private fun sendInstead(id: String, photos: List<Pair<ShareRoom, ShareItem>>) {
+        if (photos.isEmpty()) return
+        change(id) { now -> photos.fold(now) { acc, (room, item) -> acc.settle(room.id, item.id, ItemState()) } }
+        save()
     }
 
     private suspend fun runRoom(id: String, room: ShareRoom) {

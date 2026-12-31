@@ -36,6 +36,7 @@ object ShareCopy {
                 "retracted" -> "Taken back from the phone"
                 else -> "On ${room.name}"
             }
+            ItemStatus.FOLLOWING -> "Follows from ${s.reason ?: "another Portal"}"
             ItemStatus.UNCONFIRMED -> "Sent, not confirmed. ${room.name} hasn’t said it saved this."
             ItemStatus.FAILED -> "Didn’t arrive. ${s.reason ?: "${room.name} didn’t accept it."}"
             ItemStatus.STOPPED -> s.reason ?: "Not sent. You stopped sending."
@@ -82,6 +83,7 @@ object ShareCopy {
             return ShareHeadline("Waiting to send",
                 "${if (reason.isBlank()) "" else "$reason "}${prefix}Portal Toolkit sends $these as soon as it can reach $heldDest, and tells you when the Portal confirms.")
         }
+        if (sm.following > 0) return following(job)
         if (sm.allConfirmed) return ShareHeadline(resultTitle(job), when (job.kind) {
             ShareKind.PHOTOS -> "${if (job.rooms.size > 1) "Each Portal" else "The Portal"} confirmed ${if (job.items.size == 1) "it" else "every one"}. They show next in the slideshow."
             ShareKind.NOTE -> "It’s on Home now."
@@ -90,6 +92,19 @@ object ShareCopy {
         val notSent = notSent(job)
         val outcome = outcome(job, sm) ?: return ShareHeadline(resultTitle(job), notSent)
         return outcome.copy(body = "${outcome.body} $notSent".trim())
+    }
+
+    private fun names(rooms: List<ShareRoom>): String =
+        if (rooms.size < 2) rooms.joinToString { it.name } else "${rooms.dropLast(1).joinToString { it.name }} and ${rooms.last().name}"
+
+    /** Which Portal has the photos, and which copy them from there. */
+    private fun following(job: ShareJob): ShareHeadline {
+        val followers = job.following().map { it.first }.distinct()
+        val have = job.rooms.filter { job.hasAll(it.id) }
+        val them = if (job.following().distinctBy { it.second.id }.size == 1) "it" else "them"
+        val title = if (have.isEmpty()) resultTitle(job) else "On ${names(have)}. ${names(followers)} ${if (followers.size == 1) "follows" else "follow"}."
+        return ShareHeadline(title, "The Portals share $them with each other, usually within a minute. " +
+            "If that doesn’t happen, Portal Toolkit sends $them. ${notSent(job)}".trim())
     }
 
     /** What became of the photos that were sent; null when every one of them arrived. */
@@ -123,6 +138,7 @@ object ShareCopy {
             job.cancelled -> "Canceled. Nothing more will be sent."
             sm.held && !sm.active -> if (sm.confirmed == 0) "Waiting to send. Nothing sent yet." else "Waiting to send the rest · ${sm.confirmed} of ${sm.total} confirmed"
             sm.active -> "Sending · ${sm.confirmed} of ${sm.total} confirmed"
+            sm.following > 0 -> "${sm.confirmed} of ${sm.total} confirmed · ${sm.following} from another Portal"
             sm.allConfirmed -> "Confirmed by the Portal"
             else -> "${sm.confirmed} of ${sm.total} confirmed" +
                 job.unsendable().size.let { if (it == 0) "" else " · $it can’t be sent" }

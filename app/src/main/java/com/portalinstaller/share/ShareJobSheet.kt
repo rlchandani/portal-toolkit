@@ -93,6 +93,7 @@ internal fun ShareJobSheet(hub: ShareHub, jobId: String, onClose: () -> Unit) {
         job.cancelled || sm.allConfirmed && job.kind == ShareKind.PHOTOS -> SheetActions("Done", onClose, null, {})
         sm.active -> SheetActions("Hide", onClose, "Stop sending", { confirmStop = true }, outlinedPrimary = true)
         sm.held -> SheetActions("Cancel send", { hub.runner.cancelWaiting(jobId); hub.notifier.cancel(ShareNotifier.waitingId(jobId)) }, "OK", onClose)
+        sm.following > 0 -> SheetActions("Done", onClose, "Stop", { hub.runner.stop(jobId) }, outlinedPrimary = true)
         sm.allConfirmed && job.kind == ShareKind.NOTE && undoOpen -> {
             LaunchedEffect(jobId) { delay(UNDO_WINDOW_MS); undoOpen = false }
             SheetActions("Undo", {
@@ -137,7 +138,7 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
             ItemStatus.CONFIRMED -> "✓"
             ItemStatus.FAILED, ItemStatus.UNSENDABLE -> "!"
             ItemStatus.UNCONFIRMED -> "i"
-            ItemStatus.HELD -> "…"
+            ItemStatus.HELD, ItemStatus.FOLLOWING -> "…"
             else -> ""
         }, style = MaterialTheme.typography.titleLarge, color = when (s.status) {
             ItemStatus.CONFIRMED -> ConfirmedGreen

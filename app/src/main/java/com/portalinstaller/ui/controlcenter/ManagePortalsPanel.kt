@@ -52,7 +52,8 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
         Text(op.title, style = MaterialTheme.typography.titleSmall)
         val unconfirmed = op.items.count { it.status == GroupWorkStatus.UNCONFIRMED }
         val portalOnly = op.items.count { it.status == GroupWorkStatus.PORTAL_ONLY }
-        Text("${op.items.count { it.status == GroupWorkStatus.SUCCEEDED }} confirmed · ${op.items.count { it.status == GroupWorkStatus.FAILED }} failed · ${op.items.count { it.status == GroupWorkStatus.CANCELLED }} cancelled${if (unconfirmed > 0) " · $unconfirmed unconfirmed" else ""}${if (portalOnly > 0) " · $portalOnly only at the Portal" else ""}",
+        val following = op.items.count { it.status == GroupWorkStatus.FOLLOWING }
+        Text("${op.items.count { it.status == GroupWorkStatus.SUCCEEDED }} confirmed · ${op.items.count { it.status == GroupWorkStatus.FAILED }} failed · ${op.items.count { it.status == GroupWorkStatus.CANCELLED }} cancelled${if (unconfirmed > 0) " · $unconfirmed unconfirmed" else ""}${if (portalOnly > 0) " · $portalOnly only at the Portal" else ""}${if (following > 0) " · $following on the way from another Portal" else ""}",
             style = MaterialTheme.typography.bodySmall)
         for ((targetId, targetItems) in op.items.groupBy { it.targetId }) {
             val roomUnconfirmed = targetItems.count { it.status == GroupWorkStatus.UNCONFIRMED }
@@ -63,7 +64,7 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
             var page by remember(op.id, targetId) { mutableIntStateOf(0) }
             val ordered = targetItems.sortedBy { when (it.status) {
                 GroupWorkStatus.FAILED, GroupWorkStatus.UNCONFIRMED, GroupWorkStatus.PORTAL_ONLY -> 0
-                GroupWorkStatus.SENDING, GroupWorkStatus.CHECKING -> 1
+                GroupWorkStatus.SENDING, GroupWorkStatus.CHECKING, GroupWorkStatus.FOLLOWING -> 1
                 else -> 2
             } }
             val pages = ((ordered.size + 7) / 8).coerceAtLeast(1)
@@ -78,6 +79,7 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
                 GroupWorkStatus.UNCONFIRMED -> "Unconfirmed"
                 GroupWorkStatus.CANCELLED -> "Cancelled"
                 GroupWorkStatus.PORTAL_ONLY -> "Only at the Portal"
+                GroupWorkStatus.FOLLOWING -> "Follows"
             }}${if (item.bytesSent > 0) " · ${item.bytesSent / 1024} KB" else ""}",
                 style = MaterialTheme.typography.bodyMedium)
             item.folder?.let { Text("Destination: $it", style = MaterialTheme.typography.bodySmall) }

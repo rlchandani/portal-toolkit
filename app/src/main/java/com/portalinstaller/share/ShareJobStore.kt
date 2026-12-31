@@ -20,6 +20,7 @@ object ShareJobCodec {
 
     private fun job(j: ShareJob): JSONObject = JSONObject().put("id", j.id).put("kind", j.kind.name).put("from", j.from)
         .put("createdAt", j.createdAt).put("cancelled", j.cancelled).put("notified", j.notified)
+        .put("shared", JSONArray(j.shared))
         .put("text", j.text ?: JSONObject.NULL)
         .put("link", j.link?.let { JSONObject().put("url", it.url).put("title", it.title ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("rooms", JSONArray(j.rooms.map { JSONObject().put("id", it.id).put("name", it.name) }))
@@ -51,7 +52,8 @@ object ShareJobCodec {
         }
         val link = o.optJSONObject("link")?.let { ShareLink(it.getString("url"), it.str("title")) }
         return ShareJob(id, ShareKind.valueOf(o.getString("kind")), SenderName.clean(o.getString("from")), o.getLong("createdAt"),
-            rooms, items, o.str("text"), link, decoded, o.optBoolean("cancelled"), o.optBoolean("notified"))
+            rooms, items, o.str("text"), link, decoded, o.optBoolean("cancelled"), o.optBoolean("notified"),
+            o.optJSONArray("shared")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty())
     }
 }
 

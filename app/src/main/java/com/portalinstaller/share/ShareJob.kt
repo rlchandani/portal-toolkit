@@ -6,6 +6,9 @@
  */
 package com.portalinstaller.share
 
+import com.portalinstaller.data.companion.SharedPhoto
+import com.portalinstaller.data.companion.SharingPlan
+
 enum class ShareKind { PHOTOS, NOTE, LINK }
 
 /**
@@ -13,6 +16,8 @@ enum class ShareKind { PHOTOS, NOTE, LINK }
  * the Portal's acknowledgement (or a later ledger lookup that finds the file), never from bytes sent.
  */
 enum class ItemStatus { WAITING, HELD, SENDING, CONFIRMING, CONFIRMED, UNCONFIRMED, FAILED, STOPPED,
+    /** Another Portal gets this photo and shares it: this one copies it from there. [ItemState.reason] names that Portal. */
+    FOLLOWING,
     /** This photo can't be sent at all (damaged, too large): it was never tried and Retry can't help. */
     UNSENDABLE }
 
@@ -37,9 +42,9 @@ data class ShareLink(val url: String, val title: String?)
 
 data class ShareSummary(
     val total: Int, val confirmed: Int, val failed: Int, val unconfirmed: Int, val stopped: Int,
-    val active: Boolean, val held: Boolean,
+    val active: Boolean, val held: Boolean, val following: Int = 0,
 ) {
-    val done: Boolean get() = !active && !held
+    val done: Boolean get() = !active && !held && following == 0
     val allConfirmed: Boolean get() = total > 0 && confirmed == total
 }
 
@@ -55,6 +60,8 @@ data class ShareJob(
     val states: Map<String, ItemState> = emptyMap(),
     val cancelled: Boolean = false,
     val notified: Boolean = false,
+    /** Photos (item ids) that may also reach a Portal from another one: they share their album and it had no such name. */
+    val shared: Set<String> = emptySet(),
 ) {
     fun state(roomId: String, itemId: String): ItemState = states[key(roomId, itemId)] ?: ItemState()
 
@@ -88,6 +95,7 @@ data class ShareJob(
             stopped = all.count { it == ItemStatus.STOPPED },
             active = all.any { it in ACTIVE },
             held = all.any { it == ItemStatus.HELD },
+            following = all.count { it == ItemStatus.FOLLOWING },
         )
     }
 
@@ -104,8 +112,52 @@ data class ShareJob(
     }.copy(cancelled = false, notified = false)
 
     fun stop(): ShareJob = mapStates { _, _, s ->
-        if (s.status == ItemStatus.WAITING || s.status == ItemStatus.HELD)
-            ItemState(ItemStatus.STOPPED, reason = "Not sent. You stopped sending.") else s
+        when (s.status) {
+            ItemStatus.WAITING, ItemStatus.HELD -> ItemState(ItemStatus.STOPPED, reason = "Not sent. You stopped sending.")
+            ItemStatus.FOLLOWING -> ItemState(ItemStatus.STOPPED, reason = "Not sent. It may still come from ${s.reason ?: "another Portal"}.")
+            else -> s
+        }
+    }
+
+    /** Lets every member of [plan] but the first copy the photos that no chosen Portal has yet. */
+    fun follow(plan: SharingPlan): ShareJob {
+        if (!plan.on) return this
+        val job = copy(shared = shared + items.filter { plan.isNew(it.name) }.map { it.id })
+        val lead = rooms.firstOrNull { it.id == plan.members.firstOrNull() } ?: return job
+        val following = items.filter { item ->
+            plan.isNew(item.name) && plan.members.all { state(it, item.id).status in OPEN } &&
+                rooms.none { state(it.id, item.id).status in UNDER_WAY }
+        }.map { it.id }.toSet()
+        return job.mapStates { room, item, s ->
+            if (item.id in following && room.id != lead.id && room.id in plan.members) ItemState(ItemStatus.FOLLOWING, reason = lead.name) else s
+        }
+    }
+
+    fun following(): List<Pair<ShareRoom, ShareItem>> =
+        cells().filter { it.third.status == ItemStatus.FOLLOWING }.map { it.first to it.second }
+
+    /** Every photo that can be sent at all is on [roomId]. */
+    fun hasAll(roomId: String): Boolean = items.map { state(roomId, it.id).status }.filter { it != ItemStatus.UNSENDABLE }
+        .let { sendable -> sendable.isNotEmpty() && sendable.all { it == ItemStatus.CONFIRMED } }
+
+    /** Changes [roomId]'s photo only while it still follows: something else may have settled it meanwhile. */
+    fun settle(roomId: String, itemId: String, result: ItemState): ShareJob =
+        if (state(roomId, itemId).status == ItemStatus.FOLLOWING) with(roomId, itemId, result) else this
+
+    /** Some Portal has this photo or is about to get it, so the others can still copy it. */
+    fun isComing(itemId: String): Boolean =
+        rooms.any { state(it.id, itemId).status.let { s -> s == ItemStatus.CONFIRMED || s in ACTIVE } }
+
+    /** The photo as a Portal confirmed it. */
+    fun confirmedAs(item: ShareItem): SharedPhoto? = rooms.map { state(it.id, item.id) }
+        .firstOrNull { it.status == ItemStatus.CONFIRMED && it.portalPath != null }
+        ?.let { SharedPhoto(it.portalPath.orEmpty().substringAfterLast('/'), item.bytes) }
+
+    /** What to look for on [roomId] before it is sent this photo: another Portal has it, or may have it, and shares it. */
+    fun mayHaveCome(roomId: String, item: ShareItem): SharedPhoto? = when {
+        item.id !in shared -> null
+        else -> confirmedAs(item)
+            ?: SharedPhoto(item.name, item.bytes).takeIf { rooms.any { it.id != roomId && state(it.id, item.id).status == ItemStatus.UNCONFIRMED } }
     }
 
     fun cancelWaiting(): ShareJob = stop().copy(cancelled = true, notified = true)
@@ -127,10 +179,15 @@ data class ShareJob(
 
     fun pending(roomId: String): List<ShareItem> = items.filter { state(roomId, it.id).status == ItemStatus.WAITING }
     fun hasHeld(): Boolean = cells().any { it.third.status == ItemStatus.HELD }
+    /** Work that goes on by itself later, also after a restart. */
+    fun isUnfinished(): Boolean = !cancelled && (hasHeld() || following().isNotEmpty())
     fun hasUnconfirmed(): Boolean = cells().any { it.third.status == ItemStatus.UNCONFIRMED }
 
     companion object {
         val ACTIVE = setOf(ItemStatus.WAITING, ItemStatus.SENDING, ItemStatus.CONFIRMING)
+        private val OPEN = setOf(ItemStatus.WAITING, ItemStatus.HELD)
+        private val UNDER_WAY = setOf(ItemStatus.SENDING, ItemStatus.CONFIRMING, ItemStatus.CONFIRMED, ItemStatus.UNCONFIRMED,
+            ItemStatus.FOLLOWING)
         val RETRYABLE = setOf(ItemStatus.FAILED, ItemStatus.STOPPED)
         fun key(roomId: String, itemId: String) = "$roomId|$itemId"
     }

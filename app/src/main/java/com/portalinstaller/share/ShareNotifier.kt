@@ -35,6 +35,8 @@ class ShareNotifier(private val context: Context) : ShareEvents {
         post(job.id, waitingId(job.id), "Waiting to send $what", text, ongoing = true, cancelAction = true)
     }
 
+    override fun following(job: ShareJob) = ShareRetryJobService.schedule(context)
+
     override fun finished(job: ShareJob) {
         cancel(waitingId(job.id))
         if (visibleJobId == job.id) return

@@ -12,6 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.sync.Semaphore
@@ -27,6 +31,8 @@ enum class GroupWorkStatus {
     QUEUED, CHECKING, SENDING, SUCCEEDED, UNCONFIRMED, FAILED, CANCELLED,
     /** The Portal lets only someone standing at it change this: sending it again can't help. */
     PORTAL_ONLY,
+    /** Another Portal has the photo and shares it: this one copies it from there. */
+    FOLLOWING,
 }
 enum class GroupWorkKind { SETTINGS, PHOTOS }
 data class GroupWorkItem(
@@ -45,7 +51,9 @@ data class GroupOperation(
     val items: List<GroupWorkItem>,
     val cancelRequested: Boolean = false,
 ) {
-    val running: Boolean get() = items.any { it.status in setOf(GroupWorkStatus.QUEUED, GroupWorkStatus.CHECKING, GroupWorkStatus.SENDING) }
+    /** This phone still has something to send. */
+    val sending: Boolean get() = items.any { it.status in setOf(GroupWorkStatus.QUEUED, GroupWorkStatus.CHECKING, GroupWorkStatus.SENDING) }
+    val running: Boolean get() = sending || items.any { it.status == GroupWorkStatus.FOLLOWING }
     val retryable: Boolean get() = !running && items.any { it.status == GroupWorkStatus.FAILED }
 }
 
@@ -128,8 +136,21 @@ internal class CompanionGroupController(
         val remaining = targets.sessions.associate { it.device.id to (patch ?: "{}") }.toMutableMap()
         /** Per target: keys only someone at that Portal may change, over all attempts. */
         val portalOnly = mutableMapOf<String, Set<String>>()
+        var sharing = SharingPlan.OFF
+        /** Per photo that was new to Portals that share: what one got, or may have got. Another may have copied it since. */
+        val shared = mutableMapOf<Int, SharedPhoto>()
         override fun toString() = "GroupPlan(credentials=redacted, patch=redacted)"
     }
+    /** One sending of photos to Portals that may share them: the first gets each photo, the others wait for its outcome. */
+    private class Round(photos: Int) {
+        val plan = CompletableDeferred<SharingPlan>()
+        private val outcomes = List(photos) { CompletableDeferred<SharedPhoto?>() }
+        /** The photo once the first Portal has it for the others to copy; null when they are to be sent it. */
+        suspend fun outcome(photo: Int): SharedPhoto? = outcomes[photo].await()
+        fun report(photo: Int, stored: SharedPhoto?) { outcomes[photo].complete(stored) }
+        fun close() { outcomes.forEach { it.complete(null) } }
+    }
+    private val album = SharedAlbum(client)
     private val lock = Any()
     private var sequence = 0L
     private val plans = linkedMapOf<Long, Plan>()
@@ -169,7 +190,7 @@ internal class CompanionGroupController(
         operations[id] = GroupOperation(id, plan.displayTitle,
             if (plan.domain != null) GroupWorkKind.SETTINGS else GroupWorkKind.PHOTOS, items)
         emit()
-        schedule(id, items.indices.toList())
+        schedule(id, items.indices.toList(), share = true)
     }
     fun retry(id: Long): Job = synchronized(lock) {
         val operation = operations[id] ?: return CompletableDeferred(Unit)
@@ -180,12 +201,16 @@ internal class CompanionGroupController(
             if (index in failed) item.copy(status = GroupWorkStatus.QUEUED, detail = null, bytesSent = 0) else item
         })
         emit()
-        schedule(id, failed)
+        schedule(id, failed, share = false)
     }
     fun cancel(id: Long) = synchronized(lock) {
         operations[id]?.let { operation ->
             operations[id] = operation.copy(cancelRequested = true, items = operation.items.map { item ->
-                if (item.status == GroupWorkStatus.QUEUED) item.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") else item
+                when (item.status) {
+                    GroupWorkStatus.QUEUED -> item.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.")
+                    GroupWorkStatus.FOLLOWING -> item.copy(status = GroupWorkStatus.CANCELLED, detail = MAY_STILL_COME)
+                    else -> item
+                }
             })
             emit()
         }
@@ -201,8 +226,9 @@ internal class CompanionGroupController(
         }
     }
     private fun cancelled(id: Long): Boolean = synchronized(lock) { operations[id]?.cancelRequested != false }
-    private fun schedule(id: Long, indices: List<Int>): Job {
+    private fun schedule(id: Long, indices: List<Int>, share: Boolean): Job {
         val plan = plans.getValue(id)
+        val round = if (share) openRound(plan) else null
         val jobs = plan.targets.sessions.map { session ->
             val chosen = indices.filter { operations.getValue(id).items[it].targetId == session.device.id }
             if (chosen.isEmpty()) return@map CompletableDeferred(Unit)
@@ -211,30 +237,136 @@ internal class CompanionGroupController(
             val done = CompletableDeferred<Unit>()
             tails[key] = done
             scope.launch {
+                var isFirst = false
                 try {
                     previous?.await()
+                    val sharing = round?.plan?.await() ?: SharingPlan.OFF
+                    isFirst = sharing.members.firstOrNull() == key
+                    val copies = !isFirst && key in sharing.members
                     for (index in chosen) {
+                        val stored = if (copies) round?.outcome(index % plan.sources.size) else null
+                        if (stored != null) { follow(id, index, plan, sharing); continue }
                         if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; continue }
                         val slots = if (plan.domain != null) settingsSlots else uploadSlots
                         slots.withPermit {
                             if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED) }; return@withPermit }
-                            execute(id, index, session, plan)
+                            val sent = execute(id, index, session, plan)
+                            if (isFirst) round?.report(index % plan.sources.size, sent?.takeIf { sharing.isNew(it.name) })
                         }
                     }
                     // Refresh only the captured active read ticket, never another selection.
                     val slots = if (plan.domain != null) settingsSlots else uploadSlots
-                    slots.withPermit {
-                        try { plan.onFinished(session) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* outcome is retained; reads can be refreshed */ }
-                    }
+                    slots.withPermit { refresh(plan, session) }
                 } finally {
+                    if (isFirst) round?.close()
                     done.complete(Unit)
                     synchronized(lock) { if (tails[key] === done) tails.remove(key) }
                 }
             }
         }
-        return scope.launch { jobs.joinAll() }
+        return scope.launch {
+            jobs.joinAll()
+            if (round != null) watchFollowing(id, plan)
+        }
     }
-    private suspend fun execute(id: Long, index: Int, session: CompanionSession, plan: Plan) {
+
+    /** Asks the chosen Portals whether they share their album; null when that is out of the question. Holds [lock]. */
+    private fun openRound(plan: Plan): Round? {
+        val sessions = plan.targets.sessions
+        if (plan.domain != null || sessions.size < 2 || sessions.any { !SharedAlbum.isUsedBy(it.device) }) return null
+        val round = Round(plan.sources.size)
+        val previous = sessions.mapNotNull { tails[it.device.id] }
+        scope.launch {
+            try {
+                // Earlier photos change what the albums hold.
+                previous.forEach { it.await() }
+                val looks = coroutineScope {
+                    sessions.map { async { it.device.id to if (isPaired(it)) withContext(io) { album.look(it) } else AlbumLook.Unknown } }.awaitAll()
+                }.toMap()
+                // How large the photos are isn't known yet.
+                val sharing = SharedAlbum.plan(looks, plan.sources.size, plan.sources.size * CompanionPhotos.MAX_IMAGE_BYTES)
+                synchronized(lock) { plan.sharing = sharing }
+                round.plan.complete(sharing)
+            } finally { round.plan.complete(SharingPlan.OFF) }
+        }
+        return round
+    }
+
+    private fun follow(id: Long, index: Int, plan: Plan, sharing: SharingPlan) {
+        val from = plan.targets.sessions.firstOrNull { it.device.id == sharing.members.firstOrNull() }?.device?.name ?: "another Portal"
+        val stopped = cancelled(id)
+        change(id, index) {
+            if (stopped) it.copy(status = GroupWorkStatus.CANCELLED, detail = MAY_STILL_COME)
+            else it.copy(status = GroupWorkStatus.FOLLOWING, detail = "Copies it from $from, usually within a minute.")
+        }
+    }
+
+    private fun following(id: Long): List<Int> = synchronized(lock) {
+        operations[id]?.items.orEmpty().withIndex().filter { it.value.status == GroupWorkStatus.FOLLOWING }.map { it.index }
+    }
+
+    /** Until every photo that follows is on its Portal; what doesn't come is sent by this phone after all. */
+    private suspend fun watchFollowing(id: Long, plan: Plan) {
+        var quietMs = 0L
+        while (following(id).isNotEmpty()) {
+            val news = plan.targets.sessions.map { takeArrived(id, plan, it) }
+            if (following(id).isEmpty()) return
+            quietMs = if (true in news) 0 else quietMs + SharedAlbum.POLL_MS
+            if (quietMs > SharedAlbum.PATIENCE_MS) { sendInstead(id)?.join(); return }
+            delay(SharedAlbum.POLL_MS)
+        }
+    }
+
+    private suspend fun takeArrived(id: Long, plan: Plan, session: CompanionSession): Boolean {
+        val expected = synchronized(lock) {
+            following(id).filter { operations.getValue(id).items[it].targetId == session.device.id }
+                .mapNotNull { index -> plan.shared[index % plan.sources.size]?.let { index to it } }.toMap()
+        }
+        if (expected.isEmpty() || !isPaired(session)) return false
+        val found = withContext(io) { album.find(session, expected.values) }.orEmpty()
+        val arrived = expected.filterValues { it in found }.keys
+        if (arrived.isEmpty()) return false
+        for (index in arrived) change(id, index) {
+            if (it.status == GroupWorkStatus.FOLLOWING) it.copy(status = GroupWorkStatus.SUCCEEDED, detail = "Copied from another Portal.") else it
+        }
+        refresh(plan, session)
+        return true
+    }
+
+    private fun sendInstead(id: Long): Job? = synchronized(lock) {
+        val late = following(id)
+        val operation = operations[id]
+        if (operation == null || late.isEmpty()) return null
+        operations[id] = operation.copy(items = operation.items.mapIndexed { index, item ->
+            if (index in late) item.copy(status = GroupWorkStatus.QUEUED, detail = null) else item
+        })
+        emit()
+        schedule(id, late, share = false)
+    }
+
+    private suspend fun refresh(plan: Plan, session: CompanionSession) {
+        try { plan.onFinished(session) } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* outcome is retained; reads can be refreshed */ }
+    }
+
+    /** Sends the photo unless [shared] says that another Portal has it and it came from there already. */
+    private suspend fun deliver(session: CompanionSession, upload: CompanionUpload, shared: SharedPhoto?, progress: (Long) -> Unit) {
+        suspend fun hasCome() = shared != null && album.find(session, shared) != null
+        if (hasCome()) return
+        try {
+            client.uploadPhoto(session, CompanionPhotos.exactFolder(session.device.photoFolder), upload, progress)
+        } catch (refused: CompanionException) {
+            if (refused.error.code != "collision" || !hasCome()) throw refused
+        }
+    }
+
+    /** The photo as this Portal stored it; null for settings and for whatever didn't arrive for certain. */
+    private suspend fun execute(id: Long, index: Int, session: CompanionSession, plan: Plan): SharedPhoto? {
+        var offered: SharedPhoto? = null
+        fun remember() {
+            val photo = offered ?: return
+            synchronized(lock) { if (plan.sharing.on && plan.sharing.isNew(photo.name)) plan.shared.put(index % plan.sources.size, photo) }
+        }
         var posted = false
         var uploadProgress: ItemProgress? = null
         var confirmedUploadBytes: Long? = null
@@ -248,7 +380,7 @@ internal class CompanionGroupController(
             require(serverId.isBlank() || session.device.id.startsWith("legacy:") || serverId == session.device.id) {
                 "This address belongs to a different Portal. Pair it again."
             }
-            if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return }
+            if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return null }
             if (plan.domain != null) {
                 val patch = JSONObject(synchronized(lock) { plan.remaining.getValue(session.device.id) })
                 val superseded = synchronized(lock) { patch.keys().asSequence().any { key ->
@@ -259,7 +391,7 @@ internal class CompanionGroupController(
                     throw IllegalArgumentException("A newer edit replaces this setting. Apply the desired value again.")
                 val schema = withContext(io) { client.settingsForValidation(session, plan.domain) }
                 CompanionGroupSettings.validate(plan.domain, patch, schema)
-                if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return }
+                if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return null }
                 require(isPaired(session)) { "Pairing changed or was removed. Pair this Portal again." }
                 change(id, index) { it.copy(status = GroupWorkStatus.SENDING) }
                 posted = true
@@ -279,23 +411,24 @@ internal class CompanionGroupController(
                     portalOnly?.let { " $it" }.orEmpty() }
                 if (portalOnly != null) {
                     change(id, index) { it.copy(status = GroupWorkStatus.PORTAL_ONLY, detail = portalOnly) }
-                    return
+                    return null
                 }
             } else {
                 val sourceIndex = index % plan.sources.size
                 var upload: CompanionUpload? = null
                 try {
                     upload = withContext(io) { plan.sources[sourceIndex].prepare() }
-                    if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return }
+                    if (cancelled(id)) { change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, detail = "Cancelled before sending.") }; return null }
                     require(isPaired(session)) { "Pairing changed or was removed. Pair this Portal again." }
                     change(id, index) { it.copy(status = GroupWorkStatus.SENDING) }
                     posted = true
-                    val folder = CompanionPhotos.exactFolder(session.device.photoFolder)
+                    val shared = synchronized(lock) { plan.shared[sourceIndex] }
                     val itemProgress = ItemProgress(progressClock) { bytes ->
                         change(id, index) { it.copy(bytesSent = bytes) }
                     }
                     uploadProgress = itemProgress
-                    withContext(io) { client.uploadPhoto(session, folder, upload, itemProgress::update) }
+                    offered = SharedPhoto(upload.name, upload.length)
+                    withContext(io) { deliver(session, upload, shared, itemProgress::update) }
                     confirmedUploadBytes = upload.length
                 } finally {
                     withContext(io + NonCancellable) {
@@ -308,6 +441,8 @@ internal class CompanionGroupController(
             change(id, index) { it.copy(status = GroupWorkStatus.SUCCEEDED,
                 detail = "Confirmed by Portal." + if (cleanupFailed) " Local import cleanup needs attention." else "",
                 bytesSent = finalBytes ?: it.bytesSent) }
+            remember()
+            return offered
         } catch (cancelled: CancellationException) {
             val finalBytes = uploadProgress?.finish(confirmedUploadBytes)
             change(id, index) { it.copy(status = GroupWorkStatus.CANCELLED, bytesSent = finalBytes ?: it.bytesSent,
@@ -318,6 +453,7 @@ internal class CompanionGroupController(
             val unconfirmed = error is CompanionException &&
                 (plan.domain == null && error.error.code == "upload_unconfirmed" ||
                     plan.domain != null && error.error.code == "settings_unconfirmed")
+            if (unconfirmed) remember()
             val detail = when (error) {
                 is CompanionException -> when {
                     unconfirmed -> error.error.message
@@ -333,6 +469,11 @@ internal class CompanionGroupController(
                 detail = detail + if (cleanupFailed) " Local import cleanup needs attention." else "",
                 bytesSent = finalBytes ?: it.bytesSent) }
         }
+        return null
     }
     private val retriedIds = mutableSetOf<Long>()
+
+    private companion object {
+        const val MAY_STILL_COME = "Not sent by this phone. It may still come from another Portal."
+    }
 }

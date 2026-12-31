@@ -184,7 +184,7 @@ fun ControlCenterScreen() {
     val pairingVisible = pairDialog && controlCenterVisible
     val musicVisible = controlCenterVisible && detail == CenterDetail.NONE &&
         tab in setOf(CenterTab.HOME, CenterTab.REMOTE)
-    if (keepsScreenOn(tab, detail, advancedTools, sending = state.groupOperations.any { it.running })) KeepScreenOn()
+    if (keepsScreenOn(tab, detail, advancedTools, sending = state.groupOperations.any { it.sending })) KeepScreenOn()
     LaunchedEffect(advancedTools) { if (advancedTools) toolsVisited = true }
     if (toolsVisited) DeviceToolsScreenHold()
     LaunchedEffect(Unit) { com.portalinstaller.util.AppLanguageManager.restoreSavedLanguage(context) }
