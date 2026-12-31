@@ -196,8 +196,11 @@ object PhoneCallTimings {
     const val CONNECT_MS = 15_000L
     const val RECONNECT_MS = 10_000L
     const val ENDED_SHOW_MS = 4_000L
-    /** The app is open on any other page. Never slower: the Portal waits only 4 s for a ring to be taken. */
-    const val POLL_IDLE_MS = 3_000L
+    /**
+     * The app is open on any other page. The Portal waits only 4 s for a ring to be taken; this leaves
+     * about 2 s of them for slow Wi-Fi. Slower only once rings from every page show there is room.
+     */
+    const val POLL_IDLE_MS = 2_000L
     /** The Calls page is open, or a call just ended or is on its way back here. */
     const val POLL_CALLS_PAGE_MS = 1_500L
     const val POLL_IN_CALL_MS = 1_000L

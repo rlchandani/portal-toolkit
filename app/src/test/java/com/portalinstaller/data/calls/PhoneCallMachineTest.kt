@@ -163,7 +163,7 @@ class PhoneCallMachineTest {
 
     @Test fun pollCadence() {
         fun every(s: PhoneCallState, open: Boolean = true, page: Boolean = false) = PhoneCallTimings.pollEveryMs(s, open, page)
-        assertEquals("other pages", 3_000L, every(PhoneCallState()))
+        assertEquals("other pages", 2_000L, every(PhoneCallState()))
         assertEquals("the Calls page, as fast as before", 1_500L, every(PhoneCallState(), page = true))
         assertNull("closed: no short polls", every(PhoneCallState(), open = false, page = true))
         for (page in listOf(false, true)) for (open in listOf(false, true)) {

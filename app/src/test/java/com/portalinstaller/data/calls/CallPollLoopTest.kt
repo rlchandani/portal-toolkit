@@ -50,19 +50,19 @@ class CallPollLoopTest {
         poll(quiet, MutableStateFlow(idle))
         poll(calls, MutableStateFlow(page))
         advanceTimeBy(60_000)
-        assertEquals("any other page", 20, quiet.asked.size)
+        assertEquals("any other page", 30, quiet.asked.size)
         assertEquals("the Calls page", 40, calls.asked.size)
     }
 
     @Test fun aSlowAnswerDoesNotPushTheNextRequestBack() = runTest {
         val slow = Portal(takesMs = 900)
         poll(slow, MutableStateFlow(idle))
-        advanceTimeBy(9_001)
-        assertEquals(listOf(0L, 3_000L, 6_000L, 9_000L), slow.asked)
+        advanceTimeBy(6_001)
+        assertEquals(listOf(0L, 2_000L, 4_000L, 6_000L), slow.asked)
     }
 
-    @Test fun aRingIsPickedUpInsideThePortalsFourSecondsFromAnyMoment() = runTest {
-        val portal = Portal(takesMs = 300)
+    @Test fun aRingIsPickedUpInsideThePortalsFourSecondsAlsoOnSlowWifi() = runTest {
+        val portal = Portal(takesMs = 900)
         poll(portal, MutableStateFlow(idle))
         advanceTimeBy(60_000)
         val longest = portal.asked.zipWithNext { a, b -> b - a }.max()
@@ -76,9 +76,9 @@ class CallPollLoopTest {
         val pace = MutableStateFlow<Long?>(idle)
         poll(off, pace)
         poll(kitchen, pace)
-        advanceTimeBy(12_001)
-        assertEquals(listOf(0L, 3_000L, 6_000L, 9_000L, 12_000L), kitchen.asked)
-        assertEquals("with a rest after each failure", listOf(0L, 4_500L, 9_000L), off.asked)
+        advanceTimeBy(8_001)
+        assertEquals(listOf(0L, 2_000L, 4_000L, 6_000L, 8_000L), kitchen.asked)
+        assertEquals("with a rest after each failure", listOf(0L, 4_500L), off.asked)
     }
 
     @Test fun openingTheCallsPageCountsAtOnceInTheMiddleOfAWait() = runTest {
@@ -90,7 +90,7 @@ class CallPollLoopTest {
         advanceTimeBy(501)
         assertEquals(listOf(0L, 1_500L), portal.asked)
         pace.value = idle
-        advanceTimeBy(1_600)
+        advanceTimeBy(1_600) // the slow turn would be due at 3,500
         assertEquals("back to the slow pace", 2, portal.asked.size)
     }
 
@@ -98,10 +98,10 @@ class CallPollLoopTest {
         val portal = Portal()
         val pace = MutableStateFlow<Long?>(idle)
         poll(portal, pace)
-        advanceTimeBy(2_000)
+        advanceTimeBy(1_500)
         pace.value = PhoneCallTimings.POLL_IN_CALL_MS
         runCurrent()
-        assertEquals(listOf(0L, 2_000L), portal.asked)
+        assertEquals(listOf(0L, 1_500L), portal.asked)
     }
 
     @Test fun closingTheAppEndsTheLoopButNeverCutsARequestOff() = runTest {
