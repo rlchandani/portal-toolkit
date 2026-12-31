@@ -12,7 +12,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.test.runner.AndroidJUnitRunner
 
-/** Fixture activities need the same visible-window wake protection as MainActivity. */
+/** Fixture activities stay awake for the whole test, whatever page they show. */
 class AwakeTestRunner : AndroidJUnitRunner() {
     private var targetApplication: Application? = null
     private val callbacks = object : Application.ActivityLifecycleCallbacks {

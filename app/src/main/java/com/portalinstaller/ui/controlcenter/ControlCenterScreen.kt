@@ -102,6 +102,7 @@ import com.portalinstaller.ui.common.ChoiceDropdown
 import com.portalinstaller.ui.common.ChoiceOption
 import com.portalinstaller.ui.common.JoinedAction
 import com.portalinstaller.ui.common.JoinedActionGroup
+import com.portalinstaller.ui.common.KeepScreenOn
 import com.portalinstaller.viewmodel.ControlCenterViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -166,6 +167,7 @@ fun ControlCenterScreen() {
     val pairingVisible = pairDialog && controlCenterVisible
     val musicVisible = controlCenterVisible && detail == CenterDetail.NONE &&
         tab in setOf(CenterTab.HOME, CenterTab.REMOTE)
+    if (keepsScreenOn(tab, detail, advancedTools, sending = state.groupOperations.any { it.running })) KeepScreenOn()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
         if (it.isNotEmpty()) {

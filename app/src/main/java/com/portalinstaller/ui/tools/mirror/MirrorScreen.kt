@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.portalinstaller.R
 import com.portalinstaller.data.tools.MirrorGeometry
+import com.portalinstaller.ui.common.KeepScreenOn
 import com.portalinstaller.viewmodel.MirrorState
 import com.portalinstaller.viewmodel.MirrorViewModel
 
@@ -62,6 +63,7 @@ internal fun MirrorScreen(
     val batteryWarning by viewModel.batteryWarning.collectAsStateWithLifecycle()
     val deviceGeometry by viewModel.deviceGeometry.collectAsStateWithLifecycle()
 
+    KeepScreenOn()
     var showKeyboard by remember { mutableStateOf(false) }
     var textToSend by remember { mutableStateOf("") }
 

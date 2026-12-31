@@ -58,6 +58,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.portalinstaller.R
 import com.portalinstaller.ui.common.ConnectionStatusChip
+import com.portalinstaller.ui.common.KeepScreenOn
 import com.portalinstaller.ui.common.formatFileSize
 import com.portalinstaller.data.AppContainer
 import com.portalinstaller.data.UsbPortalHelper
@@ -99,6 +100,18 @@ import com.portalinstaller.ui.devices.DevicesTab
 import com.portalinstaller.ui.devices.PortalScannerDialog
 import com.portalinstaller.ui.screensaver.ScreensaverTab
 import com.portalinstaller.ui.tools.ToolsTab
+
+/** True while a device tool is installing, copying, backing up or restoring. */
+internal fun toolsKeepScreenOn(
+    install: InstallState,
+    uninstall: UninstallState,
+    profile: ProfileApplyState,
+    backup: BackupState,
+    upload: UploadSummaryState,
+    files: FileTransferState,
+): Boolean = install is InstallState.Installing || uninstall is UninstallState.InProgress ||
+    profile is ProfileApplyState.Applying || backup is BackupState.Creating || backup is BackupState.Restoring ||
+    upload is UploadSummaryState.Uploading || files is FileTransferState.Working
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -161,6 +174,10 @@ fun MainScreen(
     val appProfiles by container.appProfileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val useDynamicColor by container.settingsStore.useDynamicColor.collectAsStateWithLifecycle(initialValue = false)
+
+    // Long work over ADB stops if the phone falls asleep halfway.
+    if (toolsKeepScreenOn(installState, uninstallState, profileApplyState, backupState, screensaverUploadState,
+            fileTransferState)) KeepScreenOn()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val navController = rememberNavController()
