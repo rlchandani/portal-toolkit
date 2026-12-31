@@ -107,7 +107,7 @@ class PhotoPreviewUiTest {
 
         openPreview()
 
-        assertFailedPreview()
+        assertFailedPreview(fixture)
     }
 
     @Test
@@ -115,7 +115,7 @@ class PhotoPreviewUiTest {
         val fixture = showLibrary()
         fixture.response = { null }
         openPreview()
-        assertFailedPreview()
+        assertFailedPreview(fixture)
         val retry = CompletableDeferred<ByteArray?>()
         fixture.response = { retry.await() }
 
@@ -133,7 +133,7 @@ class PhotoPreviewUiTest {
 
         openPreview()
 
-        assertFailedPreview()
+        assertFailedPreview(fixture)
     }
 
     @Test
@@ -143,7 +143,7 @@ class PhotoPreviewUiTest {
 
         openPreview()
 
-        assertFailedPreview()
+        assertFailedPreview(fixture)
         compose.onNodeWithText("Fake thumbnail unavailable").assertDoesNotExist()
     }
 
@@ -176,7 +176,7 @@ class PhotoPreviewUiTest {
         val fixture = showLibrary()
         fixture.response = { null }
         openPreview()
-        assertFailedPreview()
+        assertFailedPreview(fixture)
 
         fixture.response = { fixture.png }
         compose.runOnIdle { fixture.deviceId.value = "another-fake-device" }
@@ -193,7 +193,7 @@ class PhotoPreviewUiTest {
         val fixture = showLibrary()
         fixture.response = { null }
         openPreview()
-        assertFailedPreview()
+        assertFailedPreview(fixture)
         compose.onNodeWithText("Done").performClick()
         val secondPreview = CompletableDeferred<ByteArray?>()
         fixture.response = { path -> if (path == SECOND_PATH) secondPreview.await() else null }
@@ -246,9 +246,15 @@ class PhotoPreviewUiTest {
         compose.onNodeWithText("Done").assertIsDisplayed()
     }
 
-    private fun assertFailedPreview() {
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("Retry")).fetchSemanticsNodes().isNotEmpty()
+    private fun assertFailedPreview(fixture: ThumbnailFixture) {
+        try {
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Retry")).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Throwable) {
+            // Tells a load that never ended from a finished one the dialog did not show.
+            val spinners = runCatching { compose.onAllNodes(progress).fetchSemanticsNodes().size }.getOrNull()
+            throw AssertionError("Retry did not appear; loading indicators: $spinners; loads: ${fixture.trace.joinToString("; ")}", failure)
         }
         compose.onNodeWithText(ERROR).assertIsDisplayed()
         compose.onNodeWithText("Retry").assertIsDisplayed()
