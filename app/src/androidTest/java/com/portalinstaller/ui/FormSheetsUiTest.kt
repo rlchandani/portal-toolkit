@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,9 +32,11 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -41,12 +46,15 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.portalinstaller.data.chores.ChoreDraft
 import com.portalinstaller.data.chores.KidDraft
+import com.portalinstaller.data.house.HouseConfirm
+import com.portalinstaller.data.house.HouseRepository
 import com.portalinstaller.data.reminders.ReminderBoard
 import com.portalinstaller.data.reminders.ReminderDraft
 import com.portalinstaller.data.routines.RoutineTemplates
 import com.portalinstaller.ui.chores.ChoreEditorSheet
 import com.portalinstaller.ui.chores.KidEditorSheet
 import com.portalinstaller.ui.common.FormSheetBody
+import com.portalinstaller.ui.house.HouseConfirmSheet
 import com.portalinstaller.ui.reminders.ReminderEditorSheet
 import com.portalinstaller.ui.routines.PicturePickerSheet
 import com.portalinstaller.ui.routines.PreviewSheet
@@ -125,6 +133,53 @@ class FormSheetsUiTest {
         assertWhole("Save")
     }
 
+    /** Split screen, a small free window, or a phone on its side with the keyboard open. */
+    @Test fun aSheetWithItsOwnListWorksWithAlmostNoRoom() {
+        var height by mutableStateOf(400.dp)
+        compose.setContent {
+            SmallPhone(DpSize(320.dp, height)) {
+                FormSheetBody(buttons = { Button(onClick = {}) { Text("Save") } }, scrolls = false) {
+                    OutlinedTextField("", {}, Modifier.fillMaxWidth())
+                    LazyColumn(Modifier.weight(1f, fill = false).testTag(LIST)) { items(50) { Text("Row $it") } }
+                }
+            }
+        }
+        assertWhole("Save")
+        compose.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        listOf(180.dp, 110.dp).forEach {
+            compose.runOnIdle { height = it }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            compose.onNodeWithTag(LIST).performScrollToIndex(49)
+            compose.onNodeWithText("Row 49").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Save").performScrollTo()
+            assertWhole("Save")
+        }
+    }
+
+    @Test fun aSheetWithItsOwnGridWorksWithAlmostNoRoom() {
+        compose.setContent {
+            SmallPhone(DpSize(320.dp, 180.dp)) {
+                FormSheetBody(buttons = { Button(onClick = {}) { Text("Done") } }, scrolls = false) {
+                    LazyVerticalGrid(GridCells.Fixed(5), Modifier.weight(1f, fill = false)) { items(40) { Text("$it") } }
+                }
+            }
+        }
+        compose.onNodeWithText("Done").performScrollTo()
+        assertWhole("Done")
+    }
+
+    /** The PIN pad's sheet scrolls; a tap on a key must still be a tap. */
+    @Test fun everyTapOnThePinPadCounts() {
+        var code: String? = null
+        val confirm = HouseConfirm("pin", "ticket", "Disarm", "", "Disarm now", code = true, camera = null)
+        val repository = HouseRepository.create(compose.activity)
+        compose.setContent { HouseConfirmSheet(confirm, repository, onConfirmed = { code = it }, onCancel = {}) }
+        listOf("1", "2", "5", "8").forEach { compose.onNodeWithContentDescription(it).performScrollTo().performClick() }
+        compose.onNodeWithContentDescription("Disarm now").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("1258", code) }
+    }
+
     @Composable private fun Reminder(onDismiss: () -> Unit) =
         ReminderEditorSheet(ReminderDraft(), ReminderBoard(), 1_795_000_000_000L, ZoneId.of("UTC"), false, false, onDismiss) {}
 
@@ -157,5 +212,6 @@ class FormSheetsUiTest {
         /** Monday 9 November 2026. */
         const val MONDAY = 20766
         const val PHONE = "small-phone"
+        const val LIST = "list"
     }
 }

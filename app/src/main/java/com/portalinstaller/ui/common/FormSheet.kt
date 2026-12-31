@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -35,7 +36,7 @@ private val ROOM_FOR_FIXED_BUTTONS = 200.dp
 /**
  * A bottom sheet with a form. It opens fully (half-way, the buttons lay below the edge), and its [buttons] stay in view under
  * the scrolling [content], whatever the phone's size, text size or keyboard. Swiping down closes it.
- * [scrolls] false: the content brings its own list, with `Modifier.weight(1f, fill = false)`.
+ * [scrolls] false: the content brings its own list, with `Modifier.weight(1f, fill = false)`. Its height is always limited.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,8 +57,10 @@ internal fun FormSheetBody(buttons: @Composable RowScope.() -> Unit, modifier: M
         Column(Modifier.fillMaxWidth()) {
             // The content keeps its place in both cases, so the field keeps the focus when the keyboard makes it tight.
             Column(Modifier.weight(1f, fill = false).then(if (scrolls || tight) Modifier.verticalScroll(scroll) else Modifier)
-                .fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(spacing)) {
-                content()
+                .fillMaxWidth().padding(horizontal = 16.dp)) {
+                // A lazy list throws when a scrolling parent gives it endless height, so content with a list gets a limit there.
+                Column(Modifier.then(if (tight && !scrolls) Modifier.heightIn(max = ROOM_FOR_FIXED_BUTTONS) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(spacing), content = content)
                 if (tight) ButtonRow(Modifier, buttons)
             }
             if (!tight) ButtonRow(Modifier.padding(horizontal = 16.dp), buttons)
