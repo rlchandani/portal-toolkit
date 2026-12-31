@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.share
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -14,10 +15,13 @@ import com.portalinstaller.data.companion.CompanionPhotos
 import com.portalinstaller.data.companion.CompanionUpload
 import com.portalinstaller.data.companion.HeicConverter
 import com.portalinstaller.data.companion.HeicPhotos
-import com.portalinstaller.data.companion.HeicProblem
 import com.portalinstaller.data.companion.PhotoFormat
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+
+/** Every shared photo in its order; [refused] says by item id why some of them can't be sent. */
+data class StagedPhotos(val items: List<ShareItem>, val refused: Map<String, String>)
 
 /**
  * Shared content URIs stop being readable once the share sheet closes, so every shared photo is
@@ -42,46 +46,85 @@ object ShareStaging {
 
     fun contentType(name: String): String = contentTypes[name.substringAfterLast('.', "").lowercase()] ?: "image/jpeg"
 
-    /** Copies [uris] into [store] for [jobId]. Runs on an IO thread. Fails fast on oversize files. */
+    /**
+     * Copies [uris] into [store] for [jobId]. Runs on an IO thread. A photo that can't be sent is reported and doesn't
+     * hold up the others; only when none is left does this throw, with words for the person.
+     */
     fun stage(context: Context, uris: List<Uri>, store: ShareJobStore, jobId: String,
-        converter: HeicConverter = AndroidHeicConverter): List<ShareItem> {
+        converter: HeicConverter = AndroidHeicConverter): StagedPhotos {
         val app = context.applicationContext
         val resolver = app.contentResolver
         val used = mutableSetOf<String>()
-        return uris.mapIndexed { index, uri ->
-            var display: String? = null
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { display = c.getString(it) }
-            }
-            val header = (resolver.openInputStream(uri) ?: throw IOException("A shared photo can’t be read.")).use { PhotoFormat.header(it) }
-            val heic = PhotoFormat.isHeic(header)
-            val given = display?.trim()
-            var name = safeName(given?.let { PhotoFormat.nameFor(it, header) }, index, if (heic) "image/jpeg" else resolver.getType(uri))
-            if (!used.add(name)) name = safeName("${name.substringBeforeLast('.')}-${index + 1}.${name.substringAfterLast('.')}", index, null).also { used += it }
-            val itemId = "p${index + 1}"
-            val target = store.itemFile(jobId, itemId).apply { parentFile?.mkdirs() }
-            var bytes = 0L
+        val problems = linkedMapOf<ShareItem, Exception>()
+        val items = uris.mapIndexed { index, uri ->
+            val id = "p${index + 1}"
+            val display = runCatching { displayName(resolver, uri) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            val target = store.itemFile(jobId, id)
             try {
-                (resolver.openInputStream(uri) ?: throw IOException("$name can’t be read.")).use { input ->
-                    if (heic) HeicPhotos.toJpeg(input, app.cacheDir, target, converter)
-                    else target.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            bytes += read
-                            require(bytes <= CompanionPhotos.MAX_IMAGE_BYTES) { "$name is larger than the Portal’s 20 MiB limit." }
-                            output.write(buffer, 0, read)
-                        }
-                    }
-                }
-                if (heic) bytes = target.length()
-                require(bytes > 0) { "$name is empty." }
-            } catch (problem: HeicProblem) {
-                throw IllegalArgumentException("${given?.takeIf { it.isNotEmpty() } ?: name}: ${problem.message} Nothing was sent.", problem)
-            } catch (error: Exception) { target.delete(); throw error }
-            ShareItem(itemId, name, bytes)
+                val name = stagePhoto(resolver, uri, display, index, used, target, app.cacheDir, converter)
+                ShareItem(id, name, target.length())
+            } catch (error: Exception) {
+                target.delete()
+                ShareItem(id, display ?: "Photo ${index + 1}", 0).also { problems[it] = error }
+            }
         }
+        if (problems.isNotEmpty() && problems.size == items.size) throw nothingToSend(problems)
+        return StagedPhotos(items, problems.entries.associate { (item, error) -> item.id to reason(error) })
+    }
+
+    private fun displayName(resolver: ContentResolver, uri: Uri): String? =
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            val column = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (column >= 0 && c.moveToFirst()) c.getString(column) else null
+        }
+
+    /** Fills [target] and answers the photo's name on the Portal. */
+    private fun stagePhoto(resolver: ContentResolver, uri: Uri, display: String?, index: Int, used: MutableSet<String>,
+        target: File, workDir: File, converter: HeicConverter): String {
+        val header = open(resolver, uri).use { PhotoFormat.header(it) }
+        val heic = PhotoFormat.isHeic(header)
+        val wanted = safeName(display?.let { PhotoFormat.nameFor(it, header) }, index, if (heic) "image/jpeg" else resolver.getType(uri))
+        target.parentFile?.mkdirs()
+        open(resolver, uri).use { input ->
+            if (heic) HeicPhotos.toJpeg(input, workDir, target, converter) else copy(input, target)
+        }
+        val name = if (wanted !in used) wanted
+            else safeName("${wanted.substringBeforeLast('.')}-${index + 1}.${wanted.substringAfterLast('.')}", index, null)
+        used += name
+        return name
+    }
+
+    private fun open(resolver: ContentResolver, uri: Uri): InputStream =
+        resolver.openInputStream(uri) ?: throw IOException("The shared photo can’t be read.")
+
+    private fun copy(input: InputStream, target: File) {
+        var bytes = 0L
+        target.outputStream().use { output ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                bytes += read
+                require(bytes <= CompanionPhotos.MAX_IMAGE_BYTES) { "This photo is larger than the Portal’s 20 MiB limit." }
+                output.write(buffer, 0, read)
+            }
+        }
+        require(bytes > 0) { "This photo is empty." }
+    }
+
+    /** Android's own text ("Permission Denial … content://…") never reaches the screen. */
+    private fun reason(error: Exception): String = when (error) {
+        is IllegalArgumentException -> error.message ?: "It can’t be read on this phone."
+        is SecurityException -> "Portal Toolkit wasn’t allowed to open it."
+        else -> "It can’t be read on this phone."
+    }
+
+    private fun nothingToSend(problems: Map<ShareItem, Exception>): Exception {
+        val (item, error) = problems.entries.first()
+        // ShareFailures.readProblem has the words for a share that can't be opened at all.
+        if (problems.values.none { it is IllegalArgumentException }) return error
+        val which = if (problems.size == 1) "" else "None of these ${problems.size} photos can be sent. "
+        return IllegalArgumentException("$which${item.name}: ${reason(error)} Nothing was sent.", error)
     }
 
     /** Opens the staged copy for one upload attempt. Disposing does not delete it (Retry needs it). */

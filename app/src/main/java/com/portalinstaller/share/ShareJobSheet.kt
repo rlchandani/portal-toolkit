@@ -127,7 +127,7 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
             Text(ShareCopy.row(job, room, item), style = MaterialTheme.typography.bodyMedium, color = when (s.status) {
                 ItemStatus.CONFIRMED -> ConfirmedGreen
                 ItemStatus.UNCONFIRMED -> UnconfirmedAmber
-                ItemStatus.FAILED -> FailedRed
+                ItemStatus.FAILED, ItemStatus.UNSENDABLE -> FailedRed
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             })
             if (s.status == ItemStatus.SENDING) LinearProgressIndicator(progress = { ShareCopy.percent(s, item) / 100f },
@@ -135,13 +135,13 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
         }
         Text(when (s.status) {
             ItemStatus.CONFIRMED -> "✓"
-            ItemStatus.FAILED -> "!"
+            ItemStatus.FAILED, ItemStatus.UNSENDABLE -> "!"
             ItemStatus.UNCONFIRMED -> "i"
             ItemStatus.HELD -> "…"
             else -> ""
         }, style = MaterialTheme.typography.titleLarge, color = when (s.status) {
             ItemStatus.CONFIRMED -> ConfirmedGreen
-            ItemStatus.FAILED -> FailedRed
+            ItemStatus.FAILED, ItemStatus.UNSENDABLE -> FailedRed
             else -> UnconfirmedAmber
         })
         if (s.status == ItemStatus.SENDING || s.status == ItemStatus.CONFIRMING) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)

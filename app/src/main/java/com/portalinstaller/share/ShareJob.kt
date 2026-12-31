@@ -12,7 +12,9 @@ enum class ShareKind { PHOTOS, NOTE, LINK }
  * Per (room, file) delivery state. Only [CONFIRMED] means "on the Portal": it is set solely from
  * the Portal's acknowledgement (or a later ledger lookup that finds the file), never from bytes sent.
  */
-enum class ItemStatus { WAITING, HELD, SENDING, CONFIRMING, CONFIRMED, UNCONFIRMED, FAILED, STOPPED }
+enum class ItemStatus { WAITING, HELD, SENDING, CONFIRMING, CONFIRMED, UNCONFIRMED, FAILED, STOPPED,
+    /** This photo can't be sent at all (damaged, too large): it was never tried and Retry can't help. */
+    UNSENDABLE }
 
 data class ItemState(
     val status: ItemStatus = ItemStatus.WAITING,
@@ -52,6 +54,15 @@ data class ShareJob(
 
     fun with(roomId: String, itemId: String, state: ItemState): ShareJob =
         copy(states = states + (key(roomId, itemId) to state))
+
+    /** Marks the items named in [reasons] (item id to reason) in every room, before anything is sent. */
+    fun withUnsendable(reasons: Map<String, String>): ShareJob = mapStates { _, item, s ->
+        reasons[item.id]?.let { ItemState(ItemStatus.UNSENDABLE, reason = it) } ?: s
+    }
+
+    /** Each photo that can't be sent, once, however many rooms it was meant for. */
+    fun unsendable(): List<Pair<ShareItem, String>> =
+        cells().filter { it.third.status == ItemStatus.UNSENDABLE }.distinctBy { it.second.id }.map { it.second to it.third.reason.orEmpty() }
 
     private fun mapStates(change: (ShareRoom, ShareItem, ItemState) -> ItemState): ShareJob =
         copy(states = rooms.flatMap { room -> items.map { item ->

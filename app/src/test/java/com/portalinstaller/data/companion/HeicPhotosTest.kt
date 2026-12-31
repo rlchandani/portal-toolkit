@@ -85,7 +85,7 @@ class HeicPhotosTest {
         CompanionPhotos.uriSources(context, listOf(Mockito.mock(Uri::class.java)), converter).single().prepare()
 
     private fun shared(context: Context, converter: HeicConverter): ShareItem =
-        ShareStaging.stage(context, listOf(Mockito.mock(Uri::class.java)), store, "job", converter).single()
+        ShareStaging.stage(context, listOf(Mockito.mock(Uri::class.java)), store, "job", converter).items.single()
 
     private fun CompanionUpload.bytes() = open().use { it.readBytes() }
     private fun leftovers() = cache.listFiles().orEmpty().map { it.name }

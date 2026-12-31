@@ -80,8 +80,9 @@ fun ShareSheetHost(hub: ShareHub, payload: SharePayload?, openJobId: String?, on
 
 private fun buildJob(context: android.content.Context, hub: ShareHub, id: String, from: String,
     rooms: List<ShareRoom>, payload: SharePayload): ShareJob = when (payload) {
-    is SharePayload.Images -> ShareJob(id, ShareKind.PHOTOS, from, System.currentTimeMillis(), rooms,
-        ShareStaging.stage(context, payload.uris.map(Uri::parse), hub.store, id))
+    is SharePayload.Images -> ShareStaging.stage(context, payload.uris.map(Uri::parse), hub.store, id).let { staged ->
+        ShareJob(id, ShareKind.PHOTOS, from, System.currentTimeMillis(), rooms, staged.items).withUnsendable(staged.refused)
+    }
     is SharePayload.Note -> ShareJob(id, ShareKind.NOTE, from, System.currentTimeMillis(), rooms,
         listOf(ShareItem("note", "Note", payload.text.length.toLong())), text = payload.text)
     is SharePayload.Link -> ShareJob(id, ShareKind.LINK, from, System.currentTimeMillis(), rooms,
