@@ -268,8 +268,12 @@ class ConnectTest(RingTest):
         """Each one's big picture is more than one plain area."""
         seen = {}
         for name, look in (("phone", lambda: self.phone.shades(box)), ("Portal", lambda: self.portal.app.shades(BIG))):
-            self.until(lambda: look() > 1, 10)
-            seen[name] = look()
+            numbers = []
+            begun = self.clock()
+            self.until(lambda: numbers.append(look()) or numbers[-1] > 1, 10)
+            seen[name] = numbers[-1]
+            if len(numbers) > 1:                    # told, also when it came: how long nothing was there
+                print(f"         {when}: the {name} showed none in {len(numbers) - 1} looks, then {numbers[-1]} after {self.clock() - begun:.1f} s", flush=True)
         blank = [name for name, number in seen.items() if number < 2]
         if blank:
             raise Fault(f"{when}, but the {' and the '.join(blank)} shows none: {seen}" + (f"; {more}" if more else ""))
@@ -295,12 +299,13 @@ class ConnectTest(RingTest):
         self.video_call()
         begun = self.clock()
         self.shown("a new video call is connected")
-        looks, blank, prints = 0, [], []
+        looks, blank, blinks, prints = 0, [], [], []
         while (at := self.clock() - begun) < MINUTE:
             for name, app in (("phone", self.phone), ("Portal", self.portal.app)):
                 number, print_ = app.picture_part(BIG)
-                if number < 2:
-                    blank.append(f"{name} after {at:.0f} s")
+                if number < 2:                      # a view that changes its size is plain for a moment; more than 3 s is a fault
+                    back = self.until(lambda: app.picture_part(BIG)[0] > 1, 3)
+                    (blinks if back else blank).append(f"{name} after {at:.0f} s")
                 if name == "phone":
                     prints.append(print_)
             looks += 1
@@ -310,12 +315,13 @@ class ConnectTest(RingTest):
         lasted = self.clock() - begun
         last = self.shown(f"the call has lasted {lasted:.0f} s")
         if blank:
-            raise Fault(f"{len(blank)} of {2 * looks} looks at a plain screen: {', '.join(blank[:8])}")
+            raise Fault(f"{len(blank)} of {2 * looks} looks at a screen that stayed plain for 3 s: {', '.join(blank[:8])}")
         changes = sum(a != b for a, b in zip(prints, prints[1:]))
         if changes < len(prints) // 2:
             raise Fault(f"the Portal's picture stands still on the phone: {changes} changes in {len(prints)} looks")
-        return f"one call of {lasted:.0f} s, both screens looked at {looks} times, never plain, at the end {last}; on the phone the picture " \
-               f"had changed {changes} times"
+        moments = f" (for a moment: {', '.join(blinks)})" if blinks else ""
+        return (f"one call of {lasted:.0f} s, both screens looked at {looks} times, never plain for 3 s{moments}, at the end {last}; "
+                f"on the phone the picture had changed {changes} times")
 
     def ended_covered(self) -> str:
         """The Portal hangs up while the phone shows its home screen. log/no-crash looks at the same moment."""

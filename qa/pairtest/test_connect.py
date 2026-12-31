@@ -82,6 +82,7 @@ class Connected(World):
     def __init__(self, *wrong):
         super().__init__(*wrong)
         self.app, self.sent, self.sending, self.quiet_ones, self.moving = self, [], False, set(), False
+        self.blinked = False
         self.dark, self.lost = set(), False             # cameras that are off; the phone's page has lost its picture
 
     def tick(self):
@@ -147,6 +148,9 @@ class Hand(Handset):
 
     def picture_part(self, box):
         w = self.world
+        if "blinks" in w.wrong and not w.blinked and w.now - w.began > 30:
+            w.blinked = True
+            return 1, str(w.now)
         if "loses-after-a-while" in w.wrong and w.now - w.began > 40:
             w.lost = True
         return self.shades(box), "" if "stands-still" in w.wrong else str(w.now)
@@ -229,6 +233,11 @@ FAULTS = {
 class Flow(unittest.TestCase):
     def test_good(self):
         self.assertEqual({n: t for n, t in outcome().items() if t[0] != "PASS"}, {})
+
+    def test_a_plain_moment_is_told_but_no_fault(self):
+        word, told = outcome("blinks")["connect/picture-over-a-minute"]
+        self.assertEqual(word, "PASS", told)
+        self.assertIn("for a moment: phone after 3", told)
 
     def test_without_a_line_nothing_is_the_apps_fault(self):
         found = outcome("no-line", "no-way")
