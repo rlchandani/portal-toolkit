@@ -76,6 +76,24 @@ class HeicMirrorTest {
         assertEquals(upsideDown, neededFor(heic(leftRight, quarter, wide = true)))
     }
 
+    @Test(timeout = 20_000) fun aFileMadeToKeepThePhoneBusyIsGivenUpQuickly() {
+        val header = box("ftyp", "heic".toByteArray(), bytes(0, 0, 0, 0))
+        fun meta(vararg lists: ByteArray) = box("meta", bytes(0, 0, 0, 0), box("pitm", bytes(0, 0, 0, 0, 0, 2)),
+            box("iprp", box("ipco", leftRight), *lists))
+        // Tens of thousands of lists that each claim two thousand million entries.
+        val greedy = box("ipma", bytes(0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff))
+        val many = ByteArray(greedy.size * 60_000) { greedy[it % greedy.size] }
+        assertEquals(HeicFlip.NONE, neededFor(header + meta(many)))
+        // A list ends with its own box: the entry that follows it belongs to nobody.
+        val short = box("ipma", bytes(0, 0, 0, 0, 0, 0, 0, 1))
+        assertEquals(HeicFlip.NONE, neededFor(header + meta(short, bytes(0, 2, 1, 0x81, 0, 0, 0, 0))))
+        // Millions of empty boxes before the description.
+        val empty = box("free")
+        val padding = ByteArray(empty.size * 1_000_000) { empty[it % empty.size] }
+        assertEquals(HeicFlip.NONE, neededFor(header + padding + heic(leftRight)))
+        assertEquals("a few are fine", sideways, neededFor(header + empty + empty + heic(leftRight)))
+    }
+
     @Test fun whatCannotBeReadIsLeftAlone() {
         val whole = asset("qa-turn-2.heic").readBytes()
         for (length in listOf(0, 5, 40, 100, 300)) assertEquals("$length", HeicFlip.NONE, neededFor(whole.copyOf(length)))

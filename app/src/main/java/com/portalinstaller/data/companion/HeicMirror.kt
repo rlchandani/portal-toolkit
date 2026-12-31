@@ -23,6 +23,8 @@ internal data class HeicFlip(val sideways: Boolean, val upsideDown: Boolean) {
 internal object HeicMirror {
     /** The description of a phone photo is a few kilobytes; anything far beyond is not worth reading into memory. */
     private const val MAX_META_BYTES = 1024 * 1024
+    /** A photo has a handful of boxes at the top; a file made of millions of tiny ones is not read to its end. */
+    private const val MAX_TOP_BOXES = 1000
     private const val FULL_BOX_HEADER = 4
 
     /** What the rotation alone leaves undone. A file that can't be understood is left as Android shows it. */
@@ -33,7 +35,8 @@ internal object HeicMirror {
 
     private fun meta(heic: File): ByteBuffer? = RandomAccessFile(heic, "r").use { file ->
         var at = 0L
-        while (at + 8 <= file.length()) {
+        var seen = 0
+        while (at + 8 <= file.length() && seen++ < MAX_TOP_BOXES) {
             file.seek(at)
             val shortSize = file.readInt().toLong() and 0xffffffffL
             val type = ByteArray(4).also { bytes -> file.readFully(bytes) }.toString(Charsets.US_ASCII)
@@ -69,17 +72,18 @@ internal object HeicMirror {
         }
     }
 
-    /** The numbers (from 1) of the properties of [item], in their order. */
+    /** The numbers (from 1) of the properties of [item], in their order. Never reads on past [ipma], whatever it claims. */
     private fun associations(meta: ByteBuffer, ipma: Box, item: Int): List<Int> {
         val wideItem = meta.version(ipma) >= 1
         val wideIndex = meta.byte(ipma.start + 3) and 1 == 1
         val found = mutableListOf<Int>()
         var at = ipma.start + 8
-        repeat(meta.getInt(ipma.start + 4)) {
+        var items = meta.getInt(ipma.start + 4)
+        while (items-- > 0 && at < ipma.end) {
             val id = if (wideItem) meta.getInt(at) else meta.short(at)
             at += if (wideItem) 4 else 2
-            val count = meta.byte(at++)
-            repeat(count) {
+            var count = meta.byte(at++)
+            while (count-- > 0 && at < ipma.end) {
                 val index = if (wideIndex) meta.short(at) and 0x7fff else meta.byte(at) and 0x7f
                 at += if (wideIndex) 2 else 1
                 if (id == item) found += index
