@@ -181,6 +181,9 @@ class HeicPhotosTest {
         assertTrue(longest.length <= 128 && longest.toByteArray().size <= 255)
         assertTrue(longest.endsWith("-$mark.jpg"))
         assertEquals(longest, CompanionPhotos.safeName(longest))
+        val emoji = "\uD83D\uDE00"
+        assertEquals("x".repeat(59) + "-$mark.jpg", HeicPhotos.fixedName("x".repeat(59) + emoji + ".jpg", mark))
+        assertEquals("x".repeat(58) + emoji + "-$mark.jpg", HeicPhotos.fixedName("x".repeat(58) + emoji + ".jpg", mark))
     }
 
     @Test fun anotherAndroidVersionWritesOtherBytesUnderTheSameName() {

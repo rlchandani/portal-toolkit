@@ -109,7 +109,11 @@ internal object HeicPhotos {
      * SHA-256. It never meets another IMG_1.jpg, and the same photo sent again has the same name. The mark is not taken
      * from the JPEG: another Android version may write other bytes for the same photo.
      */
-    fun fixedName(name: String, mark: String): String = "${name.substringBeforeLast('.').take(READABLE_CHARS)}-$mark.jpg"
+    fun fixedName(name: String, mark: String): String {
+        // Never half an emoji: it would reach the Portal as another character.
+        val readable = name.substringBeforeLast('.').take(READABLE_CHARS).dropLastWhile { it.isHighSurrogate() }
+        return "$readable-$mark.jpg"
+    }
 
     /**
      * Fills [jpeg] from the HEIC bytes of [input] and answers the photo's mark for [fixedName];
