@@ -275,7 +275,7 @@ class Phone(App):
         if card.startswith("/sys/class/net/"):
             face = card.split("/")[4]
             shell(f"ip link set {face} up; ip addr add 192.168.77.4/24 dev {face}; "
-                  f"ip route add 10.0.3.0/24 via 192.168.77.2 dev {face} table 77; ip rule add to 10.0.3.0/24 lookup 77 pref 499", must=False)
+                  f"ip route add 10.0.3.0/24 via 192.168.77.2 dev {face} onlink table 77; ip rule add to 10.0.3.0/24 lookup 77 pref 499", must=False)
         return " ".join(shell("ip -o -4 addr show", must=False).split())
 
     def only_at_home(self) -> None:

@@ -131,7 +131,7 @@ class Portal:
         said = shell(f"ip addr add {SOUND_ADDRESS}/24 dev wlan0; ip route add default via 10.0.3.2 dev wlan0 onlink table wlan0 metric 9; "
                      f"ip addr del {PHONE_WIFI}/24 dev wlan0", must=False)
         if len(card) > 4:
-            said += shell(f"ip route add {PHONE_WIFI}/32 via 192.168.77.4 dev {card[4]} table 77; ip rule add to {PHONE_WIFI}/32 lookup 77 pref 499",
+            said += shell(f"ip route add {PHONE_WIFI}/32 via 192.168.77.4 dev {card[4]} onlink table 77; ip rule add to {PHONE_WIFI}/32 lookup 77 pref 499",
                           must=False)
         self.app.pause(3)
         return " ".join(f"{said} {shell('ip -o -4 addr show', must=False)}; {shell('ip route show table wlan0', must=False)}".split())
