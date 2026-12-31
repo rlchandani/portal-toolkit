@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 # Android emulators without a window, sound or camera, for GitHub's Linux runners (.github/workflows/pair-test.yml).
-#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16 or update-1.8.21
+#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21 or ring
 #   run.sh one API OUT COMMAND...        one phone with this Android; runs COMMAND, ends with its result
 # Needs ANDROID_HOME with emulator, platform-tools and the "default" x86_64 images, and /dev/kvm. Everything it starts ends with it.
 set -euo pipefail
@@ -14,6 +14,7 @@ PATH=$ANDROID_HOME/platform-tools:$PATH
 WORK=$(mktemp -d)
 export ANDROID_AVD_HOME=$WORK/avd ANDROID_SDK_ROOT=$ANDROID_HOME
 PIDS=()
+MORE=()         # further words for the next emulator
 
 finish() {
     local pid
@@ -54,8 +55,18 @@ tag.id=default
 vm.heapSize=384
 INI
     "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on \
-        -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front none > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
+        -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front none ${MORE[@]+"${MORE[@]}"} > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
     PIDS+=($!)
+}
+
+# A call's sound goes straight from the phone to the Portal, and two emulators cannot reach each other. So the Portal gets a second card, on
+# a line of its own to this machine (portal.py knows it by its number); the phone reaches it through its emulator's own way out.
+wire() {
+    if sudo -n ip tuntap add dev kit0 mode tap user "$(id -un)" && sudo -n ip addr add 192.168.77.1/24 dev kit0 && sudo -n ip link set kit0 up; then
+        MORE=(-qemu -netdev "tap,id=kit,ifname=kit0,script=no,downscript=no" -device "virtio-net-pci,netdev=kit,mac=02:15:b2:77:00:02")
+    else
+        echo "no line for a call's sound: answered calls end after 15 s"
+    fi
 }
 
 up() { # PORT...
@@ -76,7 +87,9 @@ case $what in
         part=$1 launcher=$2 apks=$3 OUT=$4
         mkdir -p "$OUT"
         adb start-server
+        if [ "$part" = ring ]; then wire; fi
         start portal 29 5554 2160 1440 160 4096 2
+        MORE=()
         start phone 34 5556 1080 2400 420 3072 3
         up 5554 5556
         PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \

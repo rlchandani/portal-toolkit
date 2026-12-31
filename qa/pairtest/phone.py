@@ -5,6 +5,8 @@
 
 """The phone app on its emulator, used as a person uses it. Looking, scrolling and tapping come from device.App; the rest is different:
 another app, a phone's screen, and no keyboard on the screen (the emulator says it has one of its own)."""
+import base64
+import json
 import re
 
 import device
@@ -14,7 +16,22 @@ from results import Fault, Unproven
 PACKAGE = "com.portalinstaller"
 ADDRESS = "http://127.0.0.1:8723"       # the phone's own port 8723 leads to between.py, through adb
 device.SCREENS["phone"] = (1080, 2400, 420)
+AWAY_PORT = 8724                        # a Portal without power: nothing answers there, not even with a refusal
+SESSIONS = f"/data/data/{PACKAGE}/no_backup/companion/companion-sessions.json"
+CALL_SCREEN = ".ui.calls.PhoneCallActivity"
+INCOMING = 0x7300                       # CallAlerts.INCOMING_ID
 NEVER = ("Update now", "Update", "Open", "Send")
+
+
+def in_front(dump: str) -> str:
+    """The activity in front, from "dumpsys activity activities"."""
+    found = re.search(r"topResumedActivity=ActivityRecord\{\S+ \S+ (\S+)", dump)
+    return found[1] if found else ""
+
+
+def records(dump: str, activity: str) -> int:
+    """How many copies of this activity there are, in front or not."""
+    return len(set(re.findall(rf"ActivityRecord\{{(\w+) \S+ {re.escape(PACKAGE)}/{re.escape(activity)}\b", dump)))
 
 
 def lowest(boxes: list):
@@ -129,6 +146,90 @@ class Phone(App):
             return None
         node = self.seek(f"the switch of “{title}”", find)
         return node.checked, node.box
+
+    # ---- calls ----
+
+    def activities(self) -> str:
+        return self.device.shell("dumpsys activity activities")
+
+    def in_front(self) -> str:
+        return in_front(self.activities())
+
+    def calling(self) -> bool:
+        return self.in_front() == f"{PACKAGE}/{CALL_SCREEN}"
+
+    def call_screens(self) -> int:
+        return records(self.activities(), CALL_SCREEN)
+
+    def has_main(self) -> bool:
+        return records(self.activities(), ".MainActivity") > 0
+
+    def bring(self) -> None:
+        """Opens the app, or brings it back, and does not wait."""
+        self.device.shell(f"am start -n {PACKAGE}/.MainActivity")
+
+    def leave(self) -> None:
+        self.device.shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
+
+    def shade(self, down: bool) -> None:
+        self.device.shell(f"cmd statusbar {'expand-notifications' if down else 'collapse'}")
+        self.pause(1 if down else 0.3)
+
+    def sweep_away(self) -> None:
+        """As from the list of recent apps: its pages are gone, what it does in the background stays."""
+        self.leave()
+        self.pause(2)
+        for task in re.findall(rf"taskId=(\d+): {re.escape(PACKAGE)}/", self.device.shell("am stack list")):
+            self.device.shell(f"am stack remove {task}")
+        self.pause(2)
+        if self.has_main() or not self.device.shell(f"pidof {PACKAGE}", must=False):
+            raise Unproven("the app could not be swept away with its background part still there")
+
+    def notices(self) -> list:
+        """The numbers of the app's notices."""
+        return [int(n) for n in re.findall(rf"\|{re.escape(PACKAGE)}\|(\d+)\|", self.device.shell("cmd notification list"))]
+
+    def told(self, title: str) -> bool:
+        return f"({title})" in self.device.shell("dumpsys notification --noredact")
+
+    def wifi(self) -> None:
+        """“Ring when closed” listens only on Wi-Fi. The emulator has one of its own."""
+        self.device.shell("svc wifi enable")
+        for number in range(30):
+            if "Wifi is connected" in self.device.shell("cmd wifi status", must=False):
+                return
+            if number == 10:
+                self.device.shell("cmd wifi connect-network AndroidWifi open", must=False)
+            self.pause(2)
+        raise Unproven("the phone has no Wi-Fi")
+
+    def only_at_home(self) -> None:
+        """With Wi-Fi there would be a way to the internet: the app gets none, only the Portal's address."""
+        user = self.device.shell(f"stat -c %u /data/data/{PACKAGE}")
+        self.device.shell(f"iptables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
+                          f"iptables -I OUTPUT -m owner --uid-owner {user} -d 192.168.77.0/24 -j ACCEPT && "
+                          f"ip6tables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
+                          f"iptables -I OUTPUT -o lo -p tcp --dport {AWAY_PORT} -j DROP")
+
+    def sessions(self, text: str = "") -> str:
+        """The app's list of paired Portals; with a text it is replaced (the app must be stopped). Never printed: it has a key."""
+        if text:
+            coded = base64.b64encode(text.encode()).decode()
+            self.device.shell(f"echo {coded} | base64 -d > {SESSIONS}")
+        return self.device.shell(f"cat {SESSIONS}")
+
+    def add_away(self, name: str) -> str:
+        """One more paired Portal that does not answer. Returns the list as it was."""
+        before = self.sessions()
+        told = json.loads(before)
+        told["sessions"].append({**told["sessions"][0], "id": "00000000-0000-4000-8000-0000000000aa", "name": name,
+                                 "endpoint": f"http://127.0.0.1:{AWAY_PORT}", "token": "nobody"})
+        self.sessions(json.dumps(told))
+        return before
+
+    def away_tries(self) -> int:
+        rules = self.device.shell("iptables -L OUTPUT -v -n -x")
+        return sum(int(line.split()[0]) for line in rules.splitlines() if f"dpt:{AWAY_PORT}" in line)
 
     # ---- pairing ----
 

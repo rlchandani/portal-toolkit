@@ -14,6 +14,7 @@ from results import Unproven
 
 NAME = "Kit room"
 FACE, FACE_ADDRESS = "dummy0", "192.168.77.2"       # RemotePairUi.kt shows a code only when the Portal has an address at home
+WIRE = "02:15:b2:77:00:02"                          # run.sh gives the Portal this second network card for a call's sound
 CODE = re.compile(r"\d{3} ?\d{3}")
 
 
@@ -44,6 +45,15 @@ class Portal:
     def address(self) -> None:
         """An address that leads nowhere. Without one the launcher shows no code; then it is asked for one through the door for tests."""
         shell = self.app.device.shell
+        card = shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False)
+        if card.startswith("/sys/class/net/"):
+            face = card.split("/")[4]
+            said = shell(f"ip link set {face} up; ip addr add {FACE_ADDRESS}/24 dev {face}; ip rule add to 192.168.77.0/24 lookup main pref 500; "
+                         f"ip addr show {face}", must=False)
+            print(f"the Portal's card for calls: {' '.join(said.split())[-300:]}", flush=True)
+            if FACE_ADDRESS in said:
+                self.shows_code = True
+                return
         shell(f"ip link add {FACE} type dummy", must=False)         # Android has one from the start; then this fails
         said = []
         for face in (FACE, "radio0", "eth0", "wlan0"):
@@ -95,6 +105,26 @@ class Portal:
         if not told.get("removed"):
             raise Unproven("the launcher does not know this phone")
 
+    # ---- calls: /perf/calling, which only a build with -PportalCallLoopback=true answers ----
+
+    def calling(self) -> dict:
+        """{"call": {"phase", ...}} while there is one, {"ended": {"reason"}} afterwards, until end_call()."""
+        status, text = self.fleet.get("/perf/calling")
+        if status != 200:
+            raise Unproven(f"this launcher tells nothing about calls: {status} {text[:120]}")
+        return json.loads(text)
+
+    def call(self, phone: str) -> None:
+        """An audio call: the emulators have no camera."""
+        status, text = self.fleet.send(f"/perf/calling?action=dial&video=0&peer={phone}", {})
+        if status != 200:
+            raise Unproven(f"the Portal did not call: {status} {text[:300]}")
+
+    def end_call(self) -> None:
+        """The call and the page that tells how it ended."""
+        for action in ("hangup", "dismiss"):
+            self.fleet.send(f"/perf/calling?action={action}", {})
+
     # ---- what it has ----
 
     def has(self, route: str) -> dict:
@@ -119,8 +149,8 @@ class Portal:
             self.app.pause(1)
         return find()
 
-    def start_timer(self, name: str) -> None:
-        self.fleet.post("/remote/timers", {"action": "start", "name": name, "durationMs": 1_800_000, "from": NAME}, self.fleet.as_phone())
+    def start_timer(self, name: str, lasts: int = 1_800_000) -> None:
+        self.fleet.post("/remote/timers", {"action": "start", "name": name, "durationMs": lasts, "from": NAME}, self.fleet.as_phone())
 
     def end_timers(self) -> None:
         """Nothing may ring later."""

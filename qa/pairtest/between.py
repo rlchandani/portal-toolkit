@@ -5,17 +5,20 @@
 
 """Stands between the phone and the launcher, on 127.0.0.1 only. It passes everything on unchanged, counts, and keeps the
 launcher's last answer for each route. When told to it renames one field of the launcher's answers (to prove that the test can fail), or
-adds an update offer (the launcher here has no way to GitHub, so it can never find one itself)."""
+adds an update offer (the launcher here has no way to GitHub, so it can never find one itself). Of the calls it notes only when the
+phone asked, when a ring was handed over and when the phone said that it rings; it can hold every answer to that question back."""
 import hashlib
 import http.client
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DROPPED = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 MOST = 32 * 1024 * 1024
 SECRET = re.compile(r"token|password|secret|^pin$|^key$|apikey", re.I)
+POLL, SEND = "/remote/call/poll", "/remote/call/send"
 OFFER = {"versionCode": 9999, "versionName": "9.999", "notes": "", "size": 1000}      # the shape of OtaWire.available
 
 
@@ -34,6 +37,18 @@ def renamed(value, old: str, new: str) -> tuple:
     return value, 0
 
 
+def call_words(route: str, body: bytes, answer: bytes) -> str:
+    """What a request about calls was: "given" (a ring went to the phone), "rings" (the phone says that it rings), or nothing."""
+    try:
+        if route == POLL:
+            messages = json.loads(json.loads(answer)["payload"]).get("msgs", [])
+            return "given" if any(m["t"] == "call_ring" for m in messages) else ""
+        said = json.loads(body or b"{}")
+        return "rings" if route == SEND and said["t"] == "call_reply" and said["b"]["r"] == "r" else ""
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def harmless(value):
     """Without anything that opens a door, also an invented one."""
     if isinstance(value, dict):
@@ -46,6 +61,7 @@ class Between:
         self.port, self.lock = port, threading.Lock()       # port: the launcher's, through adb
         self.rename, self.offer = None, False
         self.changed, self.seen, self.kept, self.phone_id = 0, {}, {}, ""
+        self.hold, self.call_id, self.moments = 0.0, "", []         # moments: (time.monotonic(), "asked", "given" or "rings")
         between = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -74,12 +90,32 @@ class Between:
         with self.lock:
             return self.seen.get(route, 0)
 
+    def note(self, what: str) -> None:
+        with self.lock:
+            self.moments.append((time.monotonic(), what))
+
+    def times(self, what: str, since: float) -> list:
+        with self.lock:
+            return [moment for moment, said in self.moments if said == what and moment > since]
+
+    def asked(self, since: float) -> list:
+        return self.times("asked", since)
+
+    def given(self, since: float):
+        return next(iter(self.times("given", since)), None)
+
+    def rang(self, since: float):
+        return next(iter(self.times("rings", since)), None)
+
     def pass_on(self, asked) -> None:
         length = int(asked.headers.get("Content-Length") or 0)
         if length > MOST:
             asked.send_error(413)
             return
         body = asked.rfile.read(length) if length else None
+        route = asked.path.partition("?")[0]
+        if route == POLL:
+            self.note("asked")
         line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=40)
         try:
             line.request(asked.command, asked.path, body, {k: v for k, v in asked.headers.items() if k.lower() not in DROPPED})
@@ -90,15 +126,19 @@ class Between:
             return
         finally:
             line.close()
-        answer = self.look(asked.command, asked.path.partition("?")[0], status, answer)
+        answer = self.look(asked.command, route, status, answer)
+        if route == POLL and self.hold:
+            time.sleep(self.hold)
+        if words := call_words(route, body, answer):
+            self.note(words)
         asked.send_response(status)
         for key, value in headers:
             if key.lower() not in DROPPED | {"date", "server"}:
                 asked.send_header(key, value)
         asked.send_header("Content-Length", str(len(answer)))
         asked.send_header("Connection", "close")
-        asked.end_headers()
         try:
+            asked.end_headers()
             asked.wfile.write(answer)
         except OSError:
             pass
@@ -114,6 +154,7 @@ class Between:
                 return answer
             if route == "/remote/pair" and told.get("token"):       # RemoteSessionPolicy.idOf: never the token itself
                 self.phone_id = hashlib.sha256(told["token"].encode()).hexdigest()[:16]
+                self.call_id = "ph" + hashlib.sha256(f"hearthpane-phone|{told['token']}".encode()).hexdigest()[:16]      # CallPhoneId.of
             if status == 200 and "/call/" not in route:             # calls are signed for one moment: nothing to keep
                 self.kept[f"{method} {route}"] = harmless(told)
             touched = 0

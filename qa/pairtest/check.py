@@ -18,12 +18,14 @@ import facts                                                # noqa: E402
 import pairtest                                             # noqa: E402
 import phone                                                # noqa: E402
 import portal                                               # noqa: E402
+import ring                                                 # noqa: E402
 from between import Between                                 # noqa: E402
 from device import App, Device, eleven_o_clock              # noqa: E402
 from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
+NAMES = {**pairtest.NAMES, **ring.NAMES}
 
 
 class Log:
@@ -87,7 +89,7 @@ def stop(*_) -> None:
 
 def arguments():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--part", required=True, choices=pairtest.NAMES)
+    parser.add_argument("--part", required=True, choices=NAMES)
     for name in ("--portal", "--phone"):
         parser.add_argument(name, required=True)
     for name in ("--launcher", "--apks", "--out"):
@@ -110,7 +112,7 @@ def main() -> int:
 
     def pictures(name: str) -> str:
         return f"{handset.evidence(name)}, launcher/{portal_app.photo(name)}"
-    results = Results([*pairtest.NAMES[given.part], *LOG], given.out, pictures)
+    results = Results([*NAMES[given.part], *LOG], given.out, pictures)
     signal.signal(signal.SIGTERM, stop)
     why = "not reached"
     try:
@@ -122,7 +124,8 @@ def main() -> int:
         commit = (given.launcher / "commit").read_text().strip()
         print(f"launcher {launcher} {commit[:10]}; phone on Android {phone.prepare(handset, eleven_o_clock())}", flush=True)
         between = connect(portal_app, handset, room)
-        pairtest.PairTest(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
+        test = ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
+        test(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
         judge(results, logs, given.out)
     except Stopped as error:
         why = str(error)

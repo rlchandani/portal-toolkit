@@ -17,9 +17,9 @@ on:
         required: true
         default: '1.397'
       jobs:
-        description: What to run (both = pair and updates, without the device tests)
+        description: What to run (both = pair and updates, without the device tests; ring = calls from the Portal, only on its own)
         type: choice
-        options: [ all, both, pair, updates, device ]
+        options: [ all, both, pair, updates, device, ring ]
         default: all
 
 permissions:
@@ -52,6 +52,7 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
+            ring) parts='["ring"]' ;;
             *) parts='["pair"]' ;;
           esac
           printf 'phone=%s\nlauncher=%s\nparts=%s\n' "$PHONE" "$LAUNCHER" "$parts" | tee -a "$GITHUB_OUTPUT"
@@ -71,7 +72,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: launcher
-          key: launcher-x86_64-${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+          key: launcher-x86_64-${{ inputs.jobs == 'ring' && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
@@ -92,6 +93,7 @@ jobs:
         if: steps.kept.outputs.cache-hit != 'true'
         env:
           COMMIT: ${{ needs.choose.outputs.launcher }}
+          CALLS: ${{ inputs.jobs == 'ring' }}
         run: |
           set +o pipefail
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -105,7 +107,14 @@ jobs:
           old='abiFilters += listOf("arm64-v8a", "armeabi-v7a")'
           [ "$(grep -cF "$old" app/build.gradle.kts)" = 1 ] || { echo "::error::the list of ABIs is not where it was"; exit 1; }
           sed -i 's/abiFilters += listOf("arm64-v8a", "armeabi-v7a")/abiFilters += listOf("x86_64")/' app/build.gradle.kts
-          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
+          if [ "$CALLS" = true ]; then
+            # The launcher calls only on arm64, the only kind it is published for; here that kind is x86_64. And its own switch for
+            # measuring opens /perf/calling, so that the test can tell it to call.
+            media=app/src/main/java/com/immortal/launcher/CallingMediaKit.kt
+            [ "$(grep -cF 'const val ARM64 = "arm64-v8a"' "$media")" = 1 ] || { echo "::error::the kind of Portal that can call is not where it was"; exit 1; }
+            sed -i 's/const val ARM64 = "arm64-v8a"/const val ARM64 = "x86_64"/' "$media"
+          fi
+          ./gradlew :app:assembleDebug --no-daemon -PportalCallLoopback="$CALLS" -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
           cp app/build/outputs/apk/debug/app-debug.apk ../launcher/launcher.apk
           sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1 > ../launcher/version
           echo "$COMMIT" > ../launcher/commit
@@ -181,7 +190,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
