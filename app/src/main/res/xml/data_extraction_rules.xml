@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. The household key stays on this phone; see backup_rules.xml. -->
+<!-- Android 12 and newer. The household key and the ADB key pair stay on this phone; see backup_rules.xml. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="household.xml" />
+        <exclude domain="file" path="adbkey" />
+        <exclude domain="file" path="adbkey.pub" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="household.xml" />
+        <exclude domain="file" path="adbkey" />
+        <exclude domain="file" path="adbkey.pub" />
     </device-transfer>
 </data-extraction-rules>

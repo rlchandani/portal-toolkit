@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 11 and older, cloud backup and phone-to-phone transfer. Keep in step with data_extraction_rules.xml.
-     The household key stays on this phone: a new phone would take an old copy for the household's
-     current key and push it to the Portals. It gets the key by pairing instead. Everything else is backed up. -->
+     This phone's secrets stay on this phone:
+     - household.xml, the household key: a new phone would take an old copy for the household's
+       current key and push it to the Portals. It gets the key by pairing instead.
+     - adbkey and adbkey.pub: shell access to every Portal that approved this phone. A new phone
+       makes its own pair and the Portal asks for approval once.
+     Pairing tokens and video messages are in noBackupFilesDir, which Android never backs up. The
+     rest (settings, saved addresses, lists, histories) is backed up; list a new secret here. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="household.xml" />
+    <exclude domain="file" path="adbkey" />
+    <exclude domain="file" path="adbkey.pub" />
 </full-backup-content>

@@ -8,6 +8,7 @@ package com.portalinstaller.data.companion
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.portalinstaller.data.AdbKeyPairProvider
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertArrayEquals
@@ -17,9 +18,14 @@ import org.junit.Test
 import org.mockito.Mockito
 import org.w3c.dom.Element
 
-/** The household key stays out of backups and transfers, and an app update still finds it. */
+/** The household key and the ADB key pair stay out of backups and transfers, and an app update still finds the key. */
 class HouseholdKeyBackupTest {
-    private val keyFile = "sharedpref" to "${PrefsHouseholdKeySource.FILE}.xml"
+    /** Every one of these, in every section. */
+    private val secrets = setOf(
+        "sharedpref" to "${PrefsHouseholdKeySource.FILE}.xml",
+        "file" to AdbKeyPairProvider.PRIVATE_FILE,
+        "file" to AdbKeyPairProvider.PUBLIC_FILE,
+    )
 
     private fun xml(path: String): Element {
         // Unit tests run in the module folder; an IDE may run them from the repo's root.
@@ -36,17 +42,17 @@ class HouseholdKeyBackupTest {
         it.getAttribute("domain") to it.getAttribute("path")
     }
 
-    @Test fun olderAndroidLeavesOnlyTheKeyOutOfBackupAndTransfer() {
+    @Test fun olderAndroidLeavesOnlyTheSecretsOutOfBackupAndTransfer() {
         val rules = xml("res/xml/backup_rules.xml")
         assertEquals("full-backup-content", rules.tagName)
-        assertEquals(listOf(keyFile), rules.excluded())
+        assertEquals(secrets, rules.excluded().toSet())
     }
 
-    @Test fun newerAndroidLeavesOnlyTheKeyOutOfBothWays() {
+    @Test fun newerAndroidLeavesOnlyTheSecretsOutOfBothWays() {
         val rules = xml("res/xml/data_extraction_rules.xml")
         assertEquals("data-extraction-rules", rules.tagName)
         assertEquals(listOf("cloud-backup", "device-transfer"), rules.children().map { it.tagName })
-        rules.children().forEach { assertEquals(it.tagName, listOf(keyFile), it.excluded()) }
+        rules.children().forEach { assertEquals(it.tagName, secrets, it.excluded().toSet()) }
     }
 
     @Test fun theManifestUsesBothRuleFiles() {
