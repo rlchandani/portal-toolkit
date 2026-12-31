@@ -130,7 +130,8 @@ object PhoneCallMachine {
         // unless it hears that it rings. Once answered it is only a repeat.
         if (current.id == ring.callId) {
             if (!ringingFromThere) return PhoneCallStep(state)
-            val again = current.copy(phaseSinceMs = e.now, ringHeardAt = e.heardAt, invited = invited(portal, ring, e.directory))
+            val again = current.copy(phaseSinceMs = e.now, ringHeardAt = e.heardAt, invited = invited(portal, ring, e.directory),
+                move = moveHere(portal, ring, e.now))
             // The incoming notice goes away by itself after one ring's time, so it is shown anew.
             return PhoneCallStep(state.copy(call = again), listOf(Fx.SendReply(again.id, portal, PortalReply.RINGING), Fx.ShowIncoming(again)))
         }
@@ -153,11 +154,14 @@ object PhoneCallMachine {
         ring.members.mapNotNull { directory[it.portalId] }.filter { it.sessionId != portal.sessionId }
             .distinctBy { it.sessionId }.take(PhoneGroup.MAX_LEGS)
 
+    private fun moveHere(portal: PortalRef, ring: PortalMessage.Ring, now: Long): PhoneMove? =
+        if (ring.move) PhoneMove(from = portal.sessionId, sinceMs = now) else null
+
     private fun ringIn(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, e: Ev.FromPortal): PhoneCallStep {
         val now = e.now
         val call = PhoneCall(ring.callId, portal, CallDirection.INCOMING, ring.video, PhonePhase.RINGING_IN, now, cameraOn = ring.video,
             invited = invited(portal, ring, e.directory), inviter = portal.name.takeIf { ring.members.isNotEmpty() }, ringHeardAt = e.heardAt,
-            move = if (ring.move) PhoneMove(from = portal.sessionId, sinceMs = now) else null)
+            move = moveHere(portal, ring, now))
         val pull = state.pull
         // "Move it back here" on this phone: the Portal's move ring is the answer to our own tap.
         if (ring.move && pull != null && pull.callId == ring.callId && pull.sessionId == portal.sessionId && now <= pull.untilMs) {

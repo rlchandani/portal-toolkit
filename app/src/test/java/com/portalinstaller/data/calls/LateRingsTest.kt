@@ -99,6 +99,13 @@ class LateRingsTest {
             hears(answered, answer(true, ring(first)), askedAt = t0 + 8_000))
     }
 
+    @Test fun askedAgainItCountsWhatTheNewRingAsksFor() {
+        fun again(before: Boolean, now: Boolean) = hears(hears(PhoneCallState(), answer(true, ring(first, move = before))).state,
+            answer(true, ring(first, move = now)), askedAt = t0 + 6_000).state.call!!.move
+        assertEquals("added first, now the call moves here", PhoneMove(from = "s1", sinceMs = t0 + 6_050), again(before = false, now = true))
+        assertNull("a move first, now only added", again(before = true, now = false))
+    }
+
     @Test fun settingThePhonesClockBackDoesNotStopARing() {
         val ring = LateRings.sort(answer(true, ring(first))).messages.single()
         val ringing = PhoneCallMachine.reduce(PhoneCallState(),
