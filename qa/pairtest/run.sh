@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 # Android emulators without a window, sound or camera, for GitHub's Linux runners (.github/workflows/pair-test.yml).
-#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21 or ring
+#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21, ring or ring-closed
 #   run.sh one API OUT COMMAND...        one phone with this Android; runs COMMAND, ends with its result
 # Needs ANDROID_HOME with emulator, platform-tools and the "default" x86_64 images, and /dev/kvm. Everything it starts ends with it.
 set -euo pipefail
@@ -87,7 +87,7 @@ case $what in
         part=$1 launcher=$2 apks=$3 OUT=$4
         mkdir -p "$OUT"
         adb start-server
-        if [ "$part" = ring ]; then wire; fi
+        case $part in ring*) wire ;; esac
         start portal 29 5554 2160 1440 160 4096 2
         MORE=()
         start phone 34 5556 1080 2400 420 3072 3

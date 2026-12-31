@@ -14,6 +14,7 @@ from results import Unproven
 
 NAME = "Kit room"
 FACE, FACE_ADDRESS = "dummy0", "192.168.77.2"       # RemotePairUi.kt shows a code only when the Portal has an address at home
+SOUND_ADDRESS = "192.168.77.3"
 WIRE = "02:15:b2:77:00:02"                          # run.sh gives the Portal this second network card for a call's sound
 CODE = re.compile(r"\d{3} ?\d{3}")
 
@@ -113,6 +114,20 @@ class Portal:
         if status != 200:
             raise Unproven(f"this launcher tells nothing about calls: {status} {text[:120]}")
         return json.loads(text)
+
+    def sound(self) -> str:
+        """A way for a call's sound. WebRTC only offers addresses of a network that Android itself knows: the emulator's Wi-Fi. So that one
+        gets a second address, which the phone reaches over the card of run.sh. The launcher gets no way to the internet by it."""
+        shell = self.app.device.shell
+        user = shell(f"stat -c %u /data/data/{PACKAGE}")
+        shell(f"iptables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
+              f"iptables -I OUTPUT -m owner --uid-owner {user} -d 192.168.77.0/24 -j ACCEPT && "
+              f"ip6tables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT")
+        shell("svc wifi enable")
+        if not self.until("Wi-Fi", lambda: "inet " in shell("ip addr show wlan0", must=False), 30):
+            return "the Portal has no Wi-Fi, so an answered call ends after 15 s"
+        shell(f"ip addr add {SOUND_ADDRESS}/32 dev wlan0", must=False)
+        return " ".join(shell("ip -o -4 addr show", must=False).split())
 
     def call(self, phone: str) -> None:
         """An audio call: the emulators have no camera."""

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DROPPED = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 MOST = 32 * 1024 * 1024
 SECRET = re.compile(r"token|password|secret|^pin$|^key$|apikey", re.I)
-POLL, SEND = "/remote/call/poll", "/remote/call/send"
+POLL, SEND, SDP = "/remote/call/poll", "/remote/call/send", "/remote/call/offer"
 OFFER = {"versionCode": 9999, "versionName": "9.999", "notes": "", "size": 1000}      # the shape of OtaWire.available
 
 
@@ -49,6 +49,12 @@ def call_words(route: str, body: bytes, answer: bytes) -> str:
         return ""
 
 
+def handed_over(answer: bytes) -> str:
+    """The Portal's answer that carried a ring, without names and numbers: which messages, in their order, and whether it is in a call."""
+    told = json.loads(json.loads(answer)["payload"])
+    return f"messages {[m['t'] for m in told['msgs']]}, inCall {told.get('portal', {}).get('inCall')}, now {told.get('now')}"
+
+
 def harmless(value):
     """Without anything that opens a door, also an invented one."""
     if isinstance(value, dict):
@@ -61,6 +67,7 @@ class Between:
         self.port, self.lock = port, threading.Lock()       # port: the launcher's, through adb
         self.rename, self.offer = None, False
         self.changed, self.seen, self.kept, self.phone_id = 0, {}, {}, ""
+        self.handed, self.offers = "", []           # the last answer with a ring; what the Portal said to the phone's offers of sound
         self.hold, self.call_id, self.moments = 0.0, "", []         # moments: (time.monotonic(), "asked", "given" or "rings")
         between = self
 
@@ -131,6 +138,10 @@ class Between:
             time.sleep(self.hold)
         if words := call_words(route, body, answer):
             self.note(words)
+            if words == "given":
+                self.handed = handed_over(answer)
+        if route == SDP:
+            self.offers.append(status)
         asked.send_response(status)
         for key, value in headers:
             if key.lower() not in DROPPED | {"date", "server"}:

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
@@ -21,12 +22,13 @@ import phone                # noqa: E402
 import ring                 # noqa: E402
 from portal import NAME     # noqa: E402
 from results import Fault, Results, Unproven                # noqa: E402
+from screen import Screen   # noqa: E402
 from test_pairtest import node, screen                      # noqa: E402
 
 
 class World:
     """The phone, the Portal and what is between them: one object plays all three."""
-    call_id, hold = "ph0123456789abcdef", 0.0
+    call_id, hold, handed, offers = "ph0123456789abcdef", 0.0, "", ()
 
     def __init__(self, *wrong):
         self.wrong, self.now, self.next = wrong, 0.0, 0.0
@@ -34,6 +36,7 @@ class World:
         self.moments, self.waiting = [], []             # waiting: the Portal's messages for the phone
         self.phase, self.ended, self.began, self.id = "", None, 0.0, 0
         self.ringing, self.own, self.shut, self.timer, self.second = False, "", 0.0, False, False
+        self.buried = False                             # an ended call's page is left under the app's own
 
     # ---- time ----
 
@@ -79,7 +82,7 @@ class World:
             return                                      # nobody rings for a call that is over
         self.moments += [(self.now, "given"), (self.now, "rings")]
         self.ringing, self.own = True, number
-        if self.open:
+        if self.open and not self.buried:
             self.front = "call"
         if self.phase == "DIALING" and number == self.id:
             self.phase = "RINGING"
@@ -119,6 +122,9 @@ class World:
             self.waiting.append(("end", self.id, self.now))
         self.phase, self.ended = "", None
 
+    def sound(self):
+        return ""
+
     def start_timer(self, *_):
         self.timer = True
 
@@ -145,12 +151,13 @@ class Handset:
         w = self.world
         if not w.open:
             w.next = w.now
+        w.buried = w.buried or "buries" in w.wrong and not w.main and w.front == "call" and bool(w.shut)
         w.open = w.main = True
         w.front = "call" if w.own else "main"
     open = bring
 
     def again(self):
-        self.world.ringing, self.world.own = False, ""
+        self.world.ringing, self.world.own, self.world.buried = False, "", False
         self.bring()
 
     def leave(self):
@@ -159,6 +166,8 @@ class Handset:
     def sweep_away(self):
         self.leave()
         self.world.main = False
+        if "buried-for-good" not in self.world.wrong:
+            self.world.buried = False
 
     def tab(self, place):
         self.world.at = place
@@ -182,7 +191,8 @@ class Handset:
         return self.world.main
 
     def call_screens(self):
-        return 2 if "two-screens" in self.world.wrong else 1
+        count = int(self.world.front == "call" or self.world.buried)
+        return count * (2 if "two-screens" in self.world.wrong else 1)
 
     def in_front(self):
         return self.world.front
@@ -217,10 +227,13 @@ class Handset:
         if label != "Household list":
             self.wait(label, lambda s: s.has(label), seconds, fault)
 
+    def tap_notice(self, title):
+        self.press(title)
+
     def press(self, label, find=None):
         w = self.world
         if label == "Answer" and "answer-dead" not in w.wrong:
-            w.ringing, w.front, w.phase = False, "call", "CONNECTING"
+            w.ringing, w.front, w.phase = False, "main" if w.buried else "call", w.phase if w.buried else "CONNECTING"
         elif label == "End" and "end-dead" not in w.wrong:
             w.phase, w.ended = "", "HUNG_UP"
             w.closes()
@@ -232,15 +245,15 @@ class Handset:
             w.front = "main" if "covers-call" in w.wrong else "call"
 
 
-def outcome(*wrong, times=4):
+def outcome(*wrong, times=4, part="ring"):
     world = World(*wrong)
     with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
-        results = Results(list(ring.NAMES["ring"]), Path(folder), lambda _: "shots/x.png")
+        results = Results(list(ring.NAMES[part]), Path(folder), lambda _: "shots/x.png")
         test = ring.RingTest(Handset(world), world, world, results, Path(folder), "launcher")
         test.clock, test.ready, test.contact = world.clock, lambda: None, lambda: None
         old, ring.TIMES = ring.TIMES, times
         try:
-            test.run("ring")
+            test.run(part)
         finally:
             ring.TIMES = old
         return results.found
@@ -251,7 +264,7 @@ FAULTS = {
     "screen-stays": ["ring/on-home", "ring/opened-again"], "rings-when-off": ["ring/left"], "never-gives-up": ["ring/left"],
     "late": ["ring/no-late-ring"], "end-dead": ["ring/answered"], "answer-dead": ["ring/answered"], "switch-dead": ["ring/when-closed-on"],
     "deaf-when-closed": ["ring/when-closed-left", "ring/notice-during-call"], "no-notice": ["ring/when-closed-left"],
-    "two-screens": ["ring/notice-during-call"], "covers-call": ["ring/notice-during-call"], "wrong-page": ["ring/notice-during-call"]}
+    "two-screens": ["ring/notice-during-call"], "covers-call": ["ring/notice-during-call"], "buries": ["ring/screen-after-closed-call"], "wrong-page": ["ring/notice-during-call"]}
 
 
 class Flow(unittest.TestCase):
@@ -274,6 +287,15 @@ class Flow(unittest.TestCase):
         self.assertEqual([name for name, told in found.items() if told[0] != "PASS"], ["ring/no-late-ring"])
         self.assertIn("for a call that is over", found["ring/no-late-ring"][1])
 
+    def test_the_way_out_is_told(self):
+        name = "ring/screen-after-closed-call"
+        self.assertIn("swiping the app away helps, leaving and opening the app did not", outcome("buries")[name][1])
+        self.assertIn("nothing helped", outcome("buries", "buried-for-good")[name][1])
+
+    def test_only_the_closed_app(self):
+        found = outcome(part="ring-closed")
+        self.assertEqual((set(found), {told[0] for told in found.values()}), (set(ring.CLOSED), {"PASS"}))
+
     def test_the_red_one_needs_a_ring_that_is_late(self):
         self.assertIn("as it must: asked every", outcome()["red/ring"][1])
         self.assertEqual(outcome("slow-Home")["red/ring"][0], "NOT RUN")
@@ -283,7 +305,8 @@ class Words(unittest.TestCase):
     def test_verdict(self):
         good, slow, none = ring.Ring(1.0, 1.0, 1.2, None), ring.Ring(3.4, 3.5, 3.6, None), ring.Ring(None, None, None, 4.2)
         self.assertEqual(ring.verdict([good, good]), "2 of 2 rang, median 1.0 s, worst 1.0 s (screen 1.2 s, worst 1.2 s)")
-        for rings in ([good, slow], [good, none], [none]):
+        blind = ring.Ring(1.0, 1.0, None, None, True)
+        for rings in ([good, slow], [good, none], [none], [good, blind]):
             self.assertRaises(Fault, ring.verdict, rings)
 
     def test_what_goes_between(self):
@@ -299,6 +322,25 @@ class Words(unittest.TestCase):
         self.assertEqual(between.call_words(between.SEND, said("call_reply", "d"), b"{}"), "")
         self.assertEqual(between.call_words(between.SEND, said("call_end", "r"), b"{}"), "")
         self.assertEqual(between.call_words("/remote/timers", b"[]", b"[]"), "")
+
+    def test_what_a_late_ring_came_with(self):
+        told = {"now": 5, "portal": {"id": "x", "name": "Kit room", "inCall": False}, "msgs": [{"t": "call_ring", "b": {"i": "1"}}, {"t": "call_end", "b": {}}]}
+        said = between.handed_over(json.dumps({"payload": json.dumps(told), "sig": "s"}).encode())
+        self.assertEqual(said, "messages ['call_ring', 'call_end'], inCall False, now 5")
+
+    def test_a_pile_of_notices_is_spread_first(self):
+        with tempfile.TemporaryDirectory() as folder:
+            handset = phone.Phone(mock.Mock(), Path(folder), Path(folder), pause=lambda _: None)
+            taps, piled, single = [], (100, 700, 900, 760), (100, 900, 900, 960)
+            handset.tap = lambda box: taps.append(tuple(box))
+
+            def look():
+                rows = [node("Green pot is done", box) for box in (piled, single)[len(taps):len(taps) + 1]]
+                text = "<hierarchy>" + node(box=(0, 0, 1080, 2400), inner="".join(rows)) + "</hierarchy>"
+                return Screen(text.replace(phone.PACKAGE, phone.SHADE))
+            handset.look = look
+            handset.tap_notice("Green pot is done")
+            self.assertEqual(taps, [piled, single])
 
     def test_activities(self):
         dump = ("  * Task{1 #9 type=standard}\n    * Hist  #1: ActivityRecord{a1 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t9}\n"
