@@ -129,9 +129,23 @@ class Portal:
         shell(f"ip addr add {SOUND_ADDRESS}/32 dev wlan0", must=False)
         return " ".join(shell("ip -o -4 addr show", must=False).split())
 
-    def call(self, phone: str) -> None:
-        """An audio call: the emulators have no camera."""
-        status, text = self.fleet.send(f"/perf/calling?action=dial&video=0&peer={phone}", {})
+    def told(self, action: str) -> None:
+        status, text = self.fleet.send(f"/perf/calling?action={action}", {})
+        if status != 200:
+            raise Unproven(f"the Portal refuses “{action}”: {status} {text[:200]}")
+
+    def accept(self) -> None:
+        self.told("accept")
+
+    def microphone(self, on: bool) -> None:
+        self.told(f"mic&on={int(on)}")
+
+    def frames(self, on: bool) -> None:
+        """A drawn pattern instead of the camera, which the emulator does not have; then no sound is sent."""
+        self.told(f"frames&on={int(on)}")
+
+    def call(self, phone: str, video: bool = False) -> None:
+        status, text = self.fleet.send(f"/perf/calling?action=dial&video={int(video)}&peer={phone}", {})
         if status != 200:
             raise Unproven(f"the Portal did not call: {status} {text[:300]}")
 

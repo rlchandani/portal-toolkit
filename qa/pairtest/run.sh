@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 # Android emulators without a window, sound or camera, for GitHub's Linux runners (.github/workflows/pair-test.yml).
-#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21, ring or ring-closed
+#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21, ring, ring-closed or connect
 #   run.sh one API OUT COMMAND...        one phone with this Android; runs COMMAND, ends with its result
 # Needs ANDROID_HOME with emulator, platform-tools and the "default" x86_64 images, and /dev/kvm. Everything it starts ends with it.
 set -euo pipefail
@@ -15,6 +15,7 @@ WORK=$(mktemp -d)
 export ANDROID_AVD_HOME=$WORK/avd ANDROID_SDK_ROOT=$ANDROID_HOME
 PIDS=()
 MORE=()         # further words for the next emulator
+FRONT=none      # its front camera
 
 finish() {
     local pid
@@ -36,7 +37,7 @@ abi.type=x86_64
 disk.dataPartition.size=3G
 hw.audioInput=no
 hw.camera.back=none
-hw.camera.front=none
+hw.camera.front=$FRONT
 hw.cpu.arch=x86_64
 hw.cpu.ncore=$8
 hw.gps=no
@@ -55,20 +56,32 @@ tag.id=default
 vm.heapSize=384
 INI
     "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on \
-        -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front none ${MORE[@]+"${MORE[@]}"} > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
+        -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front "$FRONT" ${MORE[@]+"${MORE[@]}"} > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
     PIDS+=($!)
 }
 
-# A call's sound goes straight from the phone to the Portal, and two emulators cannot reach each other. So the Portal gets a second card, on
-# a line of its own to this machine (portal.py knows it by its number); the phone reaches it through its emulator's own way out.
+# A call's sound goes straight from the phone to the Portal, and two emulators cannot reach each other. So each gets a second card, both on
+# one line of this machine (portal.py and phone.py know them by their numbers). No way leads from there to anywhere else.
 wire() {
-    if sudo -n ip tuntap add dev kit0 mode tap user "$(id -un)" && sudo -n ip addr add 192.168.77.1/24 dev kit0 && sudo -n ip link set kit0 up; then
-        # only the emulators' own made-up addresses: did the sound go both ways?
-        sudo -n timeout 3000 tcpdump -lni kit0 -c 400 udp and not port 5353 > "$OUT/line-for-sound.txt" 2>&1 &
-        MORE=(-qemu -netdev "tap,id=kit,ifname=kit0,script=no,downscript=no" -device "virtio-net-pci,netdev=kit,mac=02:15:b2:77:00:02")
+    if sudo -n ip link add kitline type bridge && sudo -n ip addr add 192.168.77.1/24 dev kitline && sudo -n ip link set kitline up &&
+        for card in kit0 kit1; do
+            sudo -n ip tuntap add dev "$card" mode tap user "$(id -un)" && sudo -n ip link set "$card" master kitline up || exit 5
+        done; then
+        # Docker's rules would drop what goes from one card to the other
+        sudo -n iptables -I FORWARD -i kitline -o kitline -j ACCEPT || true
+        LINE=yes
+        if [ "$part" = connect ]; then
+            sudo -n tcpdump -i kit0 -U -s 128 -Z "$(id -un)" -w "$OUT/line.pcap" udp and not port 5353 > "$OUT/line.txt" 2>&1 < /dev/null &
+            FRONT_OF_PHONE=emulated
+        fi
     else
         echo "no line for a call's sound: answered calls end after 15 s"
     fi
+}
+
+card() { # NUMBER: the next emulator's second card
+    MORE=()
+    [ -z "${LINE:-}" ] || MORE=(-qemu -netdev "tap,id=kit,ifname=kit$1,script=no,downscript=no" -device "virtio-net-pci,netdev=kit,mac=02:15:b2:77:00:0$(($1 + 2))")
 }
 
 up() { # PORT...
@@ -89,9 +102,11 @@ case $what in
         part=$1 launcher=$2 apks=$3 OUT=$4
         mkdir -p "$OUT"
         adb start-server
-        case $part in ring*) wire ;; esac
+        case $part in ring* | connect) wire ;; esac
+        card 0
         start portal 29 5554 2160 1440 160 4096 2
-        MORE=()
+        card 1
+        FRONT=${FRONT_OF_PHONE:-none}
         start phone 34 5556 1080 2400 420 3072 3
         up 5554 5556
         PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \

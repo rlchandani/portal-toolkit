@@ -1,0 +1,229 @@
+# Copyright (c) 2026 Starbright Lab.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""A call that is really connected. Both emulators have a second network card on one line of the runner (run.sh); every packet on it is
+kept and counted. What a packet carries is encrypted, its kind and its way are not: that is all this needs."""
+import struct
+import time
+from collections import Counter
+from pathlib import Path
+
+from portal import NAME
+from results import Fault, Unproven
+from ring import RingTest
+
+NAMES = {"connect": ("connect/line", "connect/connected", "connect/sound", "connect/muted-on-the-phone", "connect/muted-on-the-portal",
+                     "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture")}
+SOON = 6.0                  # seconds from "Answer" to a connected call
+LISTEN = 5.0
+PHONE, PORTAL = "192.168.77.5", "192.168.77.3"
+SOUND_EACH_SECOND = 20      # there are 50 at the usual 20 ms
+
+
+def kind(data: bytes) -> str:
+    """RFC 7983: what shares the one port of a call."""
+    if not data:
+        return "empty"
+    first = data[0]
+    return "stun" if first < 4 else "dtls" if 20 <= first < 64 else "media" if 128 <= first < 192 else "other"
+
+
+def packets(raw: bytes):
+    """(seconds since 1970, from, to, kind, length, payload type) of every IPv4 UDP packet in a pcap file, also one that is still written."""
+    if raw[:4] not in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
+        return
+    part, at = (1e6 if raw[:4] == b"\xd4\xc3\xb2\xa1" else 1e9), 24
+    while at + 16 <= len(raw):
+        seconds, fraction, length, _ = struct.unpack_from("<IIII", raw, at)
+        frame, at = raw[at + 16:at + 16 + length], at + 16 + length
+        if len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[23] != 17:
+            continue
+        start = 14 + (frame[14] & 15) * 4
+        data = frame[start + 8:]
+        what = kind(data)
+        yield (seconds + fraction / part, ".".join(map(str, frame[26:30])), ".".join(map(str, frame[30:34])), what,
+               int.from_bytes(frame[start + 4:start + 6], "big") - 8, data[1] & 127 if what == "media" and len(data) > 1 else None)
+
+
+class Line:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def since(self, begun: float) -> list:
+        return [p for p in packets(self.path.read_bytes() if self.path.is_file() else b"") if p[0] >= begun]
+
+    def told(self, begun: float) -> str:
+        count = Counter((p[1], p[2], p[3]) for p in self.since(begun))
+        return ", ".join(f"{a} to {b}: {n} {what}" for (a, b, what), n in sorted(count.items()) if "192.168.77" in a + b) or "nothing"
+
+    def media(self, begun: float, source: str) -> list:
+        return [p for p in self.since(begun) if p[1] == source and p[3] == "media" and not 64 <= p[5] < 96]    # those are RTCP
+
+
+class ConnectTest(RingTest):
+    wall = staticmethod(time.time)
+
+    def run(self, part: str) -> None:
+        self.line = Line(self.phone.out / "line.pcap")
+        try:
+            self.results.group("connect/", self.all)
+        finally:
+            self.portal.frames(False)
+            self.line.path.unlink(missing_ok=True)
+
+    def all(self) -> None:
+        self.phone.wifi()
+        self.ready()
+        self.phone.only_at_home()
+        self.contact()
+        self.portal.sound()
+        works = (self.way, self.connected, self.sound, self.muted_phone, self.muted_portal, self.portal_ends, self.from_phone, self.phone_ends,
+                 self.picture)
+        for name, work in zip(NAMES["connect"], works):
+            with self.results.check(name, go_on=True) as seen:
+                told = work()
+                if told:
+                    seen.append(told)
+
+    def way(self) -> str:
+        """Can the two reach each other at all? Without this nothing below says anything about the app."""
+        print(f"the phone's addresses: {self.phone.sound()}", flush=True)
+        answers = {f"{name} to {there}": "1 received" in one.device.shell(f"ping -c 1 -W 3 -I {here} {there}", must=False).replace("1 packets received", "1 received")
+                   for name, one, here, there in (("phone", self.phone, PHONE, PORTAL), ("Portal", self.portal.app, PORTAL, PHONE))}
+        if not all(answers.values()):
+            routes = " | ".join(" ".join(one.device.shell(f"ip route get {there} from {here}; ip rule | head -n 8; cat /proc/net/arp", must=False).split())
+                                for one, here, there in ((self.phone, PHONE, PORTAL), (self.portal.app, PORTAL, PHONE)))
+            raise Unproven(f"no way between the emulators: {answers}; {routes[:1500]}")
+        return "both ways"
+
+    # ---- one call through several checks ----
+
+    def phase(self) -> str:
+        return self.portal.calling().get("call", {}).get("phase", "")
+
+    def live(self, begun: float, wall: float) -> float:
+        """Seconds until both say that the call is connected."""
+        if not self.until(lambda: self.phase() in ("LIVE", "") and self.clock() > begun + 0.2, 17) or self.phase() != "LIVE":
+            raise Fault(f"not connected: {self.portal.calling()}; offered: {self.between.addresses}; on the line: {self.line.told(wall)}")
+        took = self.clock() - begun
+        self.phone.wait("no “Connecting” any more", lambda s: s.has("End") and not s.starting("Connecting") and not s.starting("Reconnecting"), 5,
+                        fault=True)
+        if took > SOON:
+            raise Fault(f"connected only after {took:.1f} s")
+        return took
+
+    def must_be_live(self) -> None:
+        if self.phase() != "LIVE":
+            raise Unproven(f"no connected call to look at: {self.portal.calling()}")
+
+    def rings(self, video: bool = False) -> None:
+        self.quiet()
+        self.between.addresses.clear()
+        self.portal.call(self.between.call_id, video)
+        if not self.until(self.phone.calling, 8):
+            raise Unproven("the phone does not ring")
+
+    def connected(self) -> str:
+        self.rings()
+        wall = self.wall()
+        self.phone.press("Answer")
+        took = self.live(self.clock(), wall)
+        self.phone.pause(20)                        # longer than either side waits for a connection
+        self.must_be_live()
+        self.results.note("REPORT", "connect/connected", f"{self.phone.evidence('connected')}; launcher/{self.portal.app.photo('connected')}")
+        return f"{took:.1f} s after “Answer”, and still after 20 s; offered: {self.between.addresses}"
+
+    def flows(self, both: tuple = (PHONE, PORTAL)) -> dict:
+        begun = self.wall()
+        self.phone.pause(LISTEN)
+        return {source: round(len(self.line.media(begun, source)) / LISTEN) for source in both}
+
+    def sound(self) -> str:
+        """An audio call, so all media is sound."""
+        self.must_be_live()
+        each = self.flows()
+        if min(each.values()) < SOUND_EACH_SECOND:
+            raise Fault(f"too few packets with sound each second: from the phone {each[PHONE]}, from the Portal {each[PORTAL]}")
+        return f"packets each second: from the phone {each[PHONE]}, from the Portal {each[PORTAL]}"
+
+    def muted_phone(self) -> str:
+        """The Portal says so on its own screen; its stream goes on, silent."""
+        self.must_be_live()
+        app = self.portal.app
+
+        def muted(screen):
+            return next((t for t in screen.texts if t.endswith("is muted")), None)
+        self.phone.press("Mute")
+        words = app.wait("“… is muted” on the Portal", muted, 6, fault=True)
+        self.phone.press("Unmute")
+        app.wait("no “is muted” on the Portal any more", lambda s: not muted(s), 6, fault=True)
+        return f"the Portal says “{words.rpartition(' · ')[2]}”, and no longer after “Unmute”"
+
+    def muted_portal(self) -> str:
+        self.must_be_live()
+
+        def muted(screen):
+            return next((t for t in screen.texts if t.endswith(f"{NAME} is muted")), None)
+        self.portal.microphone(False)
+        self.phone.wait(f"“{NAME} is muted” on the phone", muted, 6, fault=True)
+        self.portal.microphone(True)
+        self.phone.wait("no “is muted” on the phone any more", lambda s: not muted(s), 6, fault=True)
+        return f"the phone says “{NAME} is muted”, and no longer afterwards"
+
+    def silent(self) -> str:
+        """After the end nothing may be sent any more."""
+        self.phone.pause(1.5)
+        each = self.flows()
+        if any(each.values()):
+            raise Fault(f"the call is over, but media still flows: {each}")
+        return "nothing is sent any more"
+
+    def portal_ends(self) -> str:
+        self.must_be_live()
+        self.portal.end_call()
+        self.no_call_screen()
+        return f"the phone's call screen goes; {self.silent()}"
+
+    def from_phone(self) -> str:
+        self.quiet()
+        self.between.addresses.clear()
+        self.go("Calls")
+        self.phone.press(f"Audio call {NAME}")
+        if not self.until(lambda: self.phase() == "RINGING", 6):
+            raise Fault(f"the Portal does not ring: {self.portal.calling()}")
+        wall = self.wall()
+        self.portal.accept()
+        took = self.live(self.clock(), wall)
+        each = self.flows()
+        if min(each.values()) < SOUND_EACH_SECOND:
+            raise Fault(f"connected, but too few packets with sound each second: {each}")
+        return f"connected {took:.1f} s after the Portal took it; packets with sound each second: {each}"
+
+    def phone_ends(self) -> str:
+        self.must_be_live()
+        self.phone.press("End")
+        said = self.over()
+        self.no_call_screen()
+        return f"{said}; {self.silent()}"
+
+    def picture(self) -> str:
+        """The Portal sends a drawn pattern, the phone what the emulator's own camera makes up."""
+        self.portal.frames(True)
+        self.rings(video=True)
+        wall = self.wall()
+        self.phone.press("Answer")
+        took = self.live(self.clock(), wall)
+        self.phone.pause(6)
+        stats = next(iter(self.portal.calling().get("stats", {}).values()), {})
+        kinds = {source: dict(Counter(p[5] for p in self.line.media(self.wall() - 5, source))) for source in (PHONE, PORTAL)}
+        self.results.note("LOOK", "connect/picture", f"{self.phone.evidence('picture')}; launcher/{self.portal.app.photo('picture')}")
+        told = f"connected after {took:.1f} s; the Portal: {stats}; packets by kind in 5 s: {kinds}"
+        if not stats.get("recvFps") or not stats.get("recvKbps"):
+            raise Fault(f"no picture from the phone arrives at the Portal: {told}")
+        if len(kinds[PORTAL]) < 2 and sum(kinds[PORTAL].values()) < 5 * 60:
+            raise Fault(f"no picture leaves the Portal: {told}")
+        self.phone.press("End")
+        self.over()
+        return told

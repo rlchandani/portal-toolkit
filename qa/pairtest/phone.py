@@ -18,6 +18,7 @@ from screen import Screen
 PACKAGE = "com.portalinstaller"
 ADDRESS = "http://127.0.0.1:8723"       # the phone's own port 8723 leads to between.py, through adb
 device.SCREENS["phone"] = (1080, 2400, 420)
+WIRE = "02:15:b2:77:00:03"
 AWAY_PORT = 8724                        # a Portal without power: nothing answers there, not even with a refusal
 SESSIONS = f"/data/data/{PACKAGE}/no_backup/companion/companion-sessions.json"
 # as the icon starts it: in other words Android opens a second copy of the app's page on top of the first
@@ -266,6 +267,16 @@ class Phone(App):
                 self.device.shell("cmd wifi connect-network AndroidWifi open", must=False)
             self.pause(2)
         raise Unproven("the phone has no Wi-Fi")
+
+    def sound(self) -> str:
+        """The same as portal.py does: the Wi-Fi's second address leads over the card of run.sh."""
+        shell = self.device.shell
+        card = shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False)
+        if card.startswith("/sys/class/net/"):
+            face = card.split("/")[4]
+            shell(f"ip link set {face} up; ip addr add 192.168.77.4/24 dev {face}; ip rule add to 192.168.77.0/24 lookup main pref 500; "
+                  f"ip route replace 192.168.77.0/24 dev {face} table main; ip addr add 192.168.77.5/32 dev wlan0", must=False)
+        return " ".join(shell("ip -o -4 addr show", must=False).split())
 
     def only_at_home(self) -> None:
         """With Wi-Fi there would be a way to the internet: the app gets none, only the Portal's address."""

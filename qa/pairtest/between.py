@@ -49,6 +49,12 @@ def call_words(route: str, body: bytes, answer: bytes) -> str:
         return ""
 
 
+def offered(who: str, sdp: str) -> str:
+    """Which addresses one side offers for the call's sound. They are the emulators' own, no home's."""
+    lines = [line.split() for line in sdp.splitlines() if line.startswith("a=candidate:")]
+    return f"{who} " + (" ".join(sorted({f"{w[4]}/{w[2]}/{w[7]}" for w in lines if len(w) > 7})) or "no address")
+
+
 def handed_over(answer: bytes) -> str:
     """The Portal's answer that carried a ring, without names and numbers: which messages, in their order, and whether it is in a call."""
     told = json.loads(json.loads(answer)["payload"])
@@ -67,6 +73,7 @@ class Between:
         self.port, self.lock = port, threading.Lock()       # port: the launcher's, through adb
         self.rename, self.offer = None, False
         self.changed, self.seen, self.kept, self.phone_id = 0, {}, {}, ""
+        self.addresses = []                         # what each side offered, of the calls since somebody cleared it
         self.handed, self.offers = "", []           # the last answer with a ring; what the Portal said to the phone's offers of sound
         self.hold, self.call_id, self.moments = 0.0, "", []         # moments: (time.monotonic(), "asked", "given" or "rings")
         between = self
@@ -142,6 +149,11 @@ class Between:
                 self.handed = handed_over(answer)
         if route == SDP:
             self.offers.append(status)
+            try:
+                self.addresses.append(offered("phone", json.loads(body)["sdp"]))
+                self.addresses.append(offered("Portal", json.loads(json.loads(answer)["payload"])["sdp"]))
+            except (ValueError, KeyError, TypeError):
+                self.addresses.append(f"no answer with addresses, {status}")
         asked.send_response(status)
         for key, value in headers:
             if key.lower() not in DROPPED | {"date", "server"}:

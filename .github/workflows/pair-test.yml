@@ -17,9 +17,9 @@ on:
         required: true
         default: '1.397'
       jobs:
-        description: What to run (both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed)
+        description: What to run (both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = calls with sound and picture)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -74,7 +74,7 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
-            ring | ring-closed) parts="[\"$JOBS\"]" ;;
+            ring | ring-closed | connect) parts="[\"$JOBS\"]" ;;
             *) parts='["pair"]' ;;
           esac
           printf 'phone=%s\nlauncher=%s\nparts=%s\nonly=%s\ntimes=%s\n' "$PHONE" "$LAUNCHER" "$parts" "$ONLY" "$TIMES" | tee -a "$GITHUB_OUTPUT"
@@ -94,7 +94,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: launcher
-          key: launcher-x86_64-${{ startsWith(inputs.jobs, 'ring') && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+          key: launcher-x86_64-${{ (startsWith(inputs.jobs, 'ring') || inputs.jobs == 'connect') && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
@@ -115,7 +115,7 @@ jobs:
         if: steps.kept.outputs.cache-hit != 'true'
         env:
           COMMIT: ${{ needs.choose.outputs.launcher }}
-          CALLS: ${{ startsWith(inputs.jobs, 'ring') }}
+          CALLS: ${{ startsWith(inputs.jobs, 'ring') || inputs.jobs == 'connect' }}
         run: |
           set +o pipefail
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -212,7 +212,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
