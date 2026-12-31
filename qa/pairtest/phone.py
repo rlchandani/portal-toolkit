@@ -73,8 +73,9 @@ class Phone(App):
         self.tap(self.seek(f"the button “{label}”", find))
 
     def tab(self, label: str) -> None:
-        """In the bar at the bottom: the same word can be on the page too."""
-        self.tap(self.wait(f"the tab “{label}”", lambda s: lowest([b for b in s.buttons(label) if b.top > 2000])))
+        """In the bar at the bottom: the same word can be on the page too. The tab that is open says it cannot be tapped, but it can: that
+        closes the page that is open over it."""
+        self.tap(self.wait(f"the tab “{label}”", lambda s: lowest([n.box for n in s.named(label) if n.box.top > 2000])))
         self.pause(1)
 
     def top(self) -> None:

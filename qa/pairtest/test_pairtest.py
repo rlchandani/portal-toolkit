@@ -307,7 +307,9 @@ class Hands(unittest.TestCase):
     def test_the_tab_is_the_one_at_the_bottom(self):
         self.shows(node("Home", (40, 600, 500, 700), True), node("Home", (0, 2130, 180, 2330), True))
         self.phone.tab("Home")
-        self.assertEqual(self.taps, [(0, 2130, 180, 2330)])
+        self.shows(node("Home", (40, 600, 500, 700), True), node("Home", (0, 2130, 180, 2330)))        # as the open tab tells it
+        self.phone.tab("Home")
+        self.assertEqual(self.taps, [(0, 2130, 180, 2330)] * 2)
 
     def test_the_switch_of_the_right_row(self):
         self.shows(node("A", (40, 600, 500, 700)), node(box=(900, 610, 1030, 690), click=True),
