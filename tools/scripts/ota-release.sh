@@ -2,6 +2,7 @@
 # Publishes a Portal Toolkit wireless (OTA) update as a GitHub Release.
 #
 #   tools/scripts/ota-release.sh [--dry-run] [--notes "One-line what's new"] [--github-build]
+#   tools/scripts/ota-release.sh --verify-only
 #
 # Spec: docs/plans/ota-github-releases-2026-11-08.md (portal repo). The phone installs
 # releases/latest/download/portal-toolkit-latest.json, so this script:
@@ -17,6 +18,9 @@
 # unsigned APK comes from .github/workflows/release-build.yml. GitHub's signed build record must name this
 # repository, that workflow, main and this commit; only then is the APK signed here, so the key never leaves
 # this machine. Needs a gh that knows --source-digest (GH_VERIFY can point at one).
+# --verify-only repeats step 6 for the version in this checkout, after a run that stopped once it had published.
+# It changes nothing. The local APK is gone by then, so the public files are checked against each other, the
+# version and the pinned key.
 # Never prints credentials: it only ever shows versions, digests, sizes and public URLs.
 set -euo pipefail
 
@@ -46,13 +50,15 @@ export JAVA_HOME="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/jbr-21.0.1
 
 dry_run=0
 github_build=0
+verify_only=0
 notes=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
     --github-build) github_build=1; shift ;;
+    --verify-only) verify_only=1; shift ;;
     --notes) notes="${2:?--notes needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -80,6 +86,46 @@ check_badging() {
   [[ "$badging" == *"name='${PACKAGE}'"* ]] || fail "APK package is not ${PACKAGE}"
   [[ "$badging" == *"versionCode='${version_code}'"* ]] || fail "APK versionCode is not ${version_code}"
   echo "APK: ${PACKAGE} versionCode ${version_code}"
+}
+
+verify_pair() {
+  local dir="$1"
+  [[ "$(sha256_of "$dir/$APK_ASSET")" == "$apk_sha" ]] || fail "$APK_ASSET SHA-256 differs from the manifest"
+  [[ "$(size_of "$dir/$APK_ASSET")" == "$apk_size" ]] || fail "$APK_ASSET size differs from the manifest"
+  [[ "$(json_field "$dir/$JSON_ASSET" sha256)" == "$apk_sha" ]] || fail "$JSON_ASSET sha256 is wrong"
+  [[ "$(json_field "$dir/$JSON_ASSET" versionCode)" == "$version_code" ]] || fail "$JSON_ASSET versionCode is wrong"
+  [[ "$(json_field "$dir/$JSON_ASSET" apkUrl)" == "$apk_url" ]] || fail "$JSON_ASSET apkUrl is wrong"
+  check_signer "$dir/$APK_ASSET"
+}
+
+# Fetches what phones get into $work/back, once GitHub serves this version.
+download_back() {
+  local attempt
+  step "Download back from ${LATEST_BASE}/ and re-verify"
+  mkdir "$work/back"
+  for attempt in $(seq 1 "$DOWNLOAD_ATTEMPTS"); do
+    if curl -fsSL -o "$work/back/$JSON_ASSET" "${LATEST_BASE}/${JSON_ASSET}" &&
+       [[ "$(json_field "$work/back/$JSON_ASSET" versionCode)" == "$version_code" ]]; then break; fi
+    [[ "$attempt" == "$DOWNLOAD_ATTEMPTS" ]] && fail "The latest release doesn't serve versionCode $version_code yet"
+    sleep "$DOWNLOAD_WAIT_SECONDS"
+  done
+  curl -fsSL -o "$work/back/$APK_ASSET" "${LATEST_BASE}/${APK_ASSET}" || fail "Couldn't download $APK_ASSET"
+}
+
+# gh uploads into a draft and publishes it last, so a run killed in between leaves the draft behind.
+refuse_draft() {
+  local draft
+  draft="$(gh release view "$tag" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null || true)"
+  [[ "$draft" != true ]] || fail "An earlier run stopped halfway and left the draft $tag. Remove it, then release again: gh release delete $tag --repo $REPO"
+}
+
+# Runs at every exit: removes the work files and says what a stopped run left on GitHub.
+clean_up() {
+  rm -rf "$work"
+  case "$stage" in
+    publishing) echo "Stopped while publishing: GitHub may hold a draft of $tag. Run this again; it names the draft if there is one. If $tag is already public, use --verify-only." >&2 ;;
+    published) echo "$tag is published, but the download check didn't finish. Repeat it with --verify-only." >&2 ;;
+  esac
 }
 
 # Prints the release build's run id if every check of head_sha on main passed.
@@ -158,12 +204,6 @@ if [[ "$github_build" == 1 ]]; then
   [[ "$verify_help" == *--source-digest* ]] || fail "--github-build needs a newer gh (set GH_VERIFY)"
 fi
 
-step "Guards"
-[[ -z "$(git status --porcelain)" ]] || fail "Working tree is not clean; commit or stash first"
-branch="$(git rev-parse --abbrev-ref HEAD)"
-allowed=0
-for b in "${ALLOWED_BRANCHES[@]}"; do [[ "$branch" == "$b" ]] && allowed=1; done
-[[ "$allowed" == 1 ]] || fail "Release from ${ALLOWED_BRANCHES[*]} only (on $branch)"
 gradle_file="app/build.gradle.kts"
 version_code="$(sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' "$gradle_file" | head -1)"
 version_name="$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' "$gradle_file" | head -1)"
@@ -172,18 +212,42 @@ min_sdk="$(sed -n 's/^ *minSdk = \([0-9][0-9]*\).*/\1/p' "$gradle_file" | head -
 [[ "$version_name" =~ ^[0-9A-Za-z._-]+$ ]] || fail "versionName '$version_name' isn't tag-safe"
 tag="${TAG_PREFIX}${version_name}"
 apk_url="https://github.com/${REPO}/releases/download/${tag}/${APK_ASSET}"
+stage="preparing"
+work="$(mktemp -d "${TMPDIR:-/tmp}/ota-release.XXXXXX")"
+trap clean_up EXIT
+
+if [[ "$verify_only" == 1 ]]; then
+  refuse_draft
+  download_back
+  apk_sha="$(json_field "$work/back/$JSON_ASSET" sha256)"
+  apk_size="$(json_field "$work/back/$JSON_ASSET" size)"
+  verify_pair "$work/back"
+  check_badging "$work/back/$APK_ASSET"
+  echo "Verified Portal Toolkit $version_name: phones update from ${LATEST_BASE}/${JSON_ASSET}"
+  exit 0
+fi
+
+step "Guards"
+[[ -z "$(git status --porcelain)" ]] || fail "Working tree is not clean; commit or stash first"
+branch="$(git rev-parse --abbrev-ref HEAD)"
+allowed=0
+for b in "${ALLOWED_BRANCHES[@]}"; do [[ "$branch" == "$b" ]] && allowed=1; done
+[[ "$allowed" == 1 ]] || fail "Release from ${ALLOWED_BRANCHES[*]} only (on $branch)"
 [[ -n "$notes" ]] || notes="$(git log -1 --format=%s)"
 notes="$(printf '%s' "$notes" | tr '\n' ' ')"
 head_sha="$(git rev-parse HEAD)"
 echo "Branch $branch at ${head_sha:0:12}; Portal Toolkit $version_name (versionCode $version_code)"
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/ota-release.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+refuse_draft
 published_code=0
 http_code="$(curl -sSL -o "$work/published.json" -w '%{http_code}' "${LATEST_BASE}/${JSON_ASSET}" || true)"
 case "$http_code" in
   200) published_code="$(json_field "$work/published.json" versionCode)" ;;
-  404) echo "No release published yet" ;;
+  404)
+    # Also what a release without the manifest, or a hiccup, looks like: then the version check would be skipped.
+    releases="$(gh release list --repo "$REPO" --limit 1 --json tagName --jq length)" || fail "Couldn't read the releases on GitHub"
+    [[ "$releases" == 0 ]] || fail "GitHub has releases, but the latest one serves no $JSON_ASSET"
+    echo "No release published yet" ;;
   *) fail "Couldn't read the published manifest (HTTP $http_code)" ;;
 esac
 echo "Published versionCode: $published_code"
@@ -236,16 +300,6 @@ with open(path, "w") as out:
     out.write("\n")
 PY
 
-verify_pair() {
-  local dir="$1"
-  [[ "$(sha256_of "$dir/$APK_ASSET")" == "$apk_sha" ]] || fail "$APK_ASSET SHA-256 differs from the manifest"
-  [[ "$(size_of "$dir/$APK_ASSET")" == "$apk_size" ]] || fail "$APK_ASSET size differs from the manifest"
-  [[ "$(json_field "$dir/$JSON_ASSET" sha256)" == "$apk_sha" ]] || fail "$JSON_ASSET sha256 is wrong"
-  [[ "$(json_field "$dir/$JSON_ASSET" versionCode)" == "$version_code" ]] || fail "$JSON_ASSET versionCode is wrong"
-  [[ "$(json_field "$dir/$JSON_ASSET" apkUrl)" == "$apk_url" ]] || fail "$JSON_ASSET apkUrl is wrong"
-  check_signer "$dir/$APK_ASSET"
-}
-
 if [[ "$dry_run" == 1 ]]; then
   step "Dry run: verify the staged assets"
   verify_pair "$work"
@@ -255,18 +309,13 @@ if [[ "$dry_run" == 1 ]]; then
 fi
 
 step "Publish $tag"
+stage="publishing"
 gh release create "$tag" "$work/$APK_ASSET" "$work/$JSON_ASSET" --repo "$REPO" --latest \
   --target "$head_sha" --title "Portal Toolkit $version_name" --notes "$notes"
 
-step "Download back from ${LATEST_BASE}/ and re-verify"
-mkdir "$work/back"
-for attempt in $(seq 1 "$DOWNLOAD_ATTEMPTS"); do
-  if curl -fsSL -o "$work/back/$JSON_ASSET" "${LATEST_BASE}/${JSON_ASSET}" &&
-     [[ "$(json_field "$work/back/$JSON_ASSET" versionCode)" == "$version_code" ]]; then break; fi
-  [[ "$attempt" == "$DOWNLOAD_ATTEMPTS" ]] && fail "The latest release doesn't serve versionCode $version_code yet"
-  sleep "$DOWNLOAD_WAIT_SECONDS"
-done
+stage="published"
+download_back
 cmp -s "$work/back/$JSON_ASSET" "$work/$JSON_ASSET" || fail "Downloaded $JSON_ASSET differs from the uploaded one"
-curl -fsSL -o "$work/back/$APK_ASSET" "${LATEST_BASE}/${APK_ASSET}"
 verify_pair "$work/back"
+stage="done"
 echo "Published Portal Toolkit $version_name: phones update from ${LATEST_BASE}/${JSON_ASSET}"

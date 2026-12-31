@@ -29,7 +29,7 @@ FLAGS = {
 
 # One program plays every outside tool. Its state is the directory in FAKE_STATE.
 FAKE_TOOL = r'''
-import hashlib, json, os, shutil, sys
+import hashlib, json, os, shutil, signal, sys
 from pathlib import Path
 
 state = Path(os.environ["FAKE_STATE"])
@@ -54,9 +54,16 @@ def gh():
         same_apk = hashlib.sha256(Path(args[2]).read_bytes()).hexdigest() == record["sha256"]
         same_source = all(option(flag) == value for flag, value in record["flags"].items())
         return 0 if same_apk and same_source and "--deny-self-hosted-runners" in args else 1
+    elif args[:2] == ["release", "list"]:
+        print((state / "release-count").read_text())
     elif args[:2] == ["release", "view"]:
-        return 1
+        if not (state / "draft").exists():
+            return 1
+        print("true")
     elif args[:2] == ["release", "create"]:
+        if (state / "killed-while-publishing").exists():
+            os.kill(os.getppid(), signal.SIGTERM)
+            return 1
         (state / "public").mkdir()
         for asset in args[3:5]:
             shutil.copy(asset, state / "public")
@@ -135,6 +142,7 @@ class GithubBuildReleaseTest(unittest.TestCase):
         (self.state / "sha").write_text(self.sha)
         (self.state / "verify-help").write_text("--source-digest string")
         (self.state / "badging").write_text("package: name='com.portalinstaller' versionCode='45' versionName='9.9.9'")
+        (self.state / "release-count").write_text("0")
         self.set_runs()
         self.set_build(UNSIGNED)
 
@@ -184,8 +192,11 @@ class GithubBuildReleaseTest(unittest.TestCase):
         (self.state / "record.json").write_text(json.dumps(record))
 
     def release(self, *arguments):
+        return self.run_script("--github-build", *arguments)
+
+    def run_script(self, *arguments):
         return subprocess.run(
-            ["bash", str(SCRIPT), "--github-build", *arguments],
+            ["bash", str(SCRIPT), *arguments],
             cwd=self.repo, env=self.environment, capture_output=True, text=True, timeout=60,
         )
 
@@ -304,12 +315,66 @@ class GithubBuildReleaseTest(unittest.TestCase):
         result = self.release()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SHA-256 differs from the manifest", result.stderr)
+        self.assertIn("Repeat it with --verify-only", result.stderr)
+
+    def test_refuses_a_missing_manifest_when_there_are_releases(self):
+        (self.state / "release-count").write_text("1")
+        self.assert_refused("GitHub has releases, but the latest one serves no")
+
+    def test_names_the_draft_an_earlier_run_left(self):
+        (self.state / "draft").touch()
+        (self.state / "release-count").write_text("1")
+        self.assert_refused("left the draft toolkit-v9.9.9")
+
+    def test_says_what_may_be_left_when_killed_while_publishing(self):
+        (self.state / "killed-while-publishing").touch()
+        result = self.release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("may hold a draft of toolkit-v9.9.9", result.stderr)
+        self.assertEqual(list(self.root.glob("ota-release.*")), [])
+
+    def test_verify_only_repeats_the_download_check_and_changes_nothing(self):
+        self.assertEqual(self.release().returncode, 0)
+        (self.state / "calls.log").unlink()
+        (self.repo / "unfinished-work").touch()  # it only reads, so an unclean tree is fine
+        result = self.run_script("--verify-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Verified Portal Toolkit 9.9.9", result.stdout)
+        for change in ("gh release create", "apksigner sign", "gradlew", "gh run download"):
+            self.assertNotIn(change, self.calls())
+
+    def test_verify_only_refuses_wrong_public_files(self):
+        self.assertEqual(self.release().returncode, 0)
+        apk = self.state / "public/portal-toolkit.apk"
+        manifest = self.state / "public/portal-toolkit-latest.json"
+        good_apk, good_manifest = apk.read_bytes(), json.loads(manifest.read_text())
+
+        def publish(content, **changed):
+            apk.write_bytes(content)
+            facts = {"sha256": hashlib.sha256(content).hexdigest(), "size": len(content)}
+            manifest.write_text(json.dumps({**good_manifest, **facts, **changed}))
+
+        foreign = UNSIGNED + b"|SIGNED:" + b"ab" * 32
+        for message, content, changed in (
+            ("SHA-256 differs", good_apk, {"sha256": "0" * 64}),
+            ("size differs", good_apk, {"size": 1}),
+            ("apkUrl is wrong", good_apk, {"apkUrl": "https://example.invalid/x.apk"}),
+            ("not the pinned key", foreign, {}),
+        ):
+            with self.subTest(message=message):
+                publish(content, **changed)
+                result = self.run_script("--verify-only")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
+    def test_verify_only_names_a_draft_instead_of_waiting(self):
+        (self.state / "draft").touch()
+        result = self.run_script("--verify-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("left the draft toolkit-v9.9.9", result.stderr)
 
     def test_without_the_option_the_gate_still_runs_here(self):
-        result = subprocess.run(
-            ["bash", str(SCRIPT), "--dry-run"],
-            cwd=self.repo, env=self.environment, capture_output=True, text=True, timeout=60,
-        )
+        result = self.run_script("--dry-run")
         self.assertNotEqual(result.returncode, 0)  # the fake gradlew fails, and that stops the release
         self.assertIn("gradlew :app:testDebugUnitTest", self.calls())
         self.assertNotIn("apksigner sign", self.calls())
@@ -325,6 +390,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("branches: [ main ]", self.workflow)
         for trigger in ("pull_request", "workflow_dispatch", "workflow_call"):
             self.assertNotIn(trigger, self.workflow)
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for name in ("tests.yml", "release-build.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            for action in re.findall(r"uses: (\S+)", text):
+                self.assertRegex(action, r"@[0-9a-f]{40}$", name)
 
     def test_names_match_what_the_script_looks_for(self):
         script = SCRIPT.read_text()
