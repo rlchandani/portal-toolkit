@@ -6,12 +6,7 @@
  */
 package com.portalinstaller.ui.timers
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +46,7 @@ import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.launch
 
 /** The Portals are read again this often while the page is visible. */
@@ -73,7 +68,7 @@ fun TimersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snackbars = remember { SnackbarHostState() }
     var custom by remember { mutableStateOf(false) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askForNotices = rememberNoticeQuestion()
     LaunchedEffect(repository, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -93,8 +88,7 @@ fun TimersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
         }
     }
     val start: (String, Long) -> Unit = { name, ms ->
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        askForNotices()
         send(TimerCommand.Start(name, ms))
     }
     val shown = TimerMerge.display(state.timers, now)

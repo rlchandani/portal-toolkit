@@ -7,7 +7,6 @@
 package com.portalinstaller.ui.calls
 
 import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -51,6 +50,7 @@ import com.portalinstaller.ui.controlcenter.GroupCard
 import com.portalinstaller.ui.controlcenter.PairAgainCard
 import com.portalinstaller.ui.controlcenter.PageTitle
 import com.portalinstaller.ui.controlcenter.SectionTitle
+import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.delay
 
 /**
@@ -60,16 +60,13 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun CallsPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current
     val contacts by PhoneCalls.contacts.collectAsStateWithLifecycle()
     val ready by PhoneCalls.ready.collectAsStateWithLifecycle()
     val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(PRESENCE_REDRAW_MS) } }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !has(context, Manifest.permission.POST_NOTIFICATIONS)) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    val askForNotices = rememberNoticeQuestion()
+    LaunchedEffect(Unit) { askForNotices() }
     val dial = rememberDial()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {

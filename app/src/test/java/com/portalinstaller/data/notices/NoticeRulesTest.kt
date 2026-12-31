@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.notices
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,6 +22,15 @@ class NoticeRulesTest {
         assertFalse("a no is a no", ask(asked = true))
         assertFalse("older Android has no question", ask(sdk = 32))
         assertTrue(ask(sdk = 33))
+    }
+
+    /** A page that asks by itself would ask again after a no: the wiring has no JVM seam, so this reads the source. */
+    @Test fun everyPageAsksThroughTheOneQuestion() {
+        val sources = File("src/main/java")
+        assertTrue("run from the app module", sources.isDirectory)
+        val asks = Regex("""launch\(\s*(Manifest\.permission\.)?POST_NOTIFICATIONS""")
+        assertEquals(listOf("PhoneNoticesViews.kt"),
+            sources.walkTopDown().filter { it.extension == "kt" && asks.containsMatchIn(it.readText()) }.map { it.name }.toList())
     }
 
     private var remembered = 40

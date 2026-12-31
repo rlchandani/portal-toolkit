@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,19 +26,33 @@ import com.portalinstaller.data.notices.PhoneNotices
 import com.portalinstaller.ui.controlcenter.ActionRow
 import com.portalinstaller.ui.controlcenter.GroupCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Android's own question, once, as soon as a Portal is [connected] (right after the first pairing). */
+/**
+ * Android's own question about notices, from wherever it comes up first (after pairing, Calls, a timer, sharing).
+ * Every page asks through this, so a person is asked once; after a no, Settings has the way back ([NoticesOffRow]).
+ */
 @Composable
-fun AskForNotices(connected: Boolean) {
+fun rememberNoticeQuestion(): () -> Unit {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(connected) {
-        if (withContext(Dispatchers.IO) { PhoneNotices.shouldAsk(context, connected) }) {
-            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            PhoneNotices.markAsked(context)
+    return {
+        scope.launch {
+            if (withContext(Dispatchers.IO) { PhoneNotices.shouldAsk(context, connected = true) }) {
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                PhoneNotices.markAsked(context)
+            }
         }
     }
+}
+
+/** Asks as soon as a Portal is [connected] (right after the first pairing). */
+@Composable
+fun AskForNotices(connected: Boolean) {
+    val ask = rememberNoticeQuestion()
+    LaunchedEffect(connected) { if (connected) ask() }
 }
 
 /** Settings › This phone: only there while notices are off; looks again whenever the app is back in front. */
