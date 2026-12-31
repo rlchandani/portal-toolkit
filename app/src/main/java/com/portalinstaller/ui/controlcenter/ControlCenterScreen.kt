@@ -316,6 +316,7 @@ fun ControlCenterScreen() {
     BackHandler(enabled = detail != CenterDetail.NONE || advancedTools) {
         if (advancedTools) advancedTools = false else detail = CenterDetail.NONE
     }
+    com.portalinstaller.ui.notices.AskForNotices(connected)
     if (advancedTools) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TextButton(onClick = { advancedTools = false }, modifier = Modifier.fillMaxWidth()) {
@@ -661,7 +662,7 @@ fun ControlCenterScreen() {
                                         onActiveApply = { domain, body -> vm.writeActiveSettings(domain, body) }) }
                                         ?: EmptyMessage("Portal settings unavailable", "Connect to load its complete settings registry.")
                                 },
-                                phonePreferences = { PhonePreferences(); com.portalinstaller.ui.update.AppUpdateSettingsRow() },
+                                phonePreferences = { PhonePreferences(); com.portalinstaller.ui.notices.NoticesOffRow(); com.portalinstaller.ui.update.AppUpdateSettingsRow() },
                                 onTools = { advancedTools = true }, onPair = { pairDialog = true })
                         }
                     }

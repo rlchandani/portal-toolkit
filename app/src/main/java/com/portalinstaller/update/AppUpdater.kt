@@ -20,6 +20,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.portalinstaller.data.notices.NoticeRules
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -113,10 +114,8 @@ object AppUpdater {
             is Offer.Available -> {
                 store.saveLatest(offer.manifest)
                 mutable.update { if (isBusy(it) || it is AppUpdateState.NeedsPermission) it else AppUpdateState.Available(offer.manifest) }
-                if (store.notifiedCode() < offer.manifest.versionCode) {
-                    UpdateNotifier.available(context, offer.manifest)
-                    store.saveNotified(offer.manifest.versionCode)
-                }
+                NoticeRules.announceOnce(offer.manifest.versionCode, store.notifiedCode(),
+                    show = { UpdateNotifier.available(context, offer.manifest) }, remember = store::saveNotified)
                 offer.manifest
             }
         }
