@@ -74,7 +74,7 @@ class ShareSender(
         var sent = 0L
         suspend fun attempt(name: String): String {
             val base = uploads(job, item)
-            val upload = CompanionUpload(name, base.contentType, base.length, base.dispose, base.open)
+            val upload = CompanionUpload(name, base.contentType, base.length, base.dispose, item.fixedName, base.open)
             try {
                 client.uploadPhoto(session, folder, upload) { bytes -> sent = maxOf(sent, bytes); progress(sent) }
             } finally { runCatching { upload.dispose() } }
@@ -83,7 +83,7 @@ class ShareSender(
         val path = try {
             try { attempt(item.name) }
             catch (collision: CompanionException) {
-                if (collision.error.code != "collision") throw collision
+                if (collision.error.code != "collision" || item.fixedName) throw collision
                 sent = 0
                 attempt(uniqueName(item.name, job.id))
             }

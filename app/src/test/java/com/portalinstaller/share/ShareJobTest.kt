@@ -70,7 +70,8 @@ class ShareJobTest {
         assertTrue(finished.summary().done)
         assertFalse(finished.summary().allConfirmed)
         assertEquals(0, finished.retryCount())
-        assertEquals(listOf(finished), ShareJobCodec.decode(ShareJobCodec.encode(listOf(finished))))
+        val saved = finished.copy(items = finished.items.map { it.copy(fixedName = it.id == "1") })
+        assertEquals(listOf(saved), ShareJobCodec.decode(ShareJobCodec.encode(listOf(saved))))
     }
 
     @Test fun holdingARoomNeverTouchesTheOtherRoom() {

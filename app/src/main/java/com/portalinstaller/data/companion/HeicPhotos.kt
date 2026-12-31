@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 
 /** What a picture's first bytes say it is. The name and type another app gives are often wrong. */
 internal object PhotoFormat {
@@ -100,20 +101,28 @@ internal object HeicPhotos {
     fun isCaptureDate(text: String): Boolean = captureDate.matches(text)
 
     /**
-     * Fills [jpeg] from the HEIC bytes of [input]; every failure is a [HeicProblem] and removes [jpeg].
+     * The name a converted photo always gets: IMG_1.jpg becomes IMG_1-1a2b3c4d.jpg, the mark being taken from the HEIC's
+     * bytes. It never meets another IMG_1.jpg, and the same photo sent again has the same name.
+     */
+    fun fixedName(name: String, mark: String): String = "${name.substringBeforeLast('.').take(100)}-$mark.jpg"
+
+    /**
+     * Fills [jpeg] from the HEIC bytes of [input] and answers the photo's mark for [fixedName];
+     * every failure is a [HeicProblem] and removes [jpeg].
      * Photos for several Portals are prepared side by side: only one is held in memory at a time.
      */
-    fun toJpeg(input: InputStream, workDir: File, jpeg: File, converter: HeicConverter) {
+    fun toJpeg(input: InputStream, workDir: File, jpeg: File, converter: HeicConverter): String {
         var heic: File? = null
         var finished = false
         try {
             val copy = File.createTempFile("companion-heic-", ".tmp", workDir)
             heic = copy
-            copyBounded(input, copy)
+            val mark = copyBounded(input, copy)
             synchronized(oneAtATime) { converter.convert(copy, jpeg) }
             if (jpeg.length() <= 0) throw HeicProblem(UNREADABLE)
             if (jpeg.length() > CompanionPhotos.MAX_IMAGE_BYTES) throw HeicProblem(TOO_LARGE)
             finished = true
+            return mark
         } catch (problem: HeicProblem) {
             throw problem
         } catch (memory: OutOfMemoryError) {
@@ -127,16 +136,21 @@ internal object HeicPhotos {
         }
     }
 
-    private fun copyBounded(input: InputStream, target: File) = target.outputStream().use { output ->
-        val buffer = ByteArray(32 * 1024)
-        var bytes = 0L
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            bytes += read
-            if (bytes > MAX_HEIC_BYTES) throw HeicProblem(TOO_LARGE)
-            output.write(buffer, 0, read)
+    private fun copyBounded(input: InputStream, target: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        target.outputStream().use { output ->
+            val buffer = ByteArray(32 * 1024)
+            var bytes = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                bytes += read
+                if (bytes > MAX_HEIC_BYTES) throw HeicProblem(TOO_LARGE)
+                digest.update(buffer, 0, read)
+                output.write(buffer, 0, read)
+            }
         }
+        return digest.digest().take(4).joinToString("") { "%02x".format(it) }
     }
 }
 

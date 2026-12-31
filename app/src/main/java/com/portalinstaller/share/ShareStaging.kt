@@ -61,8 +61,7 @@ object ShareStaging {
             val display = runCatching { displayName(resolver, uri) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             val target = store.itemFile(jobId, id)
             try {
-                val name = stagePhoto(resolver, uri, display, index, used, target, app.cacheDir, converter)
-                ShareItem(id, name, target.length())
+                stagePhoto(resolver, uri, display, index, used, target, app.cacheDir, converter)
             } catch (error: Exception) {
                 target.delete()
                 ShareItem(id, display ?: "Photo ${index + 1}", 0).also { problems[it] = error }
@@ -78,20 +77,23 @@ object ShareStaging {
             if (column >= 0 && c.moveToFirst()) c.getString(column) else null
         }
 
-    /** Fills [target] and answers the photo's name on the Portal. */
+    /** Fills [target] and answers the photo under its name on the Portal. */
     private fun stagePhoto(resolver: ContentResolver, uri: Uri, display: String?, index: Int, used: MutableSet<String>,
-        target: File, workDir: File, converter: HeicConverter): String {
+        target: File, workDir: File, converter: HeicConverter): ShareItem {
+        val id = "p${index + 1}"
         val header = open(resolver, uri).use { PhotoFormat.header(it) }
         val heic = PhotoFormat.isHeic(header)
         val wanted = safeName(display?.let { PhotoFormat.nameFor(it, header) }, index, if (heic) "image/jpeg" else resolver.getType(uri))
         target.parentFile?.mkdirs()
-        open(resolver, uri).use { input ->
-            if (heic) HeicPhotos.toJpeg(input, workDir, target, converter) else copy(input, target)
+        if (heic) {
+            val mark = open(resolver, uri).use { HeicPhotos.toJpeg(it, workDir, target, converter) }
+            return ShareItem(id, HeicPhotos.fixedName(wanted, mark), target.length(), fixedName = true)
         }
+        open(resolver, uri).use { copy(it, target) }
         val name = if (wanted !in used) wanted
             else safeName("${wanted.substringBeforeLast('.')}-${index + 1}.${wanted.substringAfterLast('.')}", index, null)
         used += name
-        return name
+        return ShareItem(id, name, target.length())
     }
 
     private fun open(resolver: ContentResolver, uri: Uri): InputStream =

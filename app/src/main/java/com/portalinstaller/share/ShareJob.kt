@@ -26,7 +26,8 @@ data class ItemState(
     val remoteState: String? = null,
 )
 
-data class ShareItem(val id: String, val name: String, val bytes: Long)
+/** [fixedName]: the name belongs to this one photo, so it is never sent under a second one. */
+data class ShareItem(val id: String, val name: String, val bytes: Long, val fixedName: Boolean = false)
 data class ShareLink(val url: String, val title: String?)
 
 data class ShareSummary(

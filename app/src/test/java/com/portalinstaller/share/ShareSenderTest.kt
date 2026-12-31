@@ -69,6 +69,43 @@ class ShareSenderTest {
         assertTrue(state.portalPath!!.endsWith(".jpg"))
     }
 
+    private val converted = ShareItem("1", "IMG_1-1a2b3c4d.jpg", 10, fixedName = true)
+    private fun CompanionRequest.asksForThePhoto() = method == "GET" && url.contains("/photo?")
+
+    @Test fun aConvertedPhotoThePortalAlreadyHasIsNotSentAgain() = runTest {
+        val state = sender {
+            when {
+                it.asksForThePhoto() -> CompanionResponse(200, "", byteArrayOf(1))
+                it.url.contains("photo-upload") -> throw AssertionError("it would be there twice")
+                else -> ok("""{"ok":true,"id":"j1-1"}""")
+            }
+        }.photo("f", job, converted) {}
+        assertEquals(ItemStatus.CONFIRMED, state.status)
+        assertEquals("$folder/${converted.name}", state.portalPath)
+    }
+
+    @Test fun aConvertedPhotoThePortalLacksIsSentUnderItsFixedName() = runTest {
+        val state = sender {
+            when {
+                it.asksForThePhoto() -> CompanionResponse(404, """{"ok":false,"error":"photo_not_found"}""")
+                it.url.contains("photo-upload") -> uploaded(it)
+                else -> ok("""{"ok":true,"id":"j1-1"}""")
+            }
+        }.photo("f", job, converted) {}
+        assertEquals(ItemStatus.CONFIRMED, state.status)
+        assertEquals(1, requests.count { it.url.contains("photo-upload") })
+        assertEquals("$folder/${converted.name}", state.portalPath)
+    }
+
+    @Test fun aConvertedPhotoNeverGetsASecondName() = runTest {
+        val state = sender {
+            if (it.asksForThePhoto()) CompanionResponse(415, """{"ok":false,"error":"thumbnail_unavailable"}""")
+            else CompanionResponse(409, """{"ok":false,"error":"collision"}""")
+        }.photo("f", job, converted) {}
+        assertEquals(ItemStatus.FAILED, state.status)
+        assertEquals(1, requests.count { it.url.contains("photo-upload") })
+    }
+
     @Test fun aDropMidUploadIsAFailureNamedWithItsProgress() = runTest {
         val state = sender {
             it.onUploadProgress?.invoke(5)

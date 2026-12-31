@@ -18,6 +18,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.After
@@ -38,6 +39,7 @@ class HeicPhotosTest {
     private val jpegBytes = byteArrayOf(-1, -40, -1, -31) + ByteArray(5_000) { (it % 251).toByte() }
     private val converted = byteArrayOf(-1, -40, -1, -32) + ByteArray(900) { 7 }
     private val heicBytes = ftyp("heic", "mif1", "heic") + ByteArray(4_000) { 3 }
+    private val mark = MessageDigest.getInstance("SHA-256").digest(heicBytes).take(4).joinToString("") { "%02x".format(it) }
     private val writesJpeg = HeicConverter { _, jpeg -> jpeg.writeBytes(converted) }
     private val mustNotRun = HeicConverter { _, _ -> throw AssertionError("only HEIC is converted") }
 
@@ -130,7 +132,8 @@ class HeicPhotosTest {
 
     @Test fun aPickedHeicIsSentAsJpegAndLeavesNothingBehind() {
         val upload = picked(phoneWith(heicBytes, "IMG_1.HEIC", "image/heic"), writesJpeg)
-        assertEquals("IMG_1.jpg", upload.name)
+        assertEquals("IMG_1-$mark.jpg", upload.name)
+        assertTrue(upload.fixedName)
         assertEquals("image/jpeg", upload.contentType)
         assertEquals(converted.size.toLong(), upload.length)
         assertArrayEquals(converted, upload.bytes())
@@ -141,7 +144,7 @@ class HeicPhotosTest {
 
     @Test fun aPickedHeicWithoutNameOrSizeStillArrives() {
         val upload = picked(phoneWith(heicBytes, null, null, size = null), writesJpeg)
-        assertEquals("image-1.jpg", upload.name)
+        assertEquals("image-1-$mark.jpg", upload.name)
         assertArrayEquals(converted, upload.bytes())
     }
 
@@ -160,6 +163,7 @@ class HeicPhotosTest {
         for (size in listOf(jpegBytes.size.toLong(), null)) {
             val upload = picked(phoneWith(jpegBytes, "IMG_2.jpg", "image/jpeg", size), mustNotRun)
             assertEquals("IMG_2.jpg", upload.name)
+            assertFalse(upload.fixedName)
             assertEquals(jpegBytes.size.toLong(), upload.length)
             assertArrayEquals(jpegBytes, upload.bytes())
             upload.dispose()
@@ -167,9 +171,18 @@ class HeicPhotosTest {
         assertEquals(emptyList<String>(), leftovers())
     }
 
+    @Test fun theNameIsFixedForOnePhotoAndDiffersForAnother() {
+        fun nameOf(bytes: ByteArray) = picked(phoneWith(bytes, "IMG_1.HEIC", "image/heic"), writesJpeg).also { it.dispose() }.name
+        assertEquals(nameOf(heicBytes), nameOf(heicBytes))
+        assertEquals(nameOf(heicBytes), shared(phoneWith(heicBytes, "IMG_1.HEIC", "image/heic"), writesJpeg).name)
+        assertFalse(nameOf(heicBytes) == nameOf(heicBytes + 1.toByte()))
+        assertTrue(HeicPhotos.fixedName("x".repeat(124) + ".jpg", mark).length <= 128)
+    }
+
     @Test fun aSharedHeicIsStagedAsJpegUnderItsOwnName() {
         val item = shared(phoneWith(heicBytes, "IMG_1.HEIC", "image/heic"), writesJpeg)
-        assertEquals("IMG_1.jpg", item.name)
+        assertEquals("IMG_1-$mark.jpg", item.name)
+        assertTrue(item.fixedName)
         assertEquals(converted.size.toLong(), item.bytes)
         assertArrayEquals(converted, store.itemFile("job", item.id).readBytes())
         assertEquals(emptyList<String>(), leftovers())
@@ -178,6 +191,7 @@ class HeicPhotosTest {
     @Test fun aSharedJpegKeepsEveryByte() {
         val item = shared(phoneWith(jpegBytes, "IMG_2.jpg", "image/jpeg"), mustNotRun)
         assertEquals("IMG_2.jpg", item.name)
+        assertFalse(item.fixedName)
         assertEquals(jpegBytes.size.toLong(), item.bytes)
         assertArrayEquals(jpegBytes, store.itemFile("job", item.id).readBytes())
     }

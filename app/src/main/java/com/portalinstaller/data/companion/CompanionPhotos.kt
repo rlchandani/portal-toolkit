@@ -33,6 +33,8 @@ class CompanionUpload(
     val contentType: String,
     val length: Long,
     val dispose: () -> Unit = {},
+    /** [name] belongs to this one photo ([HeicPhotos.fixedName]): a file of that name on the Portal is this photo. */
+    val fixedName: Boolean = false,
     val open: () -> InputStream,
 ) {
     override fun toString() = "CompanionUpload(length=$length, metadata=redacted)"
@@ -85,10 +87,11 @@ object CompanionPhotos {
     /** The upload limit counts for the JPEG that is sent, not for the HEIC it came from. */
     private fun heicUpload(name: String, cacheDir: File, converter: HeicConverter, open: () -> InputStream): CompanionUpload {
         val jpeg = File.createTempFile("companion-image-", ".tmp", cacheDir)
-        try {
+        val mark = try {
             open().use { HeicPhotos.toJpeg(it, cacheDir, jpeg, converter) }
         } catch (error: Exception) { jpeg.delete(); throw error }
-        return CompanionUpload(name, "image/jpeg", jpeg.length(), dispose = { jpeg.delete(); Unit }, open = { jpeg.inputStream() })
+        return CompanionUpload(HeicPhotos.fixedName(name, mark), "image/jpeg", jpeg.length(), dispose = { jpeg.delete(); Unit },
+            fixedName = true, open = { jpeg.inputStream() })
     }
 
     fun uriSources(context: Context, uris: List<Uri>, converter: HeicConverter = AndroidHeicConverter): List<PhotoUploadSource> {

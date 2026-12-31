@@ -23,7 +23,7 @@ object ShareJobCodec {
         .put("text", j.text ?: JSONObject.NULL)
         .put("link", j.link?.let { JSONObject().put("url", it.url).put("title", it.title ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("rooms", JSONArray(j.rooms.map { JSONObject().put("id", it.id).put("name", it.name) }))
-        .put("items", JSONArray(j.items.map { JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes) }))
+        .put("items", JSONArray(j.items.map { JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes).put("fixedName", it.fixedName) }))
         .put("states", JSONObject().apply { j.states.forEach { (k, s) -> put(k, state(s)) } })
 
     private fun state(s: ItemState) = JSONObject().put("status", s.status.name).put("sent", s.sentBytes)
@@ -43,7 +43,7 @@ object ShareJobCodec {
         val id = o.getString("id"); require(id.matches(ID))
         val rooms = o.getJSONArray("rooms").let { a -> (0 until a.length()).map { a.getJSONObject(it).let { r -> ShareRoom(r.getString("id"), r.getString("name")) } } }
         val items = o.getJSONArray("items").let { a -> (0 until a.length()).map { a.getJSONObject(it).let { r ->
-            ShareItem(r.getString("id").also { v -> require(v.matches(ID)) }, r.getString("name"), r.getLong("bytes")) } } }
+            ShareItem(r.getString("id").also { v -> require(v.matches(ID)) }, r.getString("name"), r.getLong("bytes"), r.optBoolean("fixedName")) } } }
         val states = o.optJSONObject("states") ?: JSONObject()
         val decoded = states.keys().asSequence().associateWith { key ->
             val s = states.getJSONObject(key)

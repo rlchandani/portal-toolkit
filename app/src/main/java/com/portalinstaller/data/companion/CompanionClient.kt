@@ -215,6 +215,11 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
         CompanionPhotos.safeName(upload.name)
         require(upload.length in 1..CompanionPhotos.MAX_IMAGE_BYTES) { "Images must be nonempty and at most 20 MiB. Choose a smaller image." }
         val destination = CompanionPhotos.exactFolder(folder)
+        val path = "$destination/${upload.name}"
+        if (upload.fixedName && holdsPhoto(session, path)) {
+            progress(upload.length)
+            return JSONObject().put("ok", true).put("path", path).put("bytes", upload.length)
+        }
         val request = CompanionRequest("POST", photoUrl(session, "photo-upload",
             mapOf("path" to destination, "name" to upload.name)), session.token,
             upload = upload, onUploadProgress = progress)
@@ -239,6 +244,12 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
         }
         return executeResponse(response)
     }
+
+    /** Asks for this one photo: the folder listing stops at 500. Any doubt means no, and the upload itself says what is wrong. */
+    private suspend fun holdsPhoto(session: CompanionSession, path: String): Boolean =
+        try { photoThumbnail(session, path).isNotEmpty() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
 
     private fun uploadUnconfirmed(status: Int? = null) = CompanionException(
         CompanionError("upload_unconfirmed",
