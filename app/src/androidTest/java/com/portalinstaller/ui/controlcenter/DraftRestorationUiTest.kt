@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
@@ -22,7 +23,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -259,6 +259,8 @@ class DraftRestorationUiTest {
         }
     }
 
-    private fun editable(value: String) =
-        SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(value))
+    /** Exactly this text. Its looks don't count: the keyboard may underline the word it is working on at any moment. */
+    private fun editable(value: String) = SemanticsMatcher("the field holds exactly '$value'") {
+        it.config.getOrNull(SemanticsProperties.EditableText)?.text == value
+    }
 }
