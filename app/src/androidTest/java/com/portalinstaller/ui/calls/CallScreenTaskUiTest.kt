@@ -63,6 +63,28 @@ class CallScreenTaskUiTest {
         assertOneCallScreenInFront()
     }
 
+    /** The likely way there for a person: the notice of a timer, the doorbell or an update, tapped on the end card. */
+    @Test fun aRingAfterANoticeWasTappedOnAnEndCard() {
+        endCardUnderTheApp(60_000, timerNotice())
+        ring("second")
+        assertOneCallScreenInFront()
+    }
+
+    @Test fun aNoticeTappedDuringACallTakenWithTheAppClosedDoesNotCoverIt() {
+        ring("first")
+        context.startActivity(PhoneCallActivity.intent(context))
+        assertOneCallScreenInFront()
+        val screen = inFront()
+        context.startActivity(timerNotice())
+        waitUntil("the app is open behind the call") { onMain { pages().keys.any { it is MainActivity } } }
+        SystemClock.sleep(SETTLE_MS)
+        assertOneCallScreenInFront()
+        assertSame(screen, inFront())
+        decline()
+        onMain { PhoneCalls.dismissEnded() }
+        assertInFront(MainActivity::class.java)
+    }
+
     @Test fun afterEachCallTheAppIsBackWhereItWas() {
         openApp()
         val app = inFront()
@@ -83,7 +105,7 @@ class CallScreenTaskUiTest {
         assertOneCallScreenInFront()
         val screen = inFront()
         assertNotEquals("the call has a task of its own", taskOf(MainActivity::class.java), taskOf(PhoneCallActivity::class.java))
-        listOf(appIntent(), NoticeLaunch.intent(context, NoticePage.TIMERS)).forEach { intent ->
+        listOf(appIntent(), timerNotice()).forEach { intent ->
             context.startActivity(intent)
             // The app comes up first and hands over to the call: wait until that has settled.
             SystemClock.sleep(SETTLE_MS)
@@ -130,19 +152,21 @@ class CallScreenTaskUiTest {
 
     // ---- what a person or a Portal does ----
 
-    private fun endCardUnderTheApp(cardMs: Long) {
+    private fun endCardUnderTheApp(cardMs: Long, opens: Intent = appIntent()) {
         ring("first")
         context.startActivity(PhoneCallActivity.intent(context)) // what the ringing notice does
         assertOneCallScreenInFront()
         decline(cardMs)
         assertNotNull(PhoneCalls.state.value.ended)
-        openApp()
+        openApp(opens)
     }
 
     private fun appIntent() = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    private fun openApp() {
-        context.startActivity(appIntent())
+    private fun timerNotice() = NoticeLaunch.intent(context, NoticePage.TIMERS)
+
+    private fun openApp(by: Intent = appIntent()) {
+        context.startActivity(by)
         assertInFront(MainActivity::class.java)
     }
 
