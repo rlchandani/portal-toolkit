@@ -7,6 +7,7 @@
 package com.portalinstaller.data.calls
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -23,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,8 +64,12 @@ object PhoneCalls : DefaultLifecycleObserver {
     val standby: StateFlow<CallStandbyPolicy.Mode> = mutableStandby.asStateFlow()
 
     private lateinit var app: Application
-    private var foreground = false
+    @Volatile private var foreground = false
+    @Volatile private var callsPages = 0
+    /** How often each Portal is asked now; null while only parked polls (or nothing) should run. */
+    private val pace = MutableStateFlow<Long?>(null)
     private var pollJob: Job? = null
+    private val pollJobs = HashMap<String, Job>()
     private var tickJob: Job? = null
     private val parkJobs = HashMap<String, Job>()
     @Volatile private var endpoints: Map<String, CallEndpoint> = emptyMap()
@@ -77,9 +81,19 @@ object PhoneCalls : DefaultLifecycleObserver {
         PhoneMessages.install(application)
     }
 
-    override fun onStart(owner: LifecycleOwner) { foreground = true; startPolling() }
-    override fun onStop(owner: LifecycleOwner) { foreground = false; syncPolling() }
+    override fun onStart(owner: LifecycleOwner) { foreground = true; syncPace(); startPolling() }
+    override fun onStop(owner: LifecycleOwner) { foreground = false; syncPace(); syncPolling() }
     val inForeground: Boolean get() = foreground
+
+    /** The Calls page came or went (main thread): its presence and rings are as fresh as they get. */
+    fun callsPageShown(shown: Boolean) {
+        callsPages = (callsPages + if (shown) 1 else -1).coerceAtLeast(0)
+        syncPace()
+    }
+
+    private fun syncPace() = synchronized(this) {
+        pace.value = PhoneCallTimings.pollEveryMs(mutableState.value, foreground, callsPages > 0)
+    }
 
     // --- user actions (main thread) --------------------------------------------------------
 
@@ -117,7 +131,7 @@ object PhoneCalls : DefaultLifecycleObserver {
 
     fun dispatch(event: PhoneCallEvent) {
         val step = synchronized(this) {
-            PhoneCallMachine.reduce(mutableState.value, event).also { mutableState.value = it.state }
+            PhoneCallMachine.reduce(mutableState.value, event).also { mutableState.value = it.state; syncPace() }
         }
         scope.launch {
             step.effects.forEach { e -> runCatching { perform(e) }.onFailure { Log.w(TAG, "effect ${e.javaClass.simpleName} failed", it) } }
@@ -215,13 +229,26 @@ object PhoneCalls : DefaultLifecycleObserver {
         if (!active && standby.value == CallStandbyPolicy.Mode.LISTENING) startParking()
     }
 
+    /**
+     * One loop reads which Portals are paired and gives each its own loop. Those end by themselves
+     * once [pace] is null, after their request under way (it may be carrying a ring).
+     */
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            while (isActive) {
-                pollOnce()
-                val plan = CallStandbyPolicy.plan(state.value.call != null, foreground, standby.value, 0, 0) ?: break
-                delay(plan.delayMs)
+            CallPollLoop.run(pace, SystemClock::elapsedRealtime) {
+                refreshSessions()
+                if (client() != null) endpoints.keys.forEach(::startPortalLoop)
+                true
+            }
+        }
+    }
+
+    private fun startPortalLoop(sessionId: String) {
+        if (pollJobs[sessionId]?.isActive == true) return
+        pollJobs[sessionId] = scope.launch {
+            CallPollLoop.run(pace, SystemClock::elapsedRealtime, paired = { sessionId in endpoints }) {
+                endpoints[sessionId]?.let { pollOne(it, 0L) } != null
             }
         }
     }
@@ -259,12 +286,6 @@ object PhoneCalls : DefaultLifecycleObserver {
         mutableContacts.update { CallContacts.sync(it, sessions.map { s -> s.device.id to s.device.name }) }
     }
 
-    private suspend fun pollOnce() {
-        refreshSessions()
-        client() ?: return
-        endpoints.values.map { endpoint -> scope.async { pollOne(endpoint, 0L) } }.awaitAll()
-    }
-
     /** Polls one Portal and handles everything it said; null when the request failed. */
     private suspend fun pollOne(endpoint: CallEndpoint, waitMs: Long): PollResult? {
         val client = client() ?: return null
@@ -290,11 +311,14 @@ object PhoneCalls : DefaultLifecycleObserver {
 
     fun endpoint(sessionId: String): CallEndpoint? = endpoints[sessionId]
 
+    /** Something still runs out by the clock: a call, its last screen, or a call asked back. */
+    private val PhoneCallState.busy: Boolean get() = call != null || ended != null || pull != null
+
     private fun syncTimers() {
         val s = state.value
-        if ((s.call != null || s.ended != null) && tickJob?.isActive != true) {
+        if (s.busy && tickJob?.isActive != true) {
             tickJob = scope.launch {
-                while (isActive && (state.value.call != null || state.value.ended != null)) {
+                while (isActive && state.value.busy) {
                     delay(TICK_MS)
                     dispatch(PhoneCallEvent.Tick(now()))
                 }

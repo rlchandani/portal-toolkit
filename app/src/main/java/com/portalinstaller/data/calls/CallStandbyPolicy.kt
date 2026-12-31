@@ -41,7 +41,8 @@ object CallStandbyPolicy {
     data class Plan(val waitMs: Long, val delayMs: Long)
 
     /**
-     * In a call or with the app open, the 2a cadence (short polls, fresh presence). Listening in
+     * In a call or with the app open, short polls: [PhoneCalls] runs those itself ([CallPollLoop], at
+     * [PhoneCallTimings.pollEveryMs]), so the parked loop ends. Listening in
      * the background: park as long as the Portal allows and re-poll at once; if the Portal had no
      * parking space ([grantedMs] 0 after asking), fall back to a short poll every few seconds so
      * the ring still arrives inside the Portal's 4 s answer window.

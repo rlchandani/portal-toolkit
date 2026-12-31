@@ -253,7 +253,7 @@ fun ControlCenterScreen() {
                         try { request.join() } finally { request.cancel() }
                     }
                     // One bounded metadata read at a time, only while music is visible.
-                    delay(1_000)
+                    awaitMusicRefresh(vm.music.state)
                 }
             } finally { vm.music.stopObserving() }
         }
