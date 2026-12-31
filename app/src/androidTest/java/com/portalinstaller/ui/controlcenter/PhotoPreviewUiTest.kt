@@ -7,11 +7,13 @@
 package com.portalinstaller.ui.controlcenter
 
 import android.graphics.Bitmap
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -41,8 +43,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -72,6 +76,20 @@ class PhotoPreviewUiTest {
         }
         assertEquals("Use the actual rendered activity system font", expectedScale,
             renderedActivity.resources.configuration.fontScale, 0.01f)
+    }
+
+    /** As in the app. On another thread it can meet a composition under way: a lost picture, or a crash inside Compose. */
+    @Test
+    fun aFinishedLoadIsTakenInOnTheMainThread() {
+        val thread = AtomicReference<Thread?>()
+        compose.setContent {
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) { Thread.sleep(50) }
+                thread.set(Thread.currentThread())
+            }
+        }
+        compose.waitUntil(5_000) { thread.get() != null }
+        assertEquals(Looper.getMainLooper().thread, thread.get())
     }
 
     @Test
