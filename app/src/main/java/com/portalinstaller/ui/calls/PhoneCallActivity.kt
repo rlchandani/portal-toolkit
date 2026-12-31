@@ -7,12 +7,12 @@
 package com.portalinstaller.ui.calls
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -26,73 +26,90 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.portalinstaller.data.calls.CallDirection
 import com.portalinstaller.data.calls.PhoneCallState
 import com.portalinstaller.data.calls.PhoneCalls
 import com.portalinstaller.data.calls.PhonePhase
+import com.portalinstaller.data.calls.rings
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The full-screen call: outgoing, incoming (also from the notification's full-screen intent),
  * in call and ended. Closes itself when there is nothing left to show.
  */
 class PhoneCallActivity : ComponentActivity() {
-    private var answerRequested by mutableStateOf(false)
+    /** The ring that Answer was tapped for in its notice, until it is handled. */
+    private var answerFor by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        answerRequested = intent?.getBooleanExtra(EXTRA_ANSWER, false) == true
-        setContent { CallRoot(answerRequested, onAnswerHandled = { answerRequested = false }, onClose = ::finish) }
+        // Not when Android makes this page again: it repeats the old intent, but nobody tapped.
+        if (savedInstanceState == null) answerFor = intent?.getStringExtra(EXTRA_ANSWER_CALL)
+        // Not from the page's content: that stands still while the page is covered or the screen is off, and the page would stay.
+        lifecycleScope.launch {
+            PhoneCalls.state.first { !it.hasScreen }
+            finishAndRemoveTask()
+        }
+        setContent { CallRoot(answerFor, onAnswerHandled = { answerFor = null }) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_ANSWER, false)) answerRequested = true
+        intent.getStringExtra(EXTRA_ANSWER_CALL)?.let { answerFor = it }
     }
 
     companion object {
-        private const val EXTRA_ANSWER = "answer"
+        private const val TAG = "ToolkitCalls"
+        private const val EXTRA_ANSWER_CALL = "answer_call"
 
-        fun intent(context: Context, answer: Boolean = false): Intent = Intent(context, PhoneCallActivity::class.java)
+        /**
+         * With the page's own taskAffinity (manifest) this finds the call screen that is there, or opens one: never a second.
+         * [answerCallId]: Answer was tapped for this call.
+         */
+        fun intent(context: Context, answerCallId: String? = null): Intent = Intent(context, PhoneCallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_ANSWER, answer)
+            .putExtra(EXTRA_ANSWER_CALL, answerCallId)
 
-        fun open(context: Context) { runCatching { context.startActivity(intent(context)) } }
-
-        /** Moves the call screen that is already in [from]'s task to the front, or opens one: never a second one. */
-        fun bringToFront(from: Activity) {
-            runCatching { from.startActivity(intent(from).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+        fun open(context: Context) {
+            runCatching { context.startActivity(intent(context)) }
+                .onFailure { Log.w(TAG, "call screen not opened: ${it.javaClass.simpleName}") }
         }
     }
 }
 
+/** A call, or the card that tells how the last one ended. Without either the call page closes. */
+internal val PhoneCallState.hasScreen: Boolean get() = call != null || ended != null
+
 @Composable
-private fun CallRoot(answerRequested: Boolean, onAnswerHandled: () -> Unit, onClose: () -> Unit) {
+private fun CallRoot(answerFor: String?, onAnswerHandled: () -> Unit) {
     val state by PhoneCalls.state.collectAsStateWithLifecycle()
     val media by PhoneCalls.media.collectAsStateWithLifecycle()
     val answer = rememberAnswer()
-    LaunchedEffect(state.call == null, state.ended == null) { if (state.call == null && state.ended == null) onClose() }
-    LaunchedEffect(answerRequested, state.call?.id) {
-        if (answerRequested && state.call?.phase == PhonePhase.RINGING_IN) answer(false)
-        if (answerRequested) onAnswerHandled()
+    LaunchedEffect(answerFor) {
+        if (answerFor == null) return@LaunchedEffect
+        onAnswerHandled()
+        answer(answerFor, false)
     }
     BackHandler { if (state.call == null) PhoneCalls.dismissEnded() }
     Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) { Screen(state, media, answer) }
 }
 
 @Composable
-private fun Screen(state: PhoneCallState, media: com.portalinstaller.data.calls.PhoneCallMedia?, answer: (Boolean) -> Unit) {
+private fun Screen(state: PhoneCallState, media: com.portalinstaller.data.calls.PhoneCallMedia?, answer: (String, Boolean) -> Unit) {
     val call = state.call
     val ended = state.ended
     when {
         call == null -> ended?.let { EndedCallScreen(it) }
-        call.phase == PhonePhase.RINGING_IN -> IncomingCallScreen(call, answer)
+        call.phase == PhonePhase.RINGING_IN -> IncomingCallScreen(call) { audioOnly -> answer(call.id, audioOnly) }
         call.direction == CallDirection.OUTGOING && call.phase.beforeAnswer -> OutgoingCallScreen(call)
         else -> InCallScreen(call, media)
     }
@@ -100,21 +117,28 @@ private fun Screen(state: PhoneCallState, media: com.portalinstaller.data.calls.
 
 /**
  * Answer, asking for the mic (and the camera for video) first. Without the mic the call can't
- * go ahead, so it's declined; without the camera it carries on as audio.
+ * go ahead, so it's declined; without the camera it carries on as audio. What was allowed counts only
+ * for the call that asked: another one may ring by the time the question is answered.
  */
 @Composable
-internal fun rememberAnswer(): (Boolean) -> Unit {
+internal fun rememberAnswer(): (String, Boolean) -> Unit {
     val context = LocalContext.current
-    var audioOnly by remember { mutableStateOf(false) }
+    var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var audioOnly by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val callId = askedFor ?: return@rememberLauncherForActivityResult
+        askedFor = null
         val mic = granted[Manifest.permission.RECORD_AUDIO] ?: has(context, Manifest.permission.RECORD_AUDIO)
         val camera = granted[Manifest.permission.CAMERA] ?: has(context, Manifest.permission.CAMERA)
-        if (mic) PhoneCalls.answer(audioOnly || !camera) else PhoneCalls.decline()
+        if (mic) PhoneCalls.answer(callId, audioOnly || !camera) else PhoneCalls.decline(callId)
     }
-    return { only ->
-        audioOnly = only
+    return { callId, only ->
         val wanted = callPermissions(video = !only).filterNot { has(context, it) }
-        if (wanted.isEmpty()) PhoneCalls.answer(only) else launcher.launch(wanted.toTypedArray())
+        when {
+            !PhoneCalls.state.value.rings(callId) -> Unit
+            wanted.isEmpty() -> PhoneCalls.answer(callId, only)
+            else -> { askedFor = callId; audioOnly = only; launcher.launch(wanted.toTypedArray()) }
+        }
     }
 }
 

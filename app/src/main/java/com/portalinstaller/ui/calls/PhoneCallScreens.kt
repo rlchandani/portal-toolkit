@@ -75,7 +75,7 @@ internal fun IncomingCallScreen(call: PhoneCall, onAnswer: (audioOnly: Boolean) 
     }
     BottomActions {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            BigCallButton("end", "Decline", CallColors.Bad, PhoneCalls::decline)
+            BigCallButton("end", "Decline", CallColors.Bad, { PhoneCalls.decline(call.id) })
             BigCallButton(if (call.move != null) "handoff" else if (call.video) "video" else "phone", ring.answer, CallColors.Ok) { onAnswer(false) }
         }
         if (call.video) GlassChip("Answer with audio only", "phone", Modifier.padding(top = 18.dp)) { onAnswer(true) }

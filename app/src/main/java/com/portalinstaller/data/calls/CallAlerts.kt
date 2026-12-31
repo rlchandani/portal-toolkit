@@ -46,8 +46,8 @@ object CallAlerts {
         ensureChannel(context)
         val open = PendingIntent.getActivity(context, REQ_OPEN, PhoneCallActivity.intent(context), flags())
         // Answer opens the call screen (it asks for camera/mic first); a receiver can't start an activity on Android 12+.
-        val answer = PendingIntent.getActivity(context, REQ_ANSWER, PhoneCallActivity.intent(context, answer = true), flags())
-        val decline = PendingIntent.getBroadcast(context, REQ_DECLINE, action(context, CallActionReceiver.DECLINE), flags())
+        val answer = PendingIntent.getActivity(context, REQ_ANSWER, PhoneCallActivity.intent(context, answerCallId = call.id), oneCall())
+        val decline = PendingIntent.getBroadcast(context, REQ_DECLINE, CallActionReceiver.decline(context, call.id), oneCall())
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(call.portal.name)
@@ -94,9 +94,10 @@ object CallAlerts {
 
     fun stopRingtone() { runCatching { ringtone?.stop() }; ringtone = null }
 
-    private fun action(context: Context, what: String) = Intent(context, CallActionReceiver::class.java).setAction(what)
-
     private fun flags() = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    /** For what belongs to one call: the buttons of an older notice stop working instead of being changed to the new call. */
+    private fun oneCall() = PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     private fun allowed(context: Context) = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -119,10 +120,14 @@ object CallAlerts {
 /** Answer / Decline from the incoming-call notification (not exported). */
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == DECLINE) PhoneCalls.decline()
+        if (intent.action == DECLINE) intent.getStringExtra(EXTRA_CALL)?.let(PhoneCalls::decline)
     }
 
     companion object {
-        const val DECLINE = "com.portalinstaller.calls.DECLINE"
+        private const val DECLINE = "com.portalinstaller.calls.DECLINE"
+        private const val EXTRA_CALL = "call"
+
+        fun decline(context: Context, callId: String): Intent =
+            Intent(context, CallActionReceiver::class.java).setAction(DECLINE).putExtra(EXTRA_CALL, callId)
     }
 }
