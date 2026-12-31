@@ -58,11 +58,31 @@ import com.portalinstaller.ui.common.SettingStepper
 internal object LayoutPanelDraft {
     val kinds = linkedMapOf(
         "today" to "Today", "weather" to "Weather", "world_clock" to "World clock",
+        "world_clock_digital" to "Digital world clock",
         "calendar" to "Calendar", "timers" to "Timers", "alarm" to "Alarm",
         "quick_controls" to "Quick controls", "photo_memory" to "Photo memory",
-        "todo" to "To-do list", "news" to "News", "stocks" to "Stocks",
+        "todo" to "To-do list", "chores" to "Chores", "routines" to "Routines",
+        "calls" to "Calls", "wifi" to "Wi-Fi", "sports" to "Sports", "news" to "News", "stocks" to "Stocks",
         "crypto" to "Crypto", "options" to "Options", "ha" to "Home Assistant",
     )
+
+    /**
+     * What "Add" offers: the kinds this Portal lists that this app can name. A layout without a
+     * list (it always came with one so far) offers every kind; the Portal still checks the save.
+     */
+    fun offered(layout: JSONObject): Map<String, String> {
+        val listed = layout.optJSONArray("widgetKinds") ?: return kinds
+        val takes = listed.strings().toSet()
+        return kinds.filterKeys { it in takes }
+    }
+
+    /** Never empty: the wire sends an empty package for the Portal's own widgets, not a missing one. */
+    fun widgetTitle(widget: JSONObject): String {
+        val kind = widget.optString("kind")
+        return kinds[kind] ?: widget.optString("package").ifBlank {
+            if (kind == "appwidget") "App widget" else "Other widget"
+        }
+    }
 
     fun widgetKey(widget: JSONObject): String = if (widget.optString("kind") == "appwidget")
         "widget-tile:widget:${widget.optInt("id")}"
@@ -119,7 +139,7 @@ internal object LayoutPanelDraft {
     fun addWidget(layout: JSONObject, kind: String): JSONObject {
         val copy = JSONObject(layout.toString())
         val widgets = copy.optJSONArray("widgets") ?: return copy
-        if (kind !in kinds || widgets.length() >= 64) return copy
+        if (kind !in offered(copy) || widgets.length() >= 64) return copy
         val gridOrder = copy.optJSONArray("gridOrder")
         val slots = copy.optJSONArray("gridSlots")
         if (gridOrder != null && gridOrder.length() >= 512) return copy
@@ -194,7 +214,7 @@ internal fun LayoutEditorPanel(
                 val widget = widgets.optJSONObject(index)
                 if (widget != null) {
                     val kind = widget.optString("kind")
-                    Text(LayoutPanelDraft.kinds[kind] ?: widget.optString("package", "App widget"),
+                    Text(LayoutPanelDraft.widgetTitle(widget),
                         fontWeight = FontWeight.Medium)
                     if (kind == "appwidget") Text("Bound app widget ${widget.optInt("id")} · ${widget.optString("class")}",
                         style = MaterialTheme.typography.bodySmall,
@@ -220,7 +240,7 @@ internal fun LayoutEditorPanel(
                     enabled = enabled && widgets.length() < 64 && !orderFull && !slotsFull,
                     modifier = Modifier.fillMaxWidth()) { Text("Add Hearthpane widget") }
                 PremiumDropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
-                    LayoutPanelDraft.kinds.forEach { (kind, title) ->
+                    LayoutPanelDraft.offered(draft).forEach { (kind, title) ->
                         DropdownMenuItem(text = { Text(title) }, onClick = {
                             adding = false
                             edit(LayoutPanelDraft.addWidget(draft, kind))
@@ -284,14 +304,12 @@ private fun LayoutOrderGroup(
     }
 }
 
-private fun layoutTileTitle(value: Any?, layout: JSONObject): String {
+internal fun layoutTileTitle(value: Any?, layout: JSONObject): String {
     val key = value as? String ?: return "Empty position"
     if (key.isBlank()) return "Empty position"
     return when {
         key.startsWith("widget-tile:") -> layout.optJSONArray("widgets").objects()
-            .firstOrNull { LayoutPanelDraft.widgetKey(it) == key }?.let {
-                LayoutPanelDraft.kinds[it.optString("kind")] ?: it.optString("package")
-            } ?: key
+            .firstOrNull { LayoutPanelDraft.widgetKey(it) == key }?.let(LayoutPanelDraft::widgetTitle) ?: key
         key.startsWith("builtin:") -> key.removePrefix("builtin:").replaceFirstChar { it.uppercase() }
         key.startsWith("folder:") -> "Folder: ${key.removePrefix("folder:")}"
         key.startsWith("app:") -> key.removePrefix("app:")
