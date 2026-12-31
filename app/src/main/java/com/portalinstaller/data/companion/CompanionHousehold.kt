@@ -26,9 +26,12 @@ interface HouseholdKeySource {
 /** What to do with one Portal's key ([CompanionHousehold.plan]). */
 enum class HouseholdPlan { IN_SYNC, PUSH, ADOPT }
 
-/** App-private storage; the key never leaves the phone except to paired Portals. */
+/**
+ * App-private storage; the key never leaves the phone except to paired Portals. Its file is left out
+ * of backups and phone transfers (res/xml/backup_rules.xml and data_extraction_rules.xml name it).
+ */
 class PrefsHouseholdKeySource(context: Context) : HouseholdKeySource {
-    private val prefs = context.applicationContext.getSharedPreferences("household", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     @Synchronized override fun key(): ByteArray {
         peek()?.let { return it }
@@ -49,10 +52,12 @@ class PrefsHouseholdKeySource(context: Context) : HouseholdKeySource {
 
     override fun markConfirmed() { prefs.edit().putBoolean(CONFIRMED, true).apply() }
 
-    private companion object {
-        const val KEY = "k"
-        const val CONFIRMED = "confirmed"
-        const val SIZE = 32
+    companion object {
+        /** Never rename: an app update would lose the household's key. */
+        internal const val FILE = "household"
+        private const val KEY = "k"
+        private const val CONFIRMED = "confirmed"
+        private const val SIZE = 32
     }
 }
 

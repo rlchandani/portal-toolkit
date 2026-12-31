@@ -58,6 +58,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.portalinstaller.R
 import com.portalinstaller.ui.common.ConnectionStatusChip
+import com.portalinstaller.ui.common.KeepScreenOn
 import com.portalinstaller.ui.common.formatFileSize
 import com.portalinstaller.data.AppContainer
 import com.portalinstaller.data.UsbPortalHelper
@@ -99,6 +100,39 @@ import com.portalinstaller.ui.devices.DevicesTab
 import com.portalinstaller.ui.devices.PortalScannerDialog
 import com.portalinstaller.ui.screensaver.ScreensaverTab
 import com.portalinstaller.ui.tools.ToolsTab
+
+/** True while a device tool is installing, copying, backing up or restoring. */
+internal fun toolsKeepScreenOn(
+    install: InstallState,
+    uninstall: UninstallState,
+    profile: ProfileApplyState,
+    backup: BackupState,
+    upload: UploadSummaryState,
+    files: FileTransferState,
+): Boolean = install is InstallState.Installing || uninstall is UninstallState.InProgress ||
+    profile is ProfileApplyState.Applying || backup is BackupState.Creating || backup is BackupState.Restoring ||
+    upload is UploadSummaryState.Uploading || files is FileTransferState.Working
+
+/**
+ * Keeps the phone's screen on until the device tools' work is done: work over ADB can stop if the
+ * phone falls asleep halfway. It goes on after the person leaves [MainScreen], so this belongs to
+ * the screen around it and reads the same (activity-wide) view models.
+ */
+@Composable
+internal fun DeviceToolsScreenHold(
+    apps: AppsViewModel = viewModel(),
+    backup: BackupViewModel = viewModel(),
+    screensaver: ScreensaverViewModel = viewModel(),
+    files: FileManagerViewModel = viewModel(),
+) {
+    val install by apps.installState.collectAsStateWithLifecycle()
+    val uninstall by apps.uninstallState.collectAsStateWithLifecycle()
+    val profile by apps.profileApplyState.collectAsStateWithLifecycle()
+    val saving by backup.backupState.collectAsStateWithLifecycle()
+    val upload by screensaver.uploadState.collectAsStateWithLifecycle()
+    val transfer by files.transferState.collectAsStateWithLifecycle()
+    if (toolsKeepScreenOn(install, uninstall, profile, saving, upload, transfer)) KeepScreenOn()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

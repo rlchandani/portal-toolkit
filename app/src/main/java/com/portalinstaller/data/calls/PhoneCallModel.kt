@@ -196,7 +196,13 @@ object PhoneCallTimings {
     const val CONNECT_MS = 15_000L
     const val RECONNECT_MS = 10_000L
     const val ENDED_SHOW_MS = 4_000L
-    const val POLL_IDLE_MS = 1_500L
+    /**
+     * The app is open on any other page. The Portal waits only 4 s for a ring to be taken; this leaves
+     * about 2 s of them for slow Wi-Fi. Slower only once rings from every page show there is room.
+     */
+    const val POLL_IDLE_MS = 2_000L
+    /** The Calls page is open, or a call just ended or is on its way back here. */
+    const val POLL_CALLS_PAGE_MS = 1_500L
     const val POLL_IN_CALL_MS = 1_000L
     /** A Portal that didn't answer a poll for this long shows as Offline. */
     const val OFFLINE_AFTER_MS = 6_000L
@@ -207,5 +213,11 @@ object PhoneCallTimings {
     /** The Portal a call moved from may ask for it back only this soon after the move. */
     const val PULL_WINDOW_MS = 120_000L
 
-    fun pollDelayMs(state: PhoneCallState): Long = if (state.call != null) POLL_IN_CALL_MS else POLL_IDLE_MS
+    /** From one short poll of a Portal to the next; null: no short polls (closed, and no call). */
+    fun pollEveryMs(state: PhoneCallState, foreground: Boolean, callsPage: Boolean): Long? = when {
+        state.call != null -> POLL_IN_CALL_MS
+        !foreground -> null
+        callsPage || state.ended != null || state.pull != null -> POLL_CALLS_PAGE_MS
+        else -> POLL_IDLE_MS
+    }
 }

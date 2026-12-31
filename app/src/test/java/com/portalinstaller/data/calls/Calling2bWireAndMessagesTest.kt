@@ -198,8 +198,8 @@ class Calling2bWireAndMessagesTest {
         assertEquals(CallStandbyPolicy.Mode.WAITING_FOR_WIFI, CallStandbyPolicy.mode(true, false, 2, true))
         assertEquals(CallStandbyPolicy.Mode.LISTENING, CallStandbyPolicy.mode(true, true, 2, true))
         val listening = CallStandbyPolicy.Mode.LISTENING
-        assertEquals(CallStandbyPolicy.Plan(0, PhoneCallTimings.POLL_IN_CALL_MS), CallStandbyPolicy.plan(true, false, listening, 0, 0))
-        assertEquals(CallStandbyPolicy.Plan(0, PhoneCallTimings.POLL_IDLE_MS), CallStandbyPolicy.plan(false, true, listening, 0, 0))
+        assertNull("a call has its own pace", CallStandbyPolicy.plan(true, false, listening, 0, 0))
+        assertNull("so has the open app", CallStandbyPolicy.plan(false, true, listening, 25_000, 0))
         assertEquals(CallStandbyPolicy.Plan(CallWire.MAX_WAIT_MS, CallStandbyPolicy.REPOLL_MS), CallStandbyPolicy.plan(false, false, listening, 0, 0))
         assertEquals(CallStandbyPolicy.Plan(0, CallStandbyPolicy.FALLBACK_POLL_MS), CallStandbyPolicy.plan(false, false, listening, 25_000, 0))
         assertTrue("the fallback still beats the Portal's 4 s ring window", CallStandbyPolicy.FALLBACK_POLL_MS < 4_000)

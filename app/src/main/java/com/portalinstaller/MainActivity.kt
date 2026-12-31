@@ -1,7 +1,6 @@
 package com.portalinstaller
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
@@ -17,8 +16,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppLanguageManager.applySavedLanguage(this)
         super.onCreate(savedInstanceState)
-        // Remote control and mirroring remain usable until the user leaves this window.
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         com.portalinstaller.ui.controlcenter.RemoteLaunch.accept(intent)
         if (savedInstanceState == null) {
             AppUpdater.onAppOpened(this)

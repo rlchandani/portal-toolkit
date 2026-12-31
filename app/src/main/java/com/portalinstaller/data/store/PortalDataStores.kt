@@ -13,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStore
  * existenți supraviețuiesc actualizării fără nicio conversie de format.
  */
 object PortalDataStores {
+    /** Left out of backups by its file name (res/xml/backup_rules.xml, data_extraction_rules.xml): typed commands may hold a password. */
+    internal const val SHELL_HISTORY = "shell_history"
 
     private val Context.savedPortalsDataStore by preferencesDataStore(
         name = "saved_portals",
@@ -44,7 +46,7 @@ object PortalDataStores {
     private val Context.settingsDataStore by preferencesDataStore(name = "app_settings")
 
     // Istoricul comenzilor shell — funcționalitate nouă, fără migrare.
-    private val Context.shellHistoryDataStore by preferencesDataStore(name = "shell_history")
+    private val Context.shellHistoryDataStore by preferencesDataStore(name = SHELL_HISTORY)
 
     private val Context.historyDataStore by preferencesDataStore(
         name = "operation_history",

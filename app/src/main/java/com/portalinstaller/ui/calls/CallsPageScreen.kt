@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -67,6 +68,10 @@ fun CallsPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(PRESENCE_REDRAW_MS) } }
     val askForNotices = rememberNoticeQuestion()
     LaunchedEffect(Unit) { askForNotices() }
+    DisposableEffect(Unit) {
+        PhoneCalls.callsPageShown(true)
+        onDispose { PhoneCalls.callsPageShown(false) }
+    }
     val dial = rememberDial()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -41,6 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.portalinstaller.data.house.HouseCamLiveness
 import com.portalinstaller.data.house.HouseCamWatch
 import com.portalinstaller.data.house.HouseRepository
+import com.portalinstaller.ui.common.KeepScreenOn
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -55,7 +56,8 @@ private object HouseCamMemory {
  * A camera picture fetched through the paired Portal, refreshed while this is on screen and the
  * app is started: every second for the full view and the garage confirm ([fast]), every
  * [GRID_MS] in grids. Unchanged bytes are never decoded again; the tag says honestly whether
- * the picture is live or how old the snapshot is (see [HouseCamLiveness]).
+ * the picture is live or how old the snapshot is (see [HouseCamLiveness]). A live picture keeps
+ * the phone's screen on; a grid of old snapshots does not.
  */
 @Composable
 internal fun HouseCameraPicture(cameraId: String, repository: HouseRepository, modifier: Modifier = Modifier, fast: Boolean = false,
@@ -85,6 +87,7 @@ internal fun HouseCameraPicture(cameraId: String, repository: HouseRepository, m
             }
         }
         val label = HouseCamLiveness.label(watch, now)
+        if (fast || label.live) KeepScreenOn()
         image?.let { Image(it, name ?: "Camera", Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
         if (image == null) Text(if (failed) "Picture unavailable" else "Loading picture…", Modifier.align(Alignment.Center),
             color = Color(0xFFB8B8B8), style = MaterialTheme.typography.bodySmall)

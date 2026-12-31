@@ -162,7 +162,19 @@ class PhoneCallMachineTest {
     }
 
     @Test fun pollCadence() {
-        assertEquals(PhoneCallTimings.POLL_IDLE_MS, PhoneCallTimings.pollDelayMs(PhoneCallState()))
-        assertEquals(PhoneCallTimings.POLL_IN_CALL_MS, PhoneCallTimings.pollDelayMs(live()))
+        fun every(s: PhoneCallState, open: Boolean = true, page: Boolean = false) = PhoneCallTimings.pollEveryMs(s, open, page)
+        assertEquals("other pages", 2_000L, every(PhoneCallState()))
+        assertEquals("the Calls page, as fast as before", 1_500L, every(PhoneCallState(), page = true))
+        assertNull("closed: no short polls", every(PhoneCallState(), open = false, page = true))
+        for (page in listOf(false, true)) for (open in listOf(false, true)) {
+            assertEquals("ringing", 1_000L, every(ringingIn().state, open, page))
+            assertEquals("dialling", 1_000L, every(dialled().state, open, page))
+            assertEquals("in a call", 1_000L, every(live(), open, page))
+        }
+        // The call may come straight back: a Portal calls again, or "Move it back here".
+        val ended = reduce(live(), Ev.HangUp(t0 + 3_000)).state
+        assertEquals(1_500L, every(ended))
+        assertEquals(1_500L, every(PhoneCallState(pull = PendingPull(id, "s1", t0))))
+        assertNull(every(ended, open = false))
     }
 }
