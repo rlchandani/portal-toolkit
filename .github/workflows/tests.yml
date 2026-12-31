@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -32,8 +32,12 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Run unit tests and build debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --rerun-tasks
+      - name: Run unit tests
+        # The Kotlin compiler and D8 ran out of memory on Gradle's 512 MB default. Compile
+        # in-process with a 6 GB Gradle heap; the runner has 16 GB.
+        run: >-
+          ./gradlew :app:testDebugUnitTest --no-daemon
+          -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Upload test reports
         if: always()
@@ -44,6 +48,11 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
+
+      - name: Build debug APK
+        run: >-
+          ./gradlew :app:assembleDebug --no-daemon
+          -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
