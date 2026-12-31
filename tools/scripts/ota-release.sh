@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes a Portal Toolkit wireless (OTA) update as a GitHub Release.
 #
-#   tools/scripts/ota-release.sh [--dry-run] [--notes "One-line what's new"]
+#   tools/scripts/ota-release.sh [--dry-run] [--notes "One-line what's new"] [--github-build]
 #
 # Spec: docs/plans/ota-github-releases-2026-11-08.md (portal repo). The phone installs
 # releases/latest/download/portal-toolkit-latest.json, so this script:
@@ -13,6 +13,10 @@
 #   5. gh release create toolkit-v<versionName> --latest with portal-toolkit.apk + the json
 #   6. downloads both back from the public releases/latest/download/ URLs and re-verifies
 # --dry-run does everything except step 5 and 6 (it verifies the staged files instead).
+# --github-build compiles nothing here. Every check of this exact commit must have passed on GitHub, and the
+# unsigned APK comes from .github/workflows/release-build.yml. GitHub's signed build record must name this
+# repository, that workflow, main and this commit; only then is the APK signed here, so the key never leaves
+# this machine. Needs a gh that knows --source-digest (GH_VERIFY can point at one).
 # Never prints credentials: it only ever shows versions, digests, sizes and public URLs.
 set -euo pipefail
 
@@ -27,18 +31,28 @@ readonly LATEST_BASE="https://github.com/${REPO}/releases/latest/download"
 readonly BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-/opt/homebrew/share/android-commandlinetools/build-tools/36.0.0}"
 readonly APKSIGNER="${BUILD_TOOLS}/apksigner"
 readonly AAPT2="${BUILD_TOOLS}/aapt2"
+readonly ZIPALIGN="${BUILD_TOOLS}/zipalign"
+readonly BUILD_WORKFLOW=".github/workflows/release-build.yml"
+readonly BUILD_ARTIFACT="release-apk-unsigned"
+readonly UNSIGNED_APK="app-release-unsigned.apk"
+readonly REQUIRED_CHECKS="Android checks|release build"
+# The same file app/build.gradle.kts reads.
+readonly SIGNING_PROPERTIES="${PORTAL_TOOLKIT_KEYSTORE_PROPERTIES:-$HOME/.portal-toolkit-signing/keystore.properties}"
+readonly GH_VERIFY="${GH_VERIFY:-gh}"
 readonly MANIFEST_SCHEMA=1
 readonly DOWNLOAD_ATTEMPTS=18  # GitHub can take over a minute to point latest/ at a new release
 readonly DOWNLOAD_WAIT_SECONDS=10
 export JAVA_HOME="${JAVA_HOME:-$HOME/Library/Java/JavaVirtualMachines/jbr-21.0.11/Contents/Home}"
 
 dry_run=0
+github_build=0
 notes=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
+    --github-build) github_build=1; shift ;;
     --notes) notes="${2:?--notes needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -68,10 +82,81 @@ check_badging() {
   echo "APK: ${PACKAGE} versionCode ${version_code}"
 }
 
+# Prints the release build's run id if every check of head_sha on main passed.
+passed_build_run() {
+  local runs
+  runs="$(gh run list --repo "$REPO" --commit "$head_sha" --branch main --event push --limit 50 \
+    --json databaseId,name,status,conclusion)" || fail "Couldn't read the checks on GitHub"
+  REQUIRED="$REQUIRED_CHECKS" python3 -I -c '
+import json, os, sys
+runs = json.load(sys.stdin)
+bad = {r["name"] for r in runs if (r["status"], r["conclusion"]) != ("completed", "success")}
+missing = set(os.environ["REQUIRED"].split("|")) - {r["name"] for r in runs}
+if bad or missing:
+    sys.exit(f"Not passed: {sorted(bad | missing)}")
+print(next(r["databaseId"] for r in runs if r["name"] == "release build"))' <<<"$runs"
+}
+
+# Downloads GitHub's unsigned APK to $1 and checks its build record.
+fetch_github_build() {
+  local target="$1" run_id
+  run_id="$(passed_build_run)" || fail "Not every check of $head_sha has passed on GitHub"
+  echo "Every check of $head_sha passed"
+  gh run download "$run_id" --repo "$REPO" --name "$BUILD_ARTIFACT" --dir "$work/github" ||
+    fail "Couldn't download the APK of run $run_id (kept 7 days; re-run the release build)"
+  [[ -f "$work/github/$UNSIGNED_APK" ]] || fail "GitHub's build has no $UNSIGNED_APK"
+  "$GH_VERIFY" attestation verify "$work/github/$UNSIGNED_APK" --repo "$REPO" \
+    --signer-workflow "$REPO/$BUILD_WORKFLOW" --source-ref refs/heads/main --source-digest "$head_sha" \
+    --signer-digest "$head_sha" --deny-self-hosted-runners >/dev/null ||
+    fail "GitHub's build record doesn't match this APK, main and $head_sha"
+  if "$APKSIGNER" verify "$work/github/$UNSIGNED_APK" >/dev/null 2>&1; then
+    fail "GitHub's APK is already signed; no key belongs there"
+  fi
+  mv "$work/github/$UNSIGNED_APK" "$target"
+  echo "GitHub built this APK from this commit"
+}
+
+# One value of the signing properties. Escapes are refused rather than misread.
+signing_property() {
+  python3 -I -c '
+import sys
+path, wanted = sys.argv[1:]
+for line in open(path, encoding="utf-8"):
+    key, found, value = line.lstrip().rstrip("\r\n").partition("=")
+    if found and key.strip() == wanted:
+        value = value.lstrip()
+        if not value or "\\" in value:
+            sys.exit(f"{wanted} is empty or has a backslash")
+        print(value)
+        break
+else:
+    sys.exit(f"{wanted} is missing")' "$SIGNING_PROPERTIES" "$1" || fail "Couldn't read $1 from the signing properties"
+}
+
+# Signs $1 in place with the household release key, scheme v2 only, as Gradle does. Passwords go by environment, not argv.
+sign_apk() {
+  local apk="$1" store alias store_pass key_pass
+  store="$(signing_property storeFile)" || exit 1
+  alias="$(signing_property keyAlias)" || exit 1
+  store_pass="$(signing_property storePassword)" || exit 1
+  key_pass="$(signing_property keyPassword)" || exit 1
+  OTA_STORE_PASS="$store_pass" OTA_KEY_PASS="$key_pass" "$APKSIGNER" sign --ks "$store" --ks-key-alias "$alias" \
+    --ks-pass env:OTA_STORE_PASS --key-pass env:OTA_KEY_PASS \
+    --v3-signing-enabled false --v4-signing-enabled false "$apk" || fail "Signing failed"
+  "$ZIPALIGN" -c -p 4 "$apk" >/dev/null || fail "The signed APK isn't aligned; Android would refuse it"
+  echo "Signed on this machine"
+}
+
 cd "$(git rev-parse --show-toplevel)"
 for tool in "$APKSIGNER" "$AAPT2"; do [[ -x "$tool" ]] || fail "Missing $tool (set ANDROID_BUILD_TOOLS)"; done
 command -v gh >/dev/null || fail "Missing gh (GitHub CLI)"
 command -v python3 >/dev/null || fail "Missing python3"
+if [[ "$github_build" == 1 ]]; then
+  [[ -x "$ZIPALIGN" ]] || fail "Missing $ZIPALIGN (set ANDROID_BUILD_TOOLS)"
+  [[ -f "$SIGNING_PROPERTIES" ]] || fail "Missing the signing properties (set PORTAL_TOOLKIT_KEYSTORE_PROPERTIES)"
+  verify_help="$("$GH_VERIFY" attestation verify --help 2>/dev/null || true)"
+  [[ "$verify_help" == *--source-digest* ]] || fail "--github-build needs a newer gh (set GH_VERIFY)"
+fi
 
 step "Guards"
 [[ -z "$(git status --porcelain)" ]] || fail "Working tree is not clean; commit or stash first"
@@ -110,18 +195,28 @@ if [[ "$dry_run" == 0 ]]; then
   [[ -n "$remote" ]] || fail "No git remote points at ${REPO}"
   git fetch -q "$remote" "$branch" || fail "Couldn't fetch $branch from $remote"
   git merge-base --is-ancestor HEAD FETCH_HEAD || fail "Push $branch to $remote first: the release tag points at HEAD"
+  # A tag left without a release would win over --target and point at another commit.
+  remote_tag="$(git ls-remote --tags "$remote" "refs/tags/$tag")" || fail "Couldn't read the tags on $remote"
+  [[ -z "$remote_tag" ]] || fail "Tag $tag already exists without a release"
 fi
 
-step "Gate"
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin \
-  --no-daemon -q -Dorg.gradle.jvmargs=-Xmx4g
+if [[ "$github_build" == 1 ]]; then
+  step "Gate and build, done on GitHub"
+  fetch_github_build "$work/$APK_ASSET"
+  step "Sign and verify the APK"
+  sign_apk "$work/$APK_ASSET"
+else
+  step "Gate"
+  ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin \
+    --no-daemon -q -Dorg.gradle.jvmargs=-Xmx4g
 
-step "Build and verify the APK"
-# Release build (not debuggable), signed with the household release key, like Hearth.
-./gradlew :app:assembleRelease --no-daemon -q -Dorg.gradle.jvmargs=-Xmx4g
-built="app/build/outputs/apk/release/app-release.apk"
-[[ -f "$built" ]] || fail "Missing $built"
-cp "$built" "$work/$APK_ASSET"
+  step "Build and verify the APK"
+  # Release build (not debuggable), signed with the household release key, like Hearth.
+  ./gradlew :app:assembleRelease --no-daemon -q -Dorg.gradle.jvmargs=-Xmx4g
+  built="app/build/outputs/apk/release/app-release.apk"
+  [[ -f "$built" ]] || fail "Missing $built"
+  cp "$built" "$work/$APK_ASSET"
+fi
 check_signer "$work/$APK_ASSET"
 check_badging "$work/$APK_ASSET"
 apk_sha="$(sha256_of "$work/$APK_ASSET")"

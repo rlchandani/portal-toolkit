@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: android-checks-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A release needs the finished checks of its exact commit, so a later push to main doesn't stop them.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test-and-build:
@@ -32,6 +33,9 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Test the release script (no network, no key)
+        run: python3 -m unittest qa.test_ota_release -v
+
       - name: Run unit tests
         # The Kotlin compiler and D8 ran out of memory on Gradle's 512 MB default. Compile
         # in-process with a 6 GB Gradle heap; the runner has 16 GB.
@@ -49,9 +53,9 @@ jobs:
             app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
 
-      - name: Build debug APK
+      - name: Build debug APK and compile the on-device tests
         run: >-
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug :app:compileDebugAndroidTestKotlin --no-daemon
           -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Upload debug APK
