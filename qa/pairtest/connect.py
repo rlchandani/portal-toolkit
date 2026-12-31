@@ -10,7 +10,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from portal import NAME
+from portal import NAME, PHONE_WIFI, SOUND_ADDRESS
 from results import Fault, Unproven
 from ring import RingTest
 
@@ -18,7 +18,7 @@ NAMES = {"connect": ("connect/line", "connect/connected", "connect/sound", "conn
                      "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture")}
 SOON = 6.0                  # seconds from "Answer" to a connected call
 LISTEN = 5.0
-PHONE, PORTAL = "192.168.77.5", "192.168.77.3"
+PHONE, PORTAL = PHONE_WIFI, SOUND_ADDRESS
 SOUND_EACH_SECOND = 20      # there are 50 at the usual 20 ms
 
 
@@ -56,7 +56,7 @@ class Line:
 
     def told(self, begun: float) -> str:
         count = Counter((p[1], p[2], p[3]) for p in self.since(begun))
-        return ", ".join(f"{a} to {b}: {n} {what}" for (a, b, what), n in sorted(count.items()) if "192.168.77" in a + b) or "nothing"
+        return ", ".join(f"{a} to {b}: {n} {what}" for (a, b, what), n in sorted(count.items()) if {a, b} == {PHONE, PORTAL}) or "nothing"
 
     def media(self, begun: float, source: str) -> list:
         return [p for p in self.since(begun) if p[1] == source and p[3] == "media" and not 64 <= p[5] < 96]    # those are RTCP
@@ -78,7 +78,7 @@ class ConnectTest(RingTest):
         self.ready()
         self.phone.only_at_home()
         self.contact()
-        self.portal.sound()
+        print(f"the Portal's addresses: {self.portal.sound()}", flush=True)
         works = (self.way, self.connected, self.sound, self.muted_phone, self.muted_portal, self.portal_ends, self.from_phone, self.phone_ends,
                  self.picture)
         for name, work in zip(NAMES["connect"], works):

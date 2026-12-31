@@ -14,7 +14,7 @@ from results import Unproven
 
 NAME = "Kit room"
 FACE, FACE_ADDRESS = "dummy0", "192.168.77.2"       # RemotePairUi.kt shows a code only when the Portal has an address at home
-SOUND_ADDRESS = "192.168.77.3"
+SOUND_ADDRESS, PHONE_WIFI = "10.0.3.16", "10.0.2.16"
 WIRE = "02:15:b2:77:00:02"                          # run.sh gives the Portal this second network card for a call's sound
 CODE = re.compile(r"\d{3} ?\d{3}")
 
@@ -116,18 +116,25 @@ class Portal:
         return json.loads(text)
 
     def sound(self) -> str:
-        """A way for a call's sound. WebRTC only offers addresses of a network that Android itself knows: the emulator's Wi-Fi. So that one
-        gets a second address, which the phone reaches over the card of run.sh. The launcher gets no way to the internet by it."""
+        """A way for a call's sound. WebRTC only offers the address of a network that Android itself knows: the emulator's Wi-Fi. Every
+        emulator gives its Android the same one there, so the Portal's is changed; Android notices and keeps the Wi-Fi. The way to the phone
+        leads over the card of run.sh, and the launcher gets no other."""
         shell = self.app.device.shell
         user = shell(f"stat -c %u /data/data/{PACKAGE}")
         shell(f"iptables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
-              f"iptables -I OUTPUT -m owner --uid-owner {user} -d 192.168.77.0/24 -j ACCEPT && "
+              f"iptables -I OUTPUT -m owner --uid-owner {user} -d {PHONE_WIFI} -j ACCEPT && "
               f"ip6tables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT")
         shell("svc wifi enable")
-        if not self.until("Wi-Fi", lambda: "inet " in shell("ip addr show wlan0", must=False), 30):
-            return "the Portal has no Wi-Fi, so an answered call ends after 15 s"
-        shell(f"ip addr add {SOUND_ADDRESS}/32 dev wlan0", must=False)
-        return " ".join(shell("ip -o -4 addr show", must=False).split())
+        if not self.until("Wi-Fi", lambda: f"inet {PHONE_WIFI}/" in shell("ip addr show wlan0", must=False), 30):
+            return "the Portal has no Wi-Fi as it was expected: " + " ".join(shell("ip -o -4 addr show", must=False).split())
+        card = shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
+        said = shell(f"ip addr add {SOUND_ADDRESS}/24 dev wlan0; ip route add default via 10.0.3.2 dev wlan0 onlink table wlan0 metric 9; "
+                     f"ip addr del {PHONE_WIFI}/24 dev wlan0", must=False)
+        if len(card) > 4:
+            said += shell(f"ip route add {PHONE_WIFI}/32 via 192.168.77.4 dev {card[4]} table 77; ip rule add to {PHONE_WIFI}/32 lookup 77 pref 499",
+                          must=False)
+        self.app.pause(3)
+        return " ".join(f"{said} {shell('ip -o -4 addr show', must=False)}; {shell('ip route show table wlan0', must=False)}".split())
 
     def told(self, action: str) -> None:
         status, text = self.fleet.send(f"/perf/calling?action={action}", {})

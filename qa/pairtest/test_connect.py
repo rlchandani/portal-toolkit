@@ -53,8 +53,8 @@ class Packets(unittest.TestCase):
             self.assertEqual((len(line.media(0, PHONE)), len(line.media(0, PORTAL)), len(line.media(11, PHONE))), (1, 0, 0))
 
     def test_addresses(self):
-        sdp = "v=0\r\na=candidate:1 1 udp 2122 192.168.77.5 4000 typ host generation 0\r\na=candidate:2 1 udp 21 10.0.2.16 4001 typ host\r\n"
-        self.assertEqual(between.offered("phone", sdp), "phone 10.0.2.16/udp/host 192.168.77.5/udp/host")
+        sdp = "v=0\r\na=candidate:1 1 udp 2122 192.168.1.5 4000 typ host generation 0\r\na=candidate:2 1 udp 21 10.0.2.16 4001 typ host\r\n"
+        self.assertEqual(between.offered("phone", sdp), "phone 10.0.2.16/udp/host 192.168.1.5/udp/host")
         self.assertEqual(between.offered("Portal", "v=0"), "Portal no address")
 
 
