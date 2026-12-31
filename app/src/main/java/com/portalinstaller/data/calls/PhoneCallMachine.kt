@@ -23,6 +23,7 @@ object PhoneCallMachine {
         return when (event) {
             is Ev.Dial -> dial(state, event)
             is Ev.FromPortal -> fromPortal(state, event)
+            is Ev.RingMissed -> ringMissed(state, event)
             is Ev.DismissEnded -> PhoneCallStep(state.copy(ended = null))
             is Ev.Tick -> tick(state, event.now)
             is Ev.PullBack -> PhoneGroupMachine.pullBack(state, event.now)
@@ -32,6 +33,10 @@ object PhoneCallMachine {
 
     private fun active(state: PhoneCallState, call: PhoneCall, event: Ev): PhoneCallStep = when (event) {
         is Ev.RingSent -> ringSent(state, call, event)
+        // It gave up while the phone was ringing and doesn't say so by itself. An answer asked for before the ring may be older
+        // than the call, so it proves nothing.
+        is Ev.PortalIdle -> if (call.phase == PhonePhase.RINGING_IN && call.portal.sessionId == event.sessionId && event.askedAt > call.phaseSinceMs)
+            end(state, call, PhoneEndReason.MISSED, event.now) else PhoneCallStep(state)
         is Ev.Answer -> answer(state, call, event.audioOnly, event.now)
         is Ev.Decline -> if (call.phase == PhonePhase.RINGING_IN)
             end(state, call, PhoneEndReason.DECLINED, event.now, Fx.SendReply(call.id, call.portal, PortalReply.DECLINED))
@@ -123,7 +128,17 @@ object PhoneCallMachine {
         val current = state.call ?: return ringIn(state, portal, ring, directory, now)
         // The same ring again: stay idempotent. Another Portal while we're in a call: say busy.
         if (current.id == ring.callId) return PhoneCallStep(state)
+        // It called again: a Portal has one call at a time, so the one still ringing here is over. "Busy" would lose the real one.
+        if (current.phase == PhonePhase.RINGING_IN && current.portal.sessionId == portal.sessionId) return ringIn(state, portal, ring, directory, now)
         return PhoneCallStep(state, listOf(Fx.SendReply(ring.callId, portal, PortalReply.BUSY)))
+    }
+
+    /** Nothing rings and nothing is sent; the notice is all there is, and none while another call is on. */
+    private fun ringMissed(state: PhoneCallState, e: Ev.RingMissed): PhoneCallStep {
+        if (state.call != null) return PhoneCallStep(state)
+        val portal = PortalRef(e.sessionId, e.portalId, e.ring.name)
+        return PhoneCallStep(state, listOf(Fx.NotifyMissed(
+            EndedPhoneCall(e.ring.callId, portal, CallDirection.INCOMING, PhoneEndReason.MISSED, connectedMs = null, endedMs = e.now))))
     }
 
     private fun ringIn(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, directory: Map<String, PortalRef>,

@@ -292,13 +292,17 @@ object PhoneCalls : DefaultLifecycleObserver {
     private suspend fun pollOne(endpoint: CallEndpoint, waitMs: Long): PollResult? {
         val client = client() ?: return null
         val background = standby.value != CallStandbyPolicy.Mode.OFF
+        val askedAt = now()
         val result = try { client.poll(endpoint, phoneName(), aliases(), background, waitMs) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { noteTrouble(endpoint, e); return null }
         val t = now()
         PortalTroubleBoard.shared.clear(endpoint.sessionId)
         mutableContacts.update { CallContacts.polled(it, endpoint.sessionId, result.portal, t) }
         val directory = directory()
-        result.messages.forEach { dispatch(PhoneCallEvent.FromPortal(endpoint.sessionId, result.portal.id, it, t, directory)) }
+        val wanted = LateRings.sort(result)
+        wanted.messages.forEach { dispatch(PhoneCallEvent.FromPortal(endpoint.sessionId, result.portal.id, it, t, directory)) }
+        wanted.missed?.let { dispatch(PhoneCallEvent.RingMissed(endpoint.sessionId, result.portal.id, it, t)) }
+        if (result.portalIdle) dispatch(PhoneCallEvent.PortalIdle(endpoint.sessionId, askedAt, t))
         if (result.videoMessages.isNotEmpty()) PhoneMessages.collect(endpoint, result.portal.name, result.videoMessages)
         return result
     }

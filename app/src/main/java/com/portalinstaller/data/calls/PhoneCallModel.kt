@@ -133,6 +133,10 @@ sealed interface PhoneCallEvent {
      */
     data class FromPortal(val sessionId: String, val portalId: String, val message: PortalMessage, val now: Long,
                           val directory: Map<String, PortalRef> = emptyMap()) : PhoneCallEvent
+    /** A ring that was over before it came ([LateRings]). */
+    data class RingMissed(val sessionId: String, val portalId: String, val ring: PortalMessage.Ring, val now: Long) : PhoneCallEvent
+    /** That Portal says it is in no call. [askedAt]: when this phone asked, on its own clock. */
+    data class PortalIdle(val sessionId: String, val askedAt: Long, val now: Long) : PhoneCallEvent
     data class Answer(val audioOnly: Boolean, val now: Long) : PhoneCallEvent
     data class Decline(val now: Long) : PhoneCallEvent
     data class HangUp(val now: Long) : PhoneCallEvent

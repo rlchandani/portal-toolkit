@@ -52,9 +52,12 @@ sealed interface PortalMessage {
 data class MessageNotice(val id: String, val fromName: String, val durationMs: Long, val sealedBytes: Long, val chunks: Int,
                          val audioOnly: Boolean, val atMs: Long, val callId: String?)
 
-/** [waitMs]: how long the Portal let this poll park (0: it answered at once). */
+/**
+ * [waitMs]: how long the Portal let this poll park (0: it answered at once). [portalIdle]: it says it is in no call, so it
+ * rings nobody; false also when it doesn't say.
+ */
 data class PollResult(val portal: PortalInfo, val messages: List<PortalMessage>, val waitMs: Long = 0L,
-                      val videoMessages: List<MessageNotice> = emptyList())
+                      val videoMessages: List<MessageNotice> = emptyList(), val portalIdle: Boolean = false)
 
 /** The Portal's immediate answer to a sent message (a ring's decision, when it was a ring). */
 data class SendResult(val reply: PortalReply?, val quietEndMin: Int?)
@@ -134,13 +137,14 @@ object CallWire {
     /** A poll payload; messages not addressed to [phoneId] or malformed are dropped. */
     fun parsePoll(p: JSONObject, phoneId: String): PollResult? {
         if (p.optBoolean("ok") != true) return null
-        val portal = parsePortal(p.optJSONObject("portal") ?: return null) ?: return null
+        val about = p.optJSONObject("portal") ?: return null
+        val portal = parsePortal(about) ?: return null
         val raw = p.optJSONArray("msgs") ?: JSONArray()
         val messages = (0 until raw.length()).mapNotNull { i -> raw.optJSONObject(i)?.let { parseMessage(it, phoneId) } }
         val vm = p.optJSONArray("vm") ?: JSONArray()
         val notices = (0 until minOf(vm.length(), MAX_NOTICES)).mapNotNull { i -> vm.optJSONObject(i)?.let(::parseNotice) }
         val wait = (p.opt("w") as? Number)?.toLong()?.coerceIn(0L, MAX_WAIT_MS) ?: 0L
-        return PollResult(portal, messages, wait, notices)
+        return PollResult(portal, messages, wait, notices, portalIdle = about.opt("inCall") == false)
     }
 
     /** A waiting video message: everything validated before a byte is fetched. */
