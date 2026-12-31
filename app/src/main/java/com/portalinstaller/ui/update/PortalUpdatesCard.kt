@@ -7,6 +7,7 @@
 package com.portalinstaller.ui.update
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -74,8 +75,11 @@ fun PortalUpdatesCard(modifier: Modifier = Modifier) {
         Text("Portal updates", style = MaterialTheme.typography.titleMedium)
         lines.forEach { (roomId, line) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(line.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                    color = if (line.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                Column(Modifier.weight(1f)) {
+                    Text(line.text, style = MaterialTheme.typography.bodyMedium,
+                        color = if (line.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
                 Spacer(Modifier.width(8.dp))
                 val action = line.action
                 if (line.busy) CircularProgressIndicator(Modifier.size(SMALL_SPINNER), strokeWidth = 2.dp)

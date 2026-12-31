@@ -6,8 +6,8 @@
  */
 package com.portalinstaller.data.ota
 
-/** One line on Home: "Hearthpane 1.229 available on Living · Update now". */
-data class PortalUpdateLine(val text: String, val action: String?, val busy: Boolean, val isError: Boolean = false)
+/** One line on Home: "Hearthpane 1.229 available on Living · Update now". [note]: why that Portal still waits. */
+data class PortalUpdateLine(val text: String, val action: String?, val busy: Boolean, val isError: Boolean = false, val note: String? = null)
 
 object PortalOtaCopy {
     const val APP = "Hearthpane"
@@ -24,7 +24,29 @@ object PortalOtaCopy {
             pending || ota.phase == PortalOtaPhase.CHECKING -> PortalUpdateLine("$version available on $room", null, busy = true)
             ota.phase == PortalOtaPhase.FAILED ->
                 PortalUpdateLine("$version on $room: ${ota.error ?: "the update didn't finish."}", RETRY, busy = false, isError = true)
-            else -> PortalUpdateLine("$version available on $room", UPDATE_NOW, busy = false)
+            else -> PortalUpdateLine("$version available on $room", UPDATE_NOW, busy = false, note = waitNote(ota))
+        }
+    }
+
+    /**
+     * Null when the Portal isn't waiting, gives a reason this phone doesn't know, or never installs by itself. "Update now"
+     * works during every wait.
+     */
+    private fun waitNote(ota: PortalOta): String? {
+        val wait = ota.waiting?.takeIf { ota.autoInstall } ?: return null
+        return when (wait.reason) {
+            "release_wait" -> when (wait.days) {
+                null -> "Waits a few days, by your choice"
+                1 -> "Waits 1 day, by your choice"
+                else -> "Waits ${wait.days} days, by your choice"
+            }
+            "music" -> "Waits until the music stops"
+            "call" -> "Waits until the call ends"
+            "routine" -> "Waits until the routine is over"
+            "alarm" -> "Waits because of an alarm"
+            "recent_touch" -> "Waits until nobody is using it"
+            "install_window" -> "Waits for the night"
+            else -> null
         }
     }
 

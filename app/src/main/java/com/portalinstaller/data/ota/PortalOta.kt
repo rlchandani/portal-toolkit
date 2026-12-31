@@ -22,6 +22,9 @@ enum class PortalOtaPhase(val wire: String) {
 
 data class PortalOtaRelease(val versionName: String, val versionCode: Int, val notes: String)
 
+/** Why a Portal hasn't installed an update by itself yet ([reason] is its own word); [days]: the wait set on it. */
+data class PortalOtaWait(val reason: String, val days: Int? = null)
+
 /** One Portal's Hearthpane update state. [available] is only kept when newer than what is installed. */
 data class PortalOta(
     val phase: PortalOtaPhase,
@@ -31,6 +34,8 @@ data class PortalOta(
     val lastCheckedAtMs: Long?,
     val error: String?,
     val autoInstall: Boolean,
+    /** Null when it isn't waiting, and on an older Hearthpane that doesn't say. */
+    val waiting: PortalOtaWait? = null,
 )
 
 /** What the phone knows about one paired Portal's updates. */
@@ -46,8 +51,8 @@ sealed interface RoomOta {
 object PortalOtaParser {
     /**
      * Null when the answer has no `ota` object. Reads Hearthpane's wire shape (`status`,
-     * `installed{versionCode,versionName}`, `lastCheckAt`, `error{code,message}`, `devMode`) and
-     * tolerates the flat field names too, nulls, and states this phone doesn't know yet.
+     * `installed{versionCode,versionName}`, `lastCheckAt`, `error{code,message}`, `devMode`,
+     * `waitingFor`, `wait{days}`) and tolerates the flat field names too, nulls, and states this phone doesn't know yet.
      */
     fun parse(response: JSONObject): PortalOta? {
         val o = response.optJSONObject("ota") ?: return null
@@ -63,7 +68,11 @@ object PortalOtaParser {
         val checkedKey = if (o.has("lastCheckAt")) "lastCheckAt" else "lastCheckedAtMs"
         val checkedAt = if (o.isNull(checkedKey)) null else o.optLong(checkedKey)
         val autoInstall = if (o.has("devMode")) !o.optBoolean("devMode") else o.optBoolean("autoInstall", false)
-        return PortalOta(phase, installedName.orEmpty(), installedCode, release, checkedAt, error(o), autoInstall)
+        return PortalOta(phase, installedName.orEmpty(), installedCode, release, checkedAt, error(o), autoInstall, waiting(o))
+    }
+
+    private fun waiting(o: JSONObject): PortalOtaWait? = text(o, "waitingFor")?.let { reason ->
+        PortalOtaWait(reason, o.optJSONObject("wait")?.optInt("days", 0)?.takeIf { it > 0 })
     }
 
     /** `error` is `{code, message}` from Hearthpane; a plain string is accepted too. */

@@ -97,6 +97,48 @@ class PortalOtaTest {
         assertEquals(1700000000000L, ota.lastCheckedAtMs)
         assertNull(ota.error)
         assertTrue(ota.autoInstall)
+        assertEquals(PortalOtaWait("music"), ota.waiting)
+    }
+
+    /** Hearthpane's answer with a wait; [wait] is null without a set number of days, and missing on an older one. */
+    private fun waiting(reason: Any, wait: String = "null", status: String = "available", devMode: Boolean = false) =
+        PortalOtaParser.parse(JSONObject("""{"ok":true,"ota":{"installed":{"versionCode":223,"versionName":"1.229"},
+            "status":"$status","available":{"versionCode":224,"versionName":"1.230","notes":"Fixes","size":10},
+            "lastCheckAt":1700000000000,"error":null,"devMode":$devMode,"wait":$wait}}""")
+            .apply { getJSONObject("ota").put("waitingFor", reason) })!!
+
+    private fun note(ota: PortalOta, pending: Boolean = false) = PortalOtaCopy.line("Den", ota, pending)!!.note
+
+    @Test fun theChosenWaitIsNamedAndUpdateNowStays() {
+        val line = PortalOtaCopy.line("Den", waiting("release_wait", """{"days":3,"next":null,"leftMs":0}"""), pending = false)!!
+        assertEquals("Hearthpane 1.230 available on Den", line.text)
+        assertEquals("Waits 3 days, by your choice", line.note)
+        assertEquals("Update now", line.action)
+        assertEquals("Waits 1 day, by your choice", note(waiting("release_wait", """{"days":1}""")))
+        assertEquals("Waits a few days, by your choice", note(waiting("release_wait")))
+        assertEquals("Waits a few days, by your choice", note(waiting("release_wait", """{"days":0}""")))
+    }
+
+    /** The launcher's OtaWait (main, 2026-12-31). */
+    @Test fun everyReasonThePortalSendsHasItsWords() {
+        val reasons = listOf("call", "alarm", "routine", "music", "recent_touch", "install_window", "release_wait")
+        val notes = reasons.map { note(waiting(it)) }
+        assertFalse(notes.toString(), null in notes)
+        assertEquals(reasons.size, notes.toSet().size)
+    }
+
+    @Test fun withoutAWaitTheLineIsAsBefore() {
+        assertNull("not waiting", note(waiting(JSONObject.NULL)))
+        assertNull("a reason this phone doesn't know", note(waiting("moon_phase")))
+        assertNull("an older Portal", note(PortalOtaParser.parse(response())!!))
+        assertNull("one that never installs by itself", note(waiting("release_wait", """{"days":3}""", devMode = true)))
+    }
+
+    @Test fun aWaitIsNotShownOnceTheUpdateRuns() {
+        assertNull(note(waiting("music", status = "downloading")))
+        assertNull(note(waiting("music", status = "installing")))
+        assertNull(note(waiting("music", status = "failed")))
+        assertNull(note(waiting("music"), pending = true))
     }
 
     @Test fun readsHearthpaneErrorObjectAndDevMode() {
