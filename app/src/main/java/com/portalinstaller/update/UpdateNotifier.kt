@@ -23,6 +23,8 @@ import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import com.portalinstaller.MainActivity
 import com.portalinstaller.data.notices.PhoneNotices
+import com.portalinstaller.ui.controlcenter.NoticeLaunch
+import com.portalinstaller.ui.controlcenter.NoticePage
 
 /** Portal Toolkit's update notifications: "X is available" (with Update), download progress, and "tap to confirm". */
 internal object UpdateNotifier {
@@ -43,12 +45,11 @@ internal object UpdateNotifier {
 
     /** True when the notice was really shown: only then does the update count as announced. */
     fun available(context: Context, manifest: OtaManifest): Boolean {
-        val open = PendingIntent.getActivity(context, REQUEST_OPEN, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = NoticeLaunch.pendingIntent(context, REQUEST_OPEN, NoticePage.UPDATE)
         // An activity (not a broadcast): Update may need to open "Install unknown apps", which a receiver can't.
         val update = PendingIntent.getActivity(context, REQUEST_UPDATE,
             Intent(context, MainActivity::class.java).setAction(AppUpdater.ACTION_UPDATE)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                .addFlags(NoticeLaunch.REUSE_OPEN_APP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return post(context, AVAILABLE_ID, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)

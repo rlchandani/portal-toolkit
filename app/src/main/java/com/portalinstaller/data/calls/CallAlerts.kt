@@ -23,6 +23,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.portalinstaller.ui.calls.PhoneCallActivity
+import com.portalinstaller.ui.controlcenter.NoticeLaunch
+import com.portalinstaller.ui.controlcenter.NoticePage
 
 /**
  * The incoming-call notification (full-screen intent + Answer/Decline), the missed-call
@@ -67,8 +69,7 @@ object CallAlerts {
     fun missed(context: Context, ended: EndedPhoneCall) {
         if (!allowed(context)) return
         ensureChannel(context)
-        val open = PendingIntent.getActivity(context, REQ_OPEN, context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: PhoneCallActivity.intent(context), flags())
+        val open = NoticeLaunch.pendingIntent(context, REQ_OPEN, NoticePage.CALLS)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle("Missed call · ${ended.portal.name}")

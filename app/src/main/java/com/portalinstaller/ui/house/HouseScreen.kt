@@ -52,20 +52,21 @@ private const val OFFLINE_POLL_MS = 6_000L
  * Control Center on the phone: the same live house as the Portals, through the paired Portal.
  * Map (plan, lenses, rooms, scenes), Tesla, Alerts, Security and Cameras; rooms and devices open
  * as sheets; asking actions confirm on the phone (fingerprint, else a dialog, PIN for disarm).
+ * [cameras] grows with each tapped doorbell notice and opens Cameras, over whatever was open here; 0 starts on the map.
  */
 @Composable
-fun HouseScreen(modifier: Modifier = Modifier, onPairAgain: (String) -> Unit) {
+fun HouseScreen(modifier: Modifier = Modifier, cameras: Int = 0, onPairAgain: (String) -> Unit) {
     val context = LocalContext.current
     val repository = remember { HouseRepository.create(context) }
     val scope = rememberCoroutineScope()
     val controller = remember { HouseController(repository, scope) }
     val state by repository.state.collectAsStateWithLifecycle()
-    var view by rememberSaveable { mutableStateOf(HouseView.MAP) }
+    var view by rememberSaveable(cameras) { mutableStateOf(if (cameras > 0) HouseView.CAMERAS else HouseView.MAP) }
     var floor by rememberSaveable { mutableStateOf<String?>(null) }
     var lens by rememberSaveable { mutableStateOf(HouseLens.LIVE) }
-    var room by rememberSaveable { mutableStateOf<String?>(null) }
-    var device by rememberSaveable { mutableStateOf<String?>(null) }
-    var camera by rememberSaveable { mutableStateOf<String?>(null) }
+    var room by rememberSaveable(cameras) { mutableStateOf<String?>(null) }
+    var device by rememberSaveable(cameras) { mutableStateOf<String?>(null) }
+    var camera by rememberSaveable(cameras) { mutableStateOf<String?>(null) }
     val snackbars = remember { SnackbarHostState() }
     HousePolling(repository, controller, if (view == HouseView.TESLA) "tesla" else null)
     LaunchedEffect(state.notice?.seq) { state.notice?.let { snackbars.showSnackbar(it.text) } }

@@ -140,6 +140,8 @@ fun ControlCenterScreen() {
     // another Portal (or none) goes back to the tab by itself.
     var detail by rememberSaveable { mutableStateOf(CenterDetail.NONE) }
     var advancedTools by rememberSaveable { mutableStateOf(false) }
+    // Doorbell notices tapped since the House tab was last chosen by hand; above 0 it opens on its cameras.
+    var houseCameras by rememberSaveable { mutableStateOf(0) }
     // Their view models start with the first visit; their work may outlast it.
     var toolsVisited by rememberSaveable { mutableStateOf(false) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
@@ -242,6 +244,15 @@ fun ControlCenterScreen() {
         detail = CenterDetail.NONE
         tab = CenterTab.REMOTE
         RemoteLaunch.consume(id)
+    }
+    val noticePage by NoticeLaunch.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(noticePage) {
+        val page = noticePage ?: return@LaunchedEffect
+        advancedTools = false
+        detail = page.place.detail
+        tab = page.place.tab
+        if (page.place.cameras) houseCameras++
+        NoticeLaunch.consume(page)
     }
     LaunchedEffect(state.error) {
         state.error?.let { snackbars.showSnackbar(it.message); vm.clearError() }
@@ -366,7 +377,11 @@ fun ControlCenterScreen() {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 navigationTabs.forEach { item ->
                     NavigationBarItem(selected = tab == item,
-                        onClick = { tab = item; detail = CenterDetail.NONE },
+                        onClick = {
+                            if (item == CenterTab.HOUSE && tab != item) houseCameras = 0
+                            tab = item
+                            detail = CenterDetail.NONE
+                        },
                         icon = { ControlGlyph(item.glyph, modifier = Modifier.size(23.dp)) },
                         label = { Text(item.label) })
                 }
@@ -387,7 +402,7 @@ fun ControlCenterScreen() {
                 // These screens scroll themselves; nesting them in the page LazyColumn crashes
                 // (infinite max height), so they render in place of it.
                 if (shown == CenterTab.LIST.name) HouseholdListScreen(Modifier.fillMaxSize(), connected, pairAgain)
-                else if (shown == CenterTab.HOUSE.name) com.portalinstaller.ui.house.HouseScreen(Modifier.fillMaxSize(), onPairAgain = pairAgain)
+                else if (shown == CenterTab.HOUSE.name) com.portalinstaller.ui.house.HouseScreen(Modifier.fillMaxSize(), houseCameras, onPairAgain = pairAgain)
                 else if (shown == CenterDetail.MUSIC.name)
                     com.portalinstaller.ui.music.MusicPageScreen { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.TIMERS.name)

@@ -9,19 +9,18 @@ package com.portalinstaller.data.doorbell
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.portalinstaller.MainActivity
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import com.portalinstaller.data.companion.PortalTroubleBoard
+import com.portalinstaller.ui.controlcenter.NoticeLaunch
+import com.portalinstaller.ui.controlcenter.NoticePage
 
 private const val TAG = "ToolkitDoorbell"
 
@@ -55,8 +54,7 @@ object DoorbellAlerts {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannel(context)
         val id = NOTIFICATION_BASE + (event.id.hashCode() and NOTIFICATION_SPAN)
-        val open = PendingIntent.getActivity(context, id, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = NoticeLaunch.pendingIntent(context, id, NoticePage.DOORBELL)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(event.title).setContentText(event.detail)

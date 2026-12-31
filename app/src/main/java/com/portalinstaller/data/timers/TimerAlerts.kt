@@ -9,9 +9,7 @@ package com.portalinstaller.data.timers
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -25,11 +23,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.portalinstaller.MainActivity
 import com.portalinstaller.data.notices.PhoneNotices
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import com.portalinstaller.data.dinner.DinnerRepository
+import com.portalinstaller.ui.controlcenter.NoticeLaunch
+import com.portalinstaller.ui.controlcenter.NoticePage
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -97,8 +96,7 @@ object TimerAlerts {
         ensureChannel(context)
         if (!PhoneNotices.allowed(context, CHANNEL)) return false
         val notificationId = NOTIFICATION_BASE + (id.hashCode() and NOTIFICATION_SPAN)
-        val open = PendingIntent.getActivity(context, notificationId, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = NoticeLaunch.pendingIntent(context, notificationId, NoticePage.TIMERS)
         val text = if (expected) "Should be done now · $room" else TimerCopy.doneText(room)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

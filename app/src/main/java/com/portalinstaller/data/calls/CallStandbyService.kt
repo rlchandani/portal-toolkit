@@ -27,6 +27,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import com.portalinstaller.data.companion.PrefsHouseholdKeySource
+import com.portalinstaller.ui.controlcenter.NoticeLaunch
+import com.portalinstaller.ui.controlcenter.NoticePage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -118,9 +120,7 @@ class CallStandbyService : Service() {
 
     private fun goForeground(mode: CallStandbyPolicy.Mode, portals: Int = 0) {
         val (title, text) = CallStandbyPolicy.notice(mode, portals)
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, REQ_OPEN, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
+        val open = NoticeLaunch.pendingIntent(this, REQ_OPEN, NoticePage.CALLS)
         val off = PendingIntent.getService(this, REQ_OFF, Intent(this, CallStandbyService::class.java).setAction(ACTION_OFF),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(this, CHANNEL)
@@ -129,7 +129,7 @@ class CallStandbyService : Service() {
             .setOngoing(true).setSilent(true).setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .apply { open?.let(::setContentIntent) }
+            .setContentIntent(open)
             .addAction(0, "Turn off", off)
             .build()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
