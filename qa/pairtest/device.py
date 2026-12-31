@@ -60,6 +60,24 @@ class Device:
             raise Unproven("no root on this image")
 
 
+def shades(raw: bytes, box: tuple) -> int:
+    """How many clearly different shades there are in this part (shares of width and height) of a raw screencap: 1 is one plain area."""
+    if len(raw) < 16:
+        raise Unproven("no picture of the screen")
+    width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    head = len(raw) - width * height * 4
+    if head not in (12, 16):
+        raise Unproven(f"a picture of the screen in a form this kit does not know: {width}x{height}, {len(raw)} bytes")
+    left, top, right, bottom = int(box[0] * width), int(box[1] * height), int(box[2] * width), int(box[3] * height)
+    count, all_ = {}, 0
+    for y in range(top, bottom, max(1, (bottom - top) // 40)):
+        for x in range(left, right, max(1, (right - left) // 40)):
+            at = head + (y * width + x) * 4
+            shade = sum(raw[at:at + 3]) // 96
+            count[shade], all_ = count.get(shade, 0) + 1, all_ + 1
+    return sum(1 for n in count.values() if n >= all_ * 0.03)
+
+
 class App:
     def __init__(self, device, builds: Path, out: Path, pause=time.sleep):
         self.device, self.builds, self.out, self.pause = device, builds, out, pause
@@ -112,6 +130,9 @@ class App:
         self.eyes = False
         self.look()
         return "Eyes.java does not work here: Android's own uiautomator reads the screen, and no emoji can be typed"
+
+    def shades(self, box: tuple) -> int:
+        return shades(self.device.binary("exec-out", "screencap"), box)
 
     def photo(self, name: str) -> str:
         """Only a picture: also while something else reads the screen."""

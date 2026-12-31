@@ -202,6 +202,14 @@ class Phone(App):
         return next((n.box for n in self.look_all().nodes if n.package == SHADE and not n.box.empty and
                      (n.text.lower().startswith(front.lower()) or n.desc.lower().startswith(front.lower()))), None)
 
+    def turn(self, side: bool) -> None:
+        self.device.shell(f"settings put system user_rotation {int(side)}")
+        self.pause(3)
+
+    def screen(self, on: bool) -> None:
+        self.device.shell(f"input keyevent KEYCODE_{'WAKEUP' if on else 'SLEEP'}")
+        self.pause(1)
+
     def shade(self, down: bool) -> None:
         for _ in range(4):                      # a page that has just opened takes the notices away again
             self.device.shell(f"cmd statusbar {'expand-notifications' if down else 'collapse'}")

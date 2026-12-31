@@ -17,7 +17,7 @@ on:
         required: true
         default: '1.397'
       jobs:
-        description: What to run (both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = calls with sound and picture)
+        description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
         options: [ all, both, pair, updates, device, ring, ring-closed, connect ]
         default: all
@@ -44,6 +44,7 @@ jobs:
       phone: ${{ steps.pick.outputs.phone }}
       launcher: ${{ steps.pick.outputs.launcher }}
       parts: ${{ steps.pick.outputs.parts }}
+      kinds: ${{ steps.pick.outputs.kinds }}
       only: ${{ steps.pick.outputs.only }}
       times: ${{ steps.pick.outputs.times }}
     steps:
@@ -72,11 +73,18 @@ jobs:
           fi
           [[ $LAUNCHER =~ $full ]] || { echo "::error::launcher: no such release, and not a full commit"; exit 1; }
           case $JOBS in
-            all | both) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
+            all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
             ring | ring-closed | connect) parts="[\"$JOBS\"]" ;;
-            *) parts='["pair"]' ;;
+            *) parts='["pair","connect"]' ;;
           esac
+          # two kinds of launcher: one as it is, and one that can be told to call (see below)
+          case $JOBS in
+            updates) kinds='["plain"]' ;;
+            ring | ring-closed | connect) kinds='["calls"]' ;;
+            *) kinds='["plain","calls"]' ;;
+          esac
+          echo "kinds=$kinds" >> "$GITHUB_OUTPUT"
           printf 'phone=%s\nlauncher=%s\nparts=%s\nonly=%s\ntimes=%s\n' "$PHONE" "$LAUNCHER" "$parts" "$ONLY" "$TIMES" | tee -a "$GITHUB_OUTPUT"
 
   # The published launcher has no x86_64 libraries, so its commit is built once more for the emulator and kept in the cache.
@@ -85,6 +93,9 @@ jobs:
     if: inputs.jobs != 'device'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      matrix:
+        kind: ${{ fromJSON(needs.choose.outputs.kinds) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -94,7 +105,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: launcher
-          key: launcher-x86_64-${{ (startsWith(inputs.jobs, 'ring') || inputs.jobs == 'connect') && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+          key: launcher-x86_64-${{ matrix.kind == 'calls' && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
@@ -115,7 +126,7 @@ jobs:
         if: steps.kept.outputs.cache-hit != 'true'
         env:
           COMMIT: ${{ needs.choose.outputs.launcher }}
-          CALLS: ${{ startsWith(inputs.jobs, 'ring') || inputs.jobs == 'connect' }}
+          CALLS: ${{ matrix.kind == 'calls' }}
         run: |
           set +o pipefail
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -142,7 +153,7 @@ jobs:
           echo "$COMMIT" > ../launcher/commit
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: launcher
+          name: launcher-${{ matrix.kind }}
           path: launcher/
           if-no-files-found: error
           retention-days: 1
@@ -256,7 +267,8 @@ jobs:
       - name: Test
         env:
           PART: ${{ matrix.part }}
-        run: bash qa/pairtest/run.sh pair "$PART" files/launcher apks out
+          KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || 'plain' }}
+        run: bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
       - name: Short result
         if: always()
         run: |

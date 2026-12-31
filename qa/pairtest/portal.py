@@ -147,6 +147,9 @@ class Portal:
     def microphone(self, on: bool) -> None:
         self.told(f"mic&on={int(on)}")
 
+    def camera(self, on: bool) -> None:
+        self.told(f"camera&on={int(on)}")
+
     def frames(self, on: bool) -> None:
         """A drawn pattern instead of the camera, which the emulator does not have; then no sound is sent."""
         self.told(f"frames&on={int(on)}")
