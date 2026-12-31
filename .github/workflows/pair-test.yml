@@ -1,0 +1,305 @@
+name: pair test
+
+# The phone app against the real Portal launcher, each on an emulator, connected through the runner; the update from older
+# versions; and the app's own on-device tests. Started by hand. See qa/pairtest/.
+# Logs, pictures and files here are PUBLIC: only a made-up household, no real Portal, no way to the internet for the two apps.
+# No secret is used. All versions of the phone app get one throwaway key that is made in the job and ends with it, so this
+# proves nothing about the real key: qa and tools/scripts/ota-release.sh check that one.
+on:
+  workflow_dispatch:
+    inputs:
+      phone:
+        description: Phone app, full commit of this repo (empty = the commit this runs on)
+        required: false
+        default: ''
+      launcher:
+        description: Portal launcher, a released version (1.397) or a full commit of portal-prime
+        required: true
+        default: '1.397'
+      jobs:
+        description: What to run
+        type: choice
+        options: [ all, pair, updates, device ]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pair-test-${{ github.run_id }}
+
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      phone: ${{ steps.pick.outputs.phone }}
+      launcher: ${{ steps.pick.outputs.launcher }}
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - id: pick
+        env:
+          PHONE: ${{ inputs.phone || github.sha }}
+          LAUNCHER: ${{ inputs.launcher }}
+          JOBS: ${{ inputs.jobs }}
+        run: |
+          full='^[0-9a-f]{40}$'
+          [[ $PHONE =~ $full ]] || { echo "::error::phone: a full commit"; exit 1; }
+          if [[ $LAUNCHER =~ ^[0-9]\.[0-9]{3}$ ]]; then
+            LAUNCHER=$(git ls-remote https://github.com/rlchandani/portal-prime "refs/tags/hearthpane-v$LAUNCHER" "refs/tags/hearthpane-v$LAUNCHER^{}" | tail -n 1 | cut -f1)
+          fi
+          [[ $LAUNCHER =~ $full ]] || { echo "::error::launcher: no such release, and not a full commit"; exit 1; }
+          case $JOBS in
+            all) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
+            updates) parts='["update-1.8.16","update-1.8.21"]' ;;
+            *) parts='["pair"]' ;;
+          esac
+          printf 'phone=%s\nlauncher=%s\nparts=%s\n' "$PHONE" "$LAUNCHER" "$parts" | tee -a "$GITHUB_OUTPUT"
+
+  # The published launcher has no x86_64 libraries, so its commit is built once more for the emulator and kept in the cache.
+  launcher:
+    needs: choose
+    if: inputs.jobs != 'device'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: phone
+      - id: kept
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: launcher
+          key: launcher-x86_64-${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          repository: rlchandani/portal-prime
+          ref: ${{ needs.choose.outputs.launcher }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          packages: platform-tools
+      - name: Build it for x86_64
+        if: steps.kept.outputs.cache-hit != 'true'
+        env:
+          COMMIT: ${{ needs.choose.outputs.launcher }}
+        run: |
+          set +o pipefail
+          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          set -o pipefail
+          mkdir -p launcher classes
+          # the reader of the screen first: a mistake there shows in seconds
+          jar=$ANDROID_HOME/platforms/android-36/android.jar
+          javac --release 8 -Xlint:-options -cp "$jar" -d classes phone/qa/pairtest/Eyes.java phone/qa/pairtest/Seal.java
+          "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 29 --lib "$jar" --output launcher/eyes.jar classes/*.class
+          cd source
+          old='abiFilters += listOf("arm64-v8a", "armeabi-v7a")'
+          [ "$(grep -cF "$old" app/build.gradle.kts)" = 1 ] || { echo "::error::the list of ABIs is not where it was"; exit 1; }
+          sed -i 's/abiFilters += listOf("arm64-v8a", "armeabi-v7a")/abiFilters += listOf("x86_64")/' app/build.gradle.kts
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
+          cp app/build/outputs/apk/debug/app-debug.apk ../launcher/launcher.apk
+          sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1 > ../launcher/version
+          echo "$COMMIT" > ../launcher/commit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: launcher
+          path: launcher/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  phone:
+    needs: choose
+    if: inputs.jobs != 'device'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - name: candidate
+            commit: ${{ needs.choose.outputs.phone }}
+          - name: from-1.8.21
+            commit: 46a4ba8308a2bf90bf949158e5b11663e6d79e1a
+    steps:
+      - id: kept
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: apk
+          key: phone-unsigned-${{ matrix.commit }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          packages: platform-tools
+      - name: Build the unsigned release APK, as it is published
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          mkdir -p apk
+          cd source
+          # packageRelease: assembleRelease without lint, which "release build" runs
+          ./gradlew :app:packageRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../apk/unsigned.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phone-${{ matrix.name }}
+          path: apk/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  test:
+    name: ${{ matrix.part }}
+    needs: [ choose, launcher, phone ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.choose.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The test tests itself (no device)
+        run: python3 -I qa/pairtest/test_pairtest.py
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Emulator and images
+        run: |
+          set +o pipefail
+          yes | sdkmanager emulator "build-tools;35.0.0" "system-images;android-29;default;x86_64" "system-images;android-34;default;x86_64" > /dev/null
+          set -o pipefail
+          ls "$ANDROID_HOME/system-images/android-29/default/x86_64/system.img" "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          df -h . | tail -n 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: files
+      - name: One throwaway key for all versions
+        env:
+          PUBLISHED: https://github.com/rlchandani/portal-toolkit/releases/download/toolkit-v1.8.16-household-preview/portal-toolkit.apk
+          PUBLISHED_SHA256: 41e7081c7df2a0eb2e992f1a0ccbf7a19662504edf5d4c1eae525d162b9dfef9
+          PINNED: e24bdc86f409906e9db72807989760c6bbad43675f176553339f8fe299bb5f15
+        run: |
+          tools=$ANDROID_HOME/build-tools/35.0.0
+          mkdir -p files/published apks
+          curl -fsSL --proto '=https' --retry 3 -o files/published/unsigned.apk "$PUBLISHED"
+          echo "$PUBLISHED_SHA256  files/published/unsigned.apk" | sha256sum -c -
+          # the real key's only part here: the published version has the certificate that updates are checked against
+          [ "$("$tools/apksigner" verify --print-certs files/published/unsigned.apk | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')" = "$PINNED" ]
+          keytool -genkeypair -keystore throwaway.jks -storepass throwaway -keypass throwaway -alias kit -keyalg RSA -keysize 2048 \
+            -validity 2 -dname "CN=emulator only"
+          for pair in phone-candidate:candidate phone-from-1.8.21:from-1.8.21 published:from-1.8.16; do
+            "$tools/zipalign" -f -p 4 "files/${pair%%:*}/unsigned.apk" aligned.apk
+            "$tools/apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --ks-key-alias kit --out "apks/${pair##*:}.apk" aligned.apk
+          done
+          "$tools/aapt2" dump badging apks/candidate.apk |
+            sed -nE "s/^package: name='com.portalinstaller' versionCode='([0-9]+)' versionName='([^']+)'.*/\1 \2/p" > apks/version
+          cat apks/version
+          [ -s apks/version ]
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
+        run: bash qa/pairtest/run.sh pair "$PART" files/launcher apks out
+      - name: Short result
+        if: always()
+        run: |
+          [ -f out/results.txt ] || exit 0
+          { echo '```'; cut -c1-300 out/results.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-${{ matrix.part }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 3
+          overwrite: true
+
+  device:
+    name: device tests, Android ${{ matrix.android }}
+    needs: choose
+    if: inputs.jobs == 'all' || inputs.jobs == 'device'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: '9', api: '28' }
+          - { android: '14', api: '34' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: kit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.choose.outputs.phone }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Emulator and image
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set +o pipefail
+          yes | sdkmanager emulator "platforms;android-35" "build-tools;35.0.0" "system-images;android-$API;default;x86_64" > /dev/null
+          set -o pipefail
+          ls "$ANDROID_HOME/system-images/android-$API/default/x86_64/system.img"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the app and its tests
+        working-directory: source
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+          -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
+      - name: Test
+        # Tests that need a paired Portal skip themselves.
+        working-directory: source
+        env:
+          API: ${{ matrix.api }}
+        run: >-
+          bash ../kit/qa/pairtest/run.sh one "$API" "$GITHUB_WORKSPACE/out"
+          ./gradlew :app:connectedDebugAndroidTest --no-daemon
+          -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.compiler.execution.strategy=in-process
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-device-${{ matrix.api }}
+          path: |
+            out/
+            source/app/build/reports/androidTests/
+            source/app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 3
+          overwrite: true

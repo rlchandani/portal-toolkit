@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Starbright Lab.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""The phone app and the real Portal launcher, each on an emulator; run.sh starts it. Exit: 0 all PASS, 1 a FAIL, 4 a check is NOT RUN."""
+import argparse
+import signal
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+
+import facts                                                # noqa: E402
+import pairtest                                             # noqa: E402
+import phone                                                # noqa: E402
+import portal                                               # noqa: E402
+from between import Between                                 # noqa: E402
+from device import App, Device, eleven_o_clock              # noqa: E402
+from results import Fault, Results, Stopped, Unproven       # noqa: E402
+
+LOG = ("log/complete", "log/no-crash")
+MARK = "phonekit"
+
+
+class Log:
+    """logcat of one device for the whole run, with a mark at both ends."""
+    def __init__(self, device: Device, path: Path):
+        self.device, self.path = device, path
+        device.shell("logcat -G 16M", must=False)
+        self.process = device.follow_log(path)
+        device.shell(f"log -t {MARK} begin")
+
+    def end(self) -> str:
+        """Its text; what is missing raises."""
+        if self.process:
+            self.device.shell(f"log -t {MARK} end")
+            time.sleep(4)
+            self.stop()
+        text = self.path.read_text(encoding="utf-8", errors="replace")
+        marks = [line for line in text.splitlines() if MARK in line]
+        for word in ("begin", "end"):
+            if not any(word in line for line in marks):
+                raise Unproven(f"{self.path.name} has no {word} mark")
+        return text
+
+    def stop(self) -> None:
+        if self.process:
+            process, self.process = self.process, None
+            process.terminate()
+            process.wait(10)
+
+
+def judge(results: Results, logs: dict, out: Path) -> None:
+    """`logs`: package -> Log"""
+    found = []
+    with results.check(LOG[0], go_on=True) as seen:
+        for package, log in logs.items():
+            dropbox = log.device.shell("dumpsys dropbox --print", seconds=90)
+            if "Drop box contents" not in dropbox:
+                raise Unproven("Android's list of crashes cannot be read")
+            found += facts.crash_lines(log.end(), package) + facts.dropbox_lines(dropbox, package)
+        seen.append("both devices, from the first check to the last")
+    with results.check(LOG[1], go_on=True) as seen:
+        if found:
+            (out / "crashes.txt").write_text("\n".join(found) + "\n")
+            raise Fault(f"{len(found)} lines, all in crashes.txt; the first: {found[0]}")
+        if results.found[LOG[0]][0] != "PASS":
+            raise Unproven("no crash in what there is, but the log is not complete")
+        seen.append("neither app")
+
+
+def connect(portal_app: App, handset: phone.Phone, room: portal.Portal) -> Between:
+    """phone 127.0.0.1:8723 -> adb -> between.py -> adb -> launcher 8723"""
+    between = Between(room.fleet.port)
+    handset.device.run("reverse", "tcp:8723", f"tcp:{between.own_port}")
+    return between
+
+
+def stop(*_) -> None:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Stopped("time is over, or somebody stopped it")
+
+
+def arguments():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--part", required=True, choices=pairtest.NAMES)
+    for name in ("--portal", "--phone"):
+        parser.add_argument(name, required=True)
+    for name in ("--launcher", "--apks", "--out"):
+        parser.add_argument(name, type=Path, required=True)
+    given = parser.parse_args()
+    if not all(serial.startswith("emulator-") for serial in (given.portal, given.phone)):
+        parser.error("only emulators: this test changes settings and deletes the phone app")
+    return given
+
+
+def main() -> int:
+    given = arguments()
+
+    def device(serial: str) -> Device:
+        return Device(["adb", "-s", serial])
+    (given.out / "launcher").mkdir(parents=True, exist_ok=True)
+    portal_app = App(device(given.portal), given.launcher, given.out / "launcher")
+    handset = phone.Phone(device(given.phone), given.launcher, given.out)
+    room, logs, between = portal.Portal(portal_app), {}, None
+
+    def pictures(name: str) -> str:
+        return f"{handset.evidence(name)}, launcher/{portal_app.photo(name)}"
+    results = Results([*pairtest.NAMES[given.part], *LOG], given.out, pictures)
+    signal.signal(signal.SIGTERM, stop)
+    why = "not reached"
+    try:
+        for one in (portal_app, handset):
+            one.device.rooted()             # restarts adb on the device, which would end a logcat
+        logs = {portal.PACKAGE: Log(portal_app.device, given.out / "logcat-launcher.txt"),
+                phone.PACKAGE: Log(handset.device, given.out / "logcat-phone.txt")}
+        launcher = room.prepare(given.launcher)
+        commit = (given.launcher / "commit").read_text().strip()
+        print(f"launcher {launcher} {commit[:10]}; phone on Android {phone.prepare(handset, eleven_o_clock())}", flush=True)
+        between = connect(portal_app, handset, room)
+        pairtest.PairTest(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
+        judge(results, logs, given.out)
+    except Stopped as error:
+        why = str(error)
+        if between:
+            between.save(given.out / "fixtures", "a run that was stopped")
+    except Exception as error:              # noqa: BLE001 - whatever it is, the results must be written
+        why = f"{type(error).__name__}: {error}"
+        print(f"ended early: {why}", flush=True)
+    finally:
+        for log in logs.values():
+            log.stop()
+        if between:
+            between.stop()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    return results.finish(why)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

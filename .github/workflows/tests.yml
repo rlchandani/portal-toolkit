@@ -37,6 +37,9 @@ jobs:
       - name: Test the release script (no network, no key)
         run: python3 -m unittest qa.test_ota_release -v
 
+      - name: Test the pair test (no device)
+        run: python3 -I qa/pairtest/test_pairtest.py
+
       - name: Run unit tests
         # The Kotlin compiler and D8 ran out of memory on Gradle's 512 MB default. Compile
         # in-process with a 6 GB Gradle heap; the runner has 16 GB.
