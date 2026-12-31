@@ -41,14 +41,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.portalinstaller.data.ClockTime
 import com.portalinstaller.ui.common.ChoiceDropdown
 import com.portalinstaller.ui.common.ChoiceOption
 import com.portalinstaller.ui.common.InlineSettingRow
 import com.portalinstaller.ui.common.PremiumDropdownMenu
 import com.portalinstaller.ui.common.SettingValueButton
+import com.portalinstaller.ui.common.rememberUse24Hours
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 import java.util.UUID
 
 internal object ScenePanelDraft {
@@ -440,6 +441,7 @@ private fun SceneNumberValue(title: String, value: Any?, enabled: Boolean, onEdi
 @Composable
 private fun SceneScheduleEditor(schedule: JSONObject?, enabled: Boolean, onEdit: (JSONObject) -> Unit) {
     val context = LocalContext.current
+    val use24 = rememberUse24Hours()
     val active = schedule?.optBoolean("enabled") == true
     val hour = schedule?.optInt("hour", 18) ?: 18
     val minute = schedule?.optInt("minute", 0) ?: 0
@@ -470,11 +472,11 @@ private fun SceneScheduleEditor(schedule: JSONObject?, enabled: Boolean, onEdit:
     }
     if (active) {
         InlineSettingRow("Time") {
-            SettingValueButton(String.format(Locale.ROOT, "%02d:%02d", hour, minute),
+            SettingValueButton(ClockTime.text(hour * 60 + minute, use24),
                 onClick = {
                     TimePickerDialog(context, { _, selectedHour, selectedMinute ->
                         edit { it.put("hour", selectedHour).put("minute", selectedMinute) }
-                    }, hour.coerceIn(0, 23), minute.coerceIn(0, 59), true).show()
+                    }, hour.coerceIn(0, 23), minute.coerceIn(0, 59), use24).show()
                 }, enabled = enabled)
         }
         val labels = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

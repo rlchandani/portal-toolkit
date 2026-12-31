@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.ui.controlcenter
 
+import android.text.format.DateFormat
 import android.view.View
 import android.view.WindowManager
 import android.widget.TimePicker
@@ -56,6 +57,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.portalinstaller.data.ClockTime
 import org.hamcrest.Matcher
 import org.json.JSONArray
 import org.json.JSONObject
@@ -419,11 +421,12 @@ class ManagementWorkflowUiTest {
         compose.onNodeWithText("Save scenes").assertIsNotEnabled()
         assertTrue(saves.isEmpty())
         compose.onNodeWithContentDescription("Wednesday").scrollClick()
-        clickText("22:15")
+        val use24 = DateFormat.is24HourFormat(InstrumentationRegistry.getInstrumentation().targetContext)
+        clickText(ClockTime.text(22 * 60 + 15, use24))
         onView(isAssignableFrom(TimePicker::class.java)).inRoot(isDialog()).perform(setTime(6, 45))
         tapNativePositiveButton()
         compose.waitForIdle()
-        compose.onNodeWithText("06:45").assertExists()
+        compose.onNodeWithText(ClockTime.text(6 * 60 + 45, use24)).assertExists()
         clickText("Save scenes")
 
         val scene = saves.single().getJSONObject(0)

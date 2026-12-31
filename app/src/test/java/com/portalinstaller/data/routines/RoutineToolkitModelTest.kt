@@ -58,15 +58,15 @@ class RoutineToolkitModelTest {
 
     @Test fun validationCopy() {
         val others = listOf(morning)
-        assertEquals("Give the routine a name.", RoutineValidation.check(morning.copy(id = "r2", name = " "), others))
-        assertEquals("Add at least one card.", RoutineValidation.check(morning.copy(id = "r2", cards = emptyList()), others))
-        assertEquals("Every card needs a label.", RoutineValidation.check(morning.copy(id = "r2", cards = listOf(RoutineCard("c", "shirt", " "))), others))
-        assertEquals("Pick at least one day.", RoutineValidation.check(morning.copy(id = "r2", days = List(7) { false }), others))
-        assertEquals("“Ready by” must be after the start time.", RoutineValidation.check(morning.copy(id = "r2", end = 400), others))
-        assertEquals("Give it at least 5 minutes.", RoutineValidation.check(morning.copy(id = "r2", start = 600, end = 603), others))
-        assertEquals("Keep it under 3 hours.", RoutineValidation.check(morning.copy(id = "r2", start = 600, end = 790), others))
-        assertEquals("Overlaps School morning (7:15 AM to 7:55 AM).", RoutineValidation.check(morning.copy(id = "r2", name = "x"), others))
-        assertNull(RoutineValidation.check(morning, others))
+        assertEquals("Give the routine a name.", RoutineValidation.check(morning.copy(id = "r2", name = " "), others, false))
+        assertEquals("Add at least one card.", RoutineValidation.check(morning.copy(id = "r2", cards = emptyList()), others, false))
+        assertEquals("Every card needs a label.", RoutineValidation.check(morning.copy(id = "r2", cards = listOf(RoutineCard("c", "shirt", " "))), others, false))
+        assertEquals("Pick at least one day.", RoutineValidation.check(morning.copy(id = "r2", days = List(7) { false }), others, false))
+        assertEquals("“Ready by” must be after the start time.", RoutineValidation.check(morning.copy(id = "r2", end = 400), others, false))
+        assertEquals("Give it at least 5 minutes.", RoutineValidation.check(morning.copy(id = "r2", start = 600, end = 603), others, false))
+        assertEquals("Keep it under 3 hours.", RoutineValidation.check(morning.copy(id = "r2", start = 600, end = 790), others, false))
+        assertEquals("Overlaps School morning (7:15 AM to 7:55 AM).", RoutineValidation.check(morning.copy(id = "r2", name = "x"), others, false))
+        assertNull(RoutineValidation.check(morning, others, false))
     }
 
     @Test fun daysAndSkipHints() {
@@ -81,28 +81,39 @@ class RoutineToolkitModelTest {
 
     @Test fun phoneStatusFollowsWhatThePortalSent() {
         val room = "Family Area"
-        assertEquals("Next: Today, 7:15 AM", RoutineText.status(snapshot(), morning, room).text)
-        assertEquals("Next: Tomorrow, 7:15 AM", RoutineText.status(snapshot(minute = 500), morning, room).text)
+        assertEquals("Next: Today, 7:15 AM", RoutineText.status(snapshot(), morning, room, false).text)
+        assertEquals("Next: Tomorrow, 7:15 AM", RoutineText.status(snapshot(minute = 500), morning, room, false).text)
         val running = JSONArray().put(JSONObject().put("rid", "r1").put("status", "running").put("endedBy", JSONObject.NULL)
             .put("endedAt", JSONObject.NULL).put("deadline", 475).put("leftMin", 24).put("done", 2).put("total", 5))
-        val st = RoutineText.status(snapshot(today = running, minute = 451), morning, room)
+        val st = RoutineText.status(snapshot(today = running, minute = 451), morning, room, false)
         assertEquals(RoutineText.Kind.RUNNING, st.kind)
         assertEquals("On Family Area now, 2 of 5 done", st.text)
         val auto = JSONArray().put(JSONObject().put("rid", "r1").put("status", "closed").put("endedBy", "auto")
             .put("endedAt", 505).put("deadline", 475).put("leftMin", -30).put("done", 2).put("total", 5))
-        assertEquals("Closed itself at 8:25 AM, 2 of 5 done", RoutineText.status(snapshot(today = auto, minute = 506), morning, room).text)
+        assertEquals("Closed itself at 8:25 AM, 2 of 5 done", RoutineText.status(snapshot(today = auto, minute = 506), morning, room, false).text)
         val done = JSONArray().put(JSONObject().put("rid", "r1").put("status", "done").put("endedBy", "done")
             .put("endedAt", 461).put("deadline", 475).put("leftMin", 10).put("done", 5).put("total", 5))
-        assertEquals("Done today at 7:41 AM", RoutineText.status(snapshot(today = done, minute = 462), morning, room).text)
-        assertEquals("Off. It won’t start until you switch it on.", RoutineText.status(snapshot(), morning.copy(enabled = false), room).text)
-        assertEquals("Skipped today", RoutineText.status(snapshot(), morning.copy(skips = listOf("2026-11-09")), room).text)
-        assertEquals("Next: Monday, 7:15 AM", RoutineText.status(snapshot(day = mon + 4, minute = 600), morning, room).text)
+        assertEquals("Done today at 7:41 AM", RoutineText.status(snapshot(today = done, minute = 462), morning, room, false).text)
+        assertEquals("Off. It won’t start until you switch it on.", RoutineText.status(snapshot(), morning.copy(enabled = false), room, false).text)
+        assertEquals("Skipped today", RoutineText.status(snapshot(), morning.copy(skips = listOf("2026-11-09")), room, false).text)
+        assertEquals("Next: Monday, 7:15 AM", RoutineText.status(snapshot(day = mon + 4, minute = 600), morning, room, false).text)
     }
 
     @Test fun savedSnackbarCopy() {
-        assertEquals("Saved. Starts on Family Area today at 7:15 AM.", RoutineText.savedText(snapshot(), morning, "Family Area"))
-        assertEquals("Saved. School morning is off, so it won’t start.", RoutineText.savedText(snapshot(), morning.copy(enabled = false), "Family Area"))
-        assertEquals("Saved. Starts on Family Area tomorrow at 7:15 AM.", RoutineText.savedText(snapshot(minute = 600), morning, "Family Area"))
+        assertEquals("Saved. Starts on Family Area today at 7:15 AM.", RoutineText.savedText(snapshot(), morning, "Family Area", false))
+        assertEquals("Saved. School morning is off, so it won’t start.", RoutineText.savedText(snapshot(), morning.copy(enabled = false), "Family Area", false))
+        assertEquals("Saved. Starts on Family Area tomorrow at 7:15 AM.", RoutineText.savedText(snapshot(minute = 600), morning, "Family Area", false))
+    }
+
+    @Test fun aPhoneSetTo24Hours() {
+        val evening = morning.copy(start = 19 * 60, end = 19 * 60 + 40)
+        assertEquals("Next: Today, 19:00", RoutineText.status(snapshot(listOf(evening)), evening, "Den", true).text)
+        assertEquals("Saved. Starts on Den today at 19:00.", RoutineText.savedText(snapshot(listOf(evening)), evening, "Den", true))
+        assertEquals("Overlaps School morning (19:00 to 19:40).",
+            RoutineValidation.check(evening.copy(id = "r2", name = "x"), listOf(evening), true))
+        val done = JSONArray().put(JSONObject().put("rid", "r1").put("status", "done").put("endedBy", "done")
+            .put("endedAt", 19 * 60 + 5).put("deadline", 1180).put("leftMin", 10).put("done", 5).put("total", 5))
+        assertEquals("Done today at 19:05", RoutineText.status(snapshot(listOf(evening), done, minute = 1150), evening, "Den", true).text)
     }
 
     @Test fun usSchoolHolidaysAreLabelled() {

@@ -111,7 +111,6 @@ object RoutineDates {
     }
 
     fun clock12(min: Int): String { val m = Math.floorMod(min, 1440); return "${(m / 60 + 11) % 12 + 1}:%02d".format(m % 60) }
-    fun time12(min: Int) = clock12(min) + if (Math.floorMod(min, 1440) < 720) " AM" else " PM"
 }
 
 /** US school holidays for the Skip days list (labels only; nothing is skipped automatically). */

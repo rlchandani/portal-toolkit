@@ -48,9 +48,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.portalinstaller.data.list.HouseholdListController
+import com.portalinstaller.data.list.HouseholdListFormat
 import com.portalinstaller.data.list.HouseholdListRowText
 import com.portalinstaller.data.list.HouseholdListUiState
 import com.portalinstaller.data.list.StatusKind
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.viewmodel.HouseholdListViewModel
 
@@ -71,7 +73,8 @@ fun HouseholdListScreen(modifier: Modifier = Modifier, connected: Boolean = fals
 internal fun HouseholdListContent(state: HouseholdListUiState, controller: HouseholdListController, modifier: Modifier = Modifier,
                                   onPairAgain: (String) -> Unit = {}) {
     val snackbar = remember { SnackbarHostState() }
-    val rowText = remember { HouseholdListRowText() }
+    val use24 = rememberUse24Hours()
+    val rowText = remember(use24) { HouseholdListRowText(HouseholdListFormat(use24)) }
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
     var doneOpen by rememberSaveable { mutableStateOf(false) }
     val now = remember(state) { System.currentTimeMillis() }

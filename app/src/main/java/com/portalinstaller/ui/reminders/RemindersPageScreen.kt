@@ -42,6 +42,7 @@ import com.portalinstaller.data.reminders.ReminderCopy
 import com.portalinstaller.data.reminders.ReminderDraft
 import com.portalinstaller.data.reminders.RemindersRepository
 import com.portalinstaller.ui.chores.ConfirmRemoveDialog
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.EmptyMessage
 import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
@@ -78,6 +79,7 @@ fun RemindersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(state.notice?.seq) { state.notice?.let { snackbars.showSnackbar(it.text) } }
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
+    val use24 = rememberUse24Hours()
     val send: (ReminderCommand) -> Unit = { command -> scope.launch { if (repository.command(command)) editing = null } }
     val board = state.board
     val actions = ReminderActions(toggle = { send(ReminderCommand.toggle(it)) },
@@ -99,13 +101,13 @@ fun RemindersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
                     EmptyMessage("Set up your household first", "Reminders are locked with your household key. " +
                         "Open Settings and pair your Portals so they share it.")
                 }
-                else -> boardItems(board, now, zone, !state.sending, actions) { editing = ReminderDraft() }
+                else -> boardItems(board, now, zone, use24, !state.sending, actions) { editing = ReminderDraft() }
             }
         }
         SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
     }
     editing?.let { draft ->
-        board?.let { b -> ReminderEditorSheet(draft, b, now, zone, state.sending, onDismiss = { editing = null },
+        board?.let { b -> ReminderEditorSheet(draft, b, now, zone, use24, state.sending, onDismiss = { editing = null },
             onSave = { send(ReminderCommand.save(it)) }) }
     }
     deleting?.let { r ->
@@ -116,7 +118,7 @@ fun RemindersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     }
 }
 
-private fun LazyListScope.boardItems(board: ReminderBoard, now: Long, zone: ZoneId, enabled: Boolean,
+private fun LazyListScope.boardItems(board: ReminderBoard, now: Long, zone: ZoneId, use24: Boolean, enabled: Boolean,
                                      actions: ReminderActions, onAdd: () -> Unit) {
     item(key = "add") { Button(onClick = onAdd, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Add reminder") } }
     val open = board.open
@@ -125,10 +127,10 @@ private fun LazyListScope.boardItems(board: ReminderBoard, now: Long, zone: Zone
         EmptyMessage("No reminders yet", "Add one and it shows on every Portal${board.portal.takeIf { it.isNotEmpty() }?.let { ", like $it" }.orEmpty()}.")
     }
     if (open.isNotEmpty()) item(key = "open") {
-        ReminderListCard("To do", open, now, zone, enabled, actions.toggle, actions.edit, actions.delete)
+        ReminderListCard("To do", open, now, zone, use24, enabled, actions.toggle, actions.edit, actions.delete)
     }
     if (done.isNotEmpty()) item(key = "done") {
-        ReminderListCard("Done", done, now, zone, enabled, actions.toggle, actions.edit, actions.delete)
+        ReminderListCard("Done", done, now, zone, use24, enabled, actions.toggle, actions.edit, actions.delete)
     }
     if (board.privateCounts.isNotEmpty()) item(key = "private") { PrivateCountsCard(board.privateCounts) }
 }

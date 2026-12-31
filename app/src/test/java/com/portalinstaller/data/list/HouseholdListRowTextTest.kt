@@ -16,7 +16,7 @@ class HouseholdListRowTextTest {
     private val zone = ZoneId.of("America/Los_Angeles")
     private fun ms(h: Int, m: Int) = LocalDateTime.of(2026, 11, 7, h, m).atZone(zone).toInstant().toEpochMilli()
     private val now = ms(8, 4)
-    private val text = HouseholdListRowText(HouseholdListFormat(zone, Locale.US))
+    private val text = HouseholdListRowText(HouseholdListFormat(use24 = false, zone, Locale.US))
     private val eggs = ListItem("h1", "Eggs", false, 1.0, "Living Area", ms(6, 29), ms(6, 29))
 
     @Test fun rowMetaPrefersWaitingThenNoteThenWho() {

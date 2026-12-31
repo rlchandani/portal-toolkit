@@ -6,7 +6,6 @@
  */
 package com.portalinstaller.ui.guests
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.portalinstaller.data.guests.GuestDraft
 import com.portalinstaller.data.guests.GuestSnapshot
 import com.portalinstaller.data.guests.GuestStep
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.GroupCard
 
 /**
@@ -47,7 +46,7 @@ internal fun GuestSetup(
     var draft by remember(shown) { mutableStateOf(GuestDraft.from(shown)) }
     var chosen by rememberSaveable(target) { mutableStateOf(GuestStep.NETWORK) }
     var finished by rememberSaveable(target) { mutableStateOf(false) }
-    val use24 = DateFormat.is24HourFormat(LocalContext.current)
+    val use24 = rememberUse24Hours()
     // The password step vanishes when an open network is picked.
     val step = if (chosen in draft.steps) chosen else GuestStep.BASICS
     GuestPreviewCard(draft.preview(use24))

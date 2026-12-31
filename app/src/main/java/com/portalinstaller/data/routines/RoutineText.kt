@@ -6,6 +6,8 @@
  */
 package com.portalinstaller.data.routines
 
+import com.portalinstaller.data.ClockTime
+
 /** The prototype's editor validation, in its words. Null when [r] can be saved. */
 object RoutineValidation {
     const val NAME_MAX = 24
@@ -13,7 +15,7 @@ object RoutineValidation {
     const val MAX_CARDS = 8
     const val MAX_LEN = 180
 
-    fun check(r: Routine, routines: List<Routine>): String? {
+    fun check(r: Routine, routines: List<Routine>, use24: Boolean): String? {
         if (r.name.isBlank()) return "Give the routine a name."
         if (r.cards.isEmpty()) return "Add at least one card."
         if (r.cards.any { it.label.isBlank() }) return "Every card needs a label."
@@ -22,7 +24,7 @@ object RoutineValidation {
         if (r.end - r.start < 5) return "Give it at least 5 minutes."
         if (r.end - r.start > MAX_LEN) return "Keep it under 3 hours."
         val clash = routines.firstOrNull { o -> o.id != r.id && o.days.indices.any { o.days[it] && r.days[it] } && r.start < o.end && o.start < r.end }
-        if (clash != null) return "Overlaps ${clash.name} (${RoutineDates.time12(clash.start)} to ${RoutineDates.time12(clash.end)})."
+        if (clash != null) return "Overlaps ${clash.name} (${ClockTime.text(clash.start, use24)} to ${ClockTime.text(clash.end, use24)})."
         return null
     }
 }
@@ -71,9 +73,9 @@ object RoutineText {
         return null
     }
 
-    fun status(s: RoutineSnapshot, r: Routine, room: String): Status {
+    fun status(s: RoutineSnapshot, r: Routine, room: String, use24: Boolean): Status {
         s.today.firstOrNull { it.rid == r.id }?.let { run ->
-            val at = run.endedAt?.let(RoutineDates::time12) ?: ""
+            val at = run.endedAt?.let { ClockTime.text(it, use24) } ?: ""
             return when (run.status) {
                 "running" -> Status(Kind.RUNNING, "On $room now, ${run.done} of ${run.total} done", run)
                 "done" -> Status(Kind.DONE, "Done today at $at", run)
@@ -87,13 +89,13 @@ object RoutineText {
         if (!r.enabled) return Status(Kind.OFF, "Off. It won’t start until you switch it on.")
         if (RoutineDates.isoOf(s.day) in r.skips && s.minute < r.end) return Status(Kind.SKIP, "Skipped today")
         val n = next(s, r) ?: return Status(Kind.NONE, "Nothing scheduled in the next 2 weeks")
-        return Status(Kind.NEXT, "Next: ${n.label}, ${RoutineDates.time12(r.start)}")
+        return Status(Kind.NEXT, "Next: ${n.label}, ${ClockTime.text(r.start, use24)}")
     }
 
-    fun savedText(s: RoutineSnapshot, r: Routine, room: String): String {
+    fun savedText(s: RoutineSnapshot, r: Routine, room: String, use24: Boolean): String {
         if (!r.enabled) return "Saved. ${r.name} is off, so it won’t start."
         val n = next(s, r) ?: return "Saved."
         val whenText = if (n.label == "Today" || n.label == "Tomorrow") n.label.lowercase() else n.label
-        return "Saved. Starts on $room $whenText at ${RoutineDates.time12(r.start)}."
+        return "Saved. Starts on $room $whenText at ${ClockTime.text(r.start, use24)}."
     }
 }

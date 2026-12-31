@@ -11,7 +11,7 @@ enum class RowMetaKind { WAITING, NOTE, WHO }
 data class RowMeta(val kind: RowMetaKind, val text: String)
 
 /** The second line under each row and the who/when lines in an item's sheet (mock copy). */
-class HouseholdListRowText(private val format: HouseholdListFormat = HouseholdListFormat()) {
+class HouseholdListRowText(private val format: HouseholdListFormat) {
     fun meta(item: ListItem, waiting: Boolean, dismissed: Boolean, now: Long): RowMeta = when {
         waiting -> RowMeta(RowMetaKind.WAITING, "Waiting to send")
         item.note != null && !dismissed -> RowMeta(RowMetaKind.NOTE, item.note.text)

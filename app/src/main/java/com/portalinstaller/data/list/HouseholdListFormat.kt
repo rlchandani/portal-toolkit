@@ -11,9 +11,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** "just now" / "7:02 AM" / "yesterday" / "Thursday", and the longer "today 7:02 AM" form. */
-class HouseholdListFormat(private val zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()) {
-    private val time = DateTimeFormatter.ofPattern("h:mm a", locale)
+/** "just now" / "7:02 AM" / "yesterday" / "Thursday", and the longer "today 7:02 AM" form; "19:02" with [use24]. */
+class HouseholdListFormat(use24: Boolean, private val zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()) {
+    private val time = DateTimeFormatter.ofPattern(if (use24) "H:mm" else "h:mm a", locale)
     private val weekday = DateTimeFormatter.ofPattern("EEEE", locale)
 
     fun short(ms: Long, now: Long): String = when (daysAgo(ms, now)) {

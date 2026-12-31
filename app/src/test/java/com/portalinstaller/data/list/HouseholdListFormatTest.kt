@@ -16,7 +16,7 @@ class HouseholdListFormatTest {
     private val zone = ZoneId.of("America/Los_Angeles")
     private fun ms(day: Int, h: Int, m: Int) = LocalDateTime.of(2026, 11, day, h, m).atZone(zone).toInstant().toEpochMilli()
     private val now = ms(7, 8, 4) // Saturday 7 November 2026, 8:04
-    private val format = HouseholdListFormat(zone, Locale.US)
+    private val format = HouseholdListFormat(use24 = false, zone, Locale.US)
 
     @Test fun shortWhen() {
         assertEquals("just now", format.short(now - 20_000, now))
@@ -29,5 +29,12 @@ class HouseholdListFormatTest {
         assertEquals("today 7:02 AM", format.long(ms(7, 7, 2), now))
         assertEquals("yesterday 9:00 PM", format.long(ms(6, 21, 0), now))
         assertEquals("Thursday 9:00 AM", format.long(ms(5, 9, 0), now))
+    }
+
+    @Test fun aPhoneSetTo24Hours() {
+        val format24 = HouseholdListFormat(use24 = true, zone, Locale.US)
+        assertEquals("7:02", format24.short(ms(7, 7, 2), now))
+        assertEquals("yesterday 21:00", format24.long(ms(6, 21, 0), now))
+        assertEquals("Thursday 9:00", format24.long(ms(5, 9, 0), now))
     }
 }

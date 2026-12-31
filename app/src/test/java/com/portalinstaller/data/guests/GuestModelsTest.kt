@@ -115,10 +115,11 @@ class GuestModelsTest {
 
     @Test fun statusCopy() {
         val zone = ZoneOffset.UTC
-        assertEquals("Off", GuestCopy.status(active = false, untilMs = null, zone = zone))
-        assertEquals("On until you end it", GuestCopy.status(active = true, untilMs = null, zone = zone))
+        assertEquals("Off", GuestCopy.status(active = false, untilMs = null, use24 = true, zone = zone))
+        assertEquals("On until you end it", GuestCopy.status(active = true, untilMs = null, use24 = true, zone = zone))
         // 2026-11-08 11:00 UTC is a Sunday.
-        assertEquals("On until Sun 11:00", GuestCopy.status(true, 1_794_135_600_000L, zone))
+        assertEquals("On until Sun 11:00", GuestCopy.status(true, 1_794_135_600_000L, use24 = true, zone))
+        assertEquals("On until Sun 11:00 AM", GuestCopy.status(true, 1_794_135_600_000L, use24 = false, zone))
         assertEquals("Saved on Kitchen and Hall.", GuestCopy.done("Saved", listOf("Kitchen", "Hall"), emptyList()))
         assertEquals("Saved on Kitchen. Couldn’t reach Hall.", GuestCopy.done("Saved", listOf("Kitchen"), listOf("Hall")))
         assertEquals("Couldn’t reach Kitchen, Hall and Den.", GuestCopy.done("Saved", emptyList(), listOf("Kitchen", "Hall", "Den")))

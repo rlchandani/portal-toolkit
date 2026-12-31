@@ -32,10 +32,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.portalinstaller.data.ClockTime
 import com.portalinstaller.data.routines.RoutineDates
 import com.portalinstaller.data.routines.RoutineDraft
 import com.portalinstaller.data.routines.RoutineText
 import com.portalinstaller.data.routines.RoutineValidation
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.viewmodel.RoutinesController
 import kotlin.math.roundToInt
 
@@ -51,7 +53,8 @@ internal fun RoutineEditor(controller: RoutinesController, room: String, draft: 
     val state by controller.state.collectAsState()
     val r = draft.routine
     val others = state.snapshot?.routines.orEmpty()
-    val invalid = RoutineValidation.check(r, others)
+    val use24 = rememberUse24Hours()
+    val invalid = RoutineValidation.check(r, others, use24)
     var sheet by remember { mutableStateOf(EditorSheet.NONE) }
     var pickIndex by remember { mutableStateOf<Int?>(null) } // null = new card
     var discardAsk by remember { mutableStateOf(false) }
@@ -79,8 +82,8 @@ internal fun RoutineEditor(controller: RoutinesController, room: String, draft: 
                 onMoved = { label, to -> controller.showSnack("Moved $label to position ${to + 1}") })
             Label("Time")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TimeTile("Starts", r.start, Modifier.weight(1f)) { sheet = EditorSheet.START }
-                TimeTile("Ready by", r.end, Modifier.weight(1f)) { sheet = EditorSheet.END }
+                TimeTile("Starts", r.start, use24, Modifier.weight(1f)) { sheet = EditorSheet.START }
+                TimeTile("Ready by", r.end, use24, Modifier.weight(1f)) { sheet = EditorSheet.END }
             }
             Label("Days")
             DayChips(r.days) { onChange(draft.toggleDay(it)) }
@@ -106,7 +109,7 @@ internal fun RoutineEditor(controller: RoutinesController, room: String, draft: 
             if (invalid != null && state.failure == null) Text("ⓘ $invalid", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { controller.save(draft) { ok -> if (ok) onDone() } }, enabled = invalid == null && !state.sending,
+            Button(onClick = { controller.save(draft, use24) { ok -> if (ok) onDone() } }, enabled = invalid == null && !state.sending,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(when { state.sending -> "Sending to $room…"; state.failure != null -> "Try again"; else -> "Save to $room" })
             }
@@ -127,11 +130,11 @@ internal fun RoutineEditor(controller: RoutinesController, room: String, draft: 
                 onChange(pickIndex?.let { draft.updateCard(it, pic, label) } ?: draft.addCard(pic, label)); sheet = EditorSheet.NONE
             })
         EditorSheet.START, EditorSheet.END -> TimeSheet(if (sheet == EditorSheet.START) "Starts at" else "Ready by",
-            if (sheet == EditorSheet.START) r.start else r.end, onDismiss = { sheet = EditorSheet.NONE }) { v ->
+            if (sheet == EditorSheet.START) r.start else r.end, use24, onDismiss = { sheet = EditorSheet.NONE }) { v ->
             onChange(if (sheet == EditorSheet.START) draft.withStart(v) else draft.withEnd(v)); sheet = EditorSheet.NONE
         }
         EditorSheet.SKIP -> SkipDaysSheet(r, state.snapshot?.day ?: 0, room, onToggle = { onChange(draft.toggleSkip(it)) }) { sheet = EditorSheet.NONE }
-        EditorSheet.PREVIEW -> PreviewSheet(r, room, state.sending, onTry = { controller.preview(r); sheet = EditorSheet.NONE }) { sheet = EditorSheet.NONE }
+        EditorSheet.PREVIEW -> PreviewSheet(r, room, use24, state.sending, onTry = { controller.preview(r); sheet = EditorSheet.NONE }) { sheet = EditorSheet.NONE }
         EditorSheet.NONE -> {}
     }
     if (discardAsk) ConfirmDialog("Discard changes?", "Your edits to this routine won’t be saved.", "Keep editing", "Discard",
@@ -211,11 +214,11 @@ private fun CardList(draft: RoutineDraft, onChange: (RoutineDraft) -> Unit, onPi
 }
 
 @Composable
-private fun TimeTile(label: String, min: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun TimeTile(label: String, min: Int, use24: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Card(modifier.clickable(onClick = onClick), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(RoutineDates.time12(min), style = MaterialTheme.typography.headlineMedium)
+            Text(ClockTime.text(min, use24), style = MaterialTheme.typography.headlineMedium)
         }
     }
 }

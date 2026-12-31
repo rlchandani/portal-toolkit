@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.portalinstaller.data.ClockTime
 import com.portalinstaller.data.routines.Routine
 import com.portalinstaller.data.routines.RoutineCard
 import com.portalinstaller.data.routines.RoutineDates
@@ -87,19 +88,19 @@ internal fun PicturePickerSheet(initial: RoutineCard?, fallbackPic: String, onDi
     }
 }
 
-/** Hour and 5-minute steppers with AM/PM, as in the prototype. */
+/** Hour and 5-minute steppers with AM/PM, as in the prototype; without AM/PM on a phone set to 24 hours. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeSheet(title: String, initial: Int, onDismiss: () -> Unit, onOk: (Int) -> Unit) {
+internal fun TimeSheet(title: String, initial: Int, use24: Boolean, onDismiss: () -> Unit, onOk: (Int) -> Unit) {
     var v by remember { mutableIntStateOf(initial) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 16.dp)) {
-                Stepper("${(v / 60 + 11) % 12 + 1}", "hour", { v = RoutineDraft.stepTime(v, 60) }) { v = RoutineDraft.stepTime(v, -60) }
+                Stepper("${if (use24) v / 60 else (v / 60 + 11) % 12 + 1}", "hour", { v = RoutineDraft.stepTime(v, 60) }) { v = RoutineDraft.stepTime(v, -60) }
                 Text(":", fontSize = 48.sp)
                 Stepper("%02d".format(v % 60), "5 minutes", { v = RoutineDraft.stepTime(v, 5) }) { v = RoutineDraft.stepTime(v, -5) }
-                Column {
+                if (!use24) Column {
                     FilterChip(v < 720, { v = RoutineDraft.setPm(v, false) }, { Text("AM") })
                     FilterChip(v >= 720, { v = RoutineDraft.setPm(v, true) }, { Text("PM") })
                 }
@@ -154,11 +155,11 @@ internal fun SkipDaysSheet(r: Routine, today: Int, room: String, onToggle: (Stri
 /** A mini Portal on the phone, plus "Try it on <room>" for 90 s (ticks aren't saved). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PreviewSheet(r: Routine, room: String, sending: Boolean, onTry: () -> Unit, onDismiss: () -> Unit) {
+internal fun PreviewSheet(r: Routine, room: String, use24: Boolean, sending: Boolean, onTry: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text("Preview", style = MaterialTheme.typography.titleLarge)
-            Text("How $room will look at ${RoutineDates.time12(r.start)}.", style = MaterialTheme.typography.bodyMedium,
+            Text("How $room will look at ${ClockTime.text(r.start, use24)}.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val bg = Color(0xFF14161B)
             Column(Modifier.padding(vertical = 16.dp).fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(16.dp)).background(bg).padding(10.dp)) {

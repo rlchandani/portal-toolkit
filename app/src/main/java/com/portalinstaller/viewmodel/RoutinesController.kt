@@ -136,10 +136,11 @@ class RoutinesController(
 
     private fun failed(code: String, f: RoutineFailure) = synchronized(lock) { mutable.value = mutable.value.copy(failure = f) }
 
-    fun save(draft: RoutineDraft, onDone: (Boolean) -> Unit): Job {
+    /** [use24] is only for the words shown afterwards; the Portal gets minutes of the day. */
+    fun save(draft: RoutineDraft, use24: Boolean, onDone: (Boolean) -> Unit): Job {
         val r = draft.routine
         return write(JSONObject().put("action", "upsert").put("routine", RoutineWire.routineJson(r)), withRev = true,
-            onOk = { snap -> snap?.let { showSnack(RoutineText.savedText(it, r, room())) } ?: showSnack("Saved."); onDone(true) },
+            onOk = { snap -> snap?.let { showSnack(RoutineText.savedText(it, r, room(), use24)) } ?: showSnack("Saved."); onDone(true) },
             onFail = { code, f -> failed(code, f); onDone(false) })
     }
 

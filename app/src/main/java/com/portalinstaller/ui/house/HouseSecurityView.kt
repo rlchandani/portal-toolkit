@@ -48,7 +48,7 @@ import com.portalinstaller.data.house.HouseSecurity
  * home, then every lock, garage, door, window, hazard, motion and tamper sensor grouped, attention
  * first, with inline Close / Lock. Disarming asks for the code (or the phone's confirm).
  */
-internal fun LazyListScope.houseSecurity(sec: HouseSecurity, enabled: Boolean, onMode: (HouseAlarm, String) -> Unit,
+internal fun LazyListScope.houseSecurity(sec: HouseSecurity, enabled: Boolean, use24: Boolean, onMode: (HouseAlarm, String) -> Unit,
                                           onRowAction: (HouseSecItem) -> Unit) {
     sec.alarm?.let { alarm -> item(key = "alarm") { AlarmCard(alarm, sec.readinessTitle, enabled, onMode) } }
     if (sec.alarm == null && sec.readinessTitle.isNotBlank()) item(key = "ready") { HouseCard { Text(sec.readinessTitle) } }
@@ -72,7 +72,7 @@ internal fun LazyListScope.houseSecurity(sec: HouseSecurity, enabled: Boolean, o
         }
     }
     if (sec.sections.isNotEmpty()) item(key = "sensors") { HouseSection("Sensors") }
-    items(sec.sections, key = { "sec:${it.group}" }) { s -> SectionCard(s, enabled, onRowAction) }
+    items(sec.sections, key = { "sec:${it.group}" }) { s -> SectionCard(s, enabled, use24, onRowAction) }
 }
 
 @Composable
@@ -99,7 +99,7 @@ private fun AlarmCard(alarm: HouseAlarm, readiness: String, enabled: Boolean, on
 }
 
 @Composable
-private fun SectionCard(s: HouseSecSection, enabled: Boolean, onRowAction: (HouseSecItem) -> Unit) {
+private fun SectionCard(s: HouseSecSection, enabled: Boolean, use24: Boolean, onRowAction: (HouseSecItem) -> Unit) {
     val c = houseColors
     var open by rememberSaveable(s.group) { mutableStateOf(s.ok == false) }
     Box(Modifier.padding(bottom = 12.dp)) {
@@ -115,20 +115,20 @@ private fun SectionCard(s: HouseSecSection, enabled: Boolean, onRowAction: (Hous
                     Text(s.tag, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         color = when (s.ok) { true -> c.green; false -> c.amber; null -> MaterialTheme.colorScheme.onSurfaceVariant })
                 }
-                if (open) s.items.forEach { i -> SensorRow(i, enabled, onRowAction) }
+                if (open) s.items.forEach { i -> SensorRow(i, enabled, use24, onRowAction) }
             }
         }
     }
 }
 
 @Composable
-private fun SensorRow(i: HouseSecItem, enabled: Boolean, onRowAction: (HouseSecItem) -> Unit) {
+private fun SensorRow(i: HouseSecItem, enabled: Boolean, use24: Boolean, onRowAction: (HouseSecItem) -> Unit) {
     val c = houseColors
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
             Text(i.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(i.area, i.state, HouseTime.since(i.since)).joinToString(" · "), fontSize = 12.sp,
+            Text(listOfNotNull(i.area, i.state, HouseTime.since(i.since, use24)).joinToString(" · "), fontSize = 12.sp,
                 color = if (i.attention) c.amber else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when (i.action) {

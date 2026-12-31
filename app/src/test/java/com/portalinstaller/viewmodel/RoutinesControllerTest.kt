@@ -35,7 +35,7 @@ class RoutinesControllerTest {
         c.updateSession("a:1", true)
         c.refresh(); runCurrent()
         var saved: Boolean? = null
-        c.save(RoutineDraft.new(morning)) { saved = it }
+        c.save(RoutineDraft.new(morning), use24 = false) { saved = it }
         runCurrent()
         assertEquals("upsert", sent.single().getString("action"))
         assertEquals(3L, sent.single().getLong("expectedRev"))
@@ -52,7 +52,7 @@ class RoutinesControllerTest {
         val c = RoutinesController(backgroundScope, read = { snap(3) }, send = { _, _ -> CompletableDeferred<JSONObject?>().await() }, room = { "Family Area" })
         c.updateSession("a:1", true); c.refresh(); runCurrent()
         var saved: Boolean? = null
-        c.save(RoutineDraft.new(morning)) { saved = it }
+        c.save(RoutineDraft.new(morning), use24 = false) { saved = it }
         advanceTimeBy(RoutinesController.ACK_TIMEOUT_MS + 1); runCurrent()
         assertEquals(false, saved)
         assertEquals("Not sent to Family Area", c.state.value.failure?.title)
@@ -63,7 +63,7 @@ class RoutinesControllerTest {
         val c = RoutinesController(backgroundScope, read = { snap(3) },
             send = { _, _ -> throw CompanionException(CompanionError("storage_full", "x", 507)) }, room = { "Family Area" })
         c.updateSession("a:1", true); c.refresh(); runCurrent()
-        c.save(RoutineDraft.new(morning)) {}; runCurrent()
+        c.save(RoutineDraft.new(morning), use24 = false) {}; runCurrent()
         assertEquals("Family Area couldn’t save it", c.state.value.failure?.title)
         assertEquals("Its storage is full. Free up space in Portal Settings › Storage, then try again.", c.state.value.failure?.body)
     }
@@ -73,7 +73,7 @@ class RoutinesControllerTest {
         val c = RoutinesController(backgroundScope, read = { snap(rev) },
             send = { _, _ -> rev = 5; throw CompanionException(CompanionError("stale_revision", "x", 409)) }, room = { "Family Area" })
         c.updateSession("a:1", true); c.refresh(); runCurrent()
-        c.save(RoutineDraft.new(morning)) {}; runCurrent()
+        c.save(RoutineDraft.new(morning), use24 = false) {}; runCurrent()
         assertEquals(5L, c.state.value.snapshot?.rev)
         assertEquals("Changed on Family Area", c.state.value.failure?.title)
     }
@@ -81,7 +81,7 @@ class RoutinesControllerTest {
     @Test fun offlinePhoneIsReportedAsSuch() = runTest {
         val c = RoutinesController(backgroundScope, read = { snap(3) }, send = { _, _ -> throw IOException("no route") }, room = { "Family Area" })
         c.updateSession("a:1", false)
-        c.save(RoutineDraft.new(morning)) {}; runCurrent()
+        c.save(RoutineDraft.new(morning), use24 = false) {}; runCurrent()
         assertEquals("Your phone is offline", c.state.value.failure?.title)
     }
 

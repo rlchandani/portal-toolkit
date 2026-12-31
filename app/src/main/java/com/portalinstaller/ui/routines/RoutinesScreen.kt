@@ -24,12 +24,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.portalinstaller.data.ClockTime
 import com.portalinstaller.data.routines.Routine
-import com.portalinstaller.data.routines.RoutineDates
 import com.portalinstaller.data.routines.RoutineDraft
 import com.portalinstaller.data.routines.RoutineSnapshot
 import com.portalinstaller.data.routines.RoutineTemplates
 import com.portalinstaller.data.routines.RoutineText
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.viewmodel.RoutinesController
 import kotlinx.coroutines.delay
 
@@ -54,6 +55,7 @@ fun RoutinesScreen(controller: RoutinesController, room: String, onBack: () -> U
     var editing by remember { mutableStateOf<RoutineDraft?>(null) }
     var closeAsk by rememberSaveable { mutableStateOf<String?>(null) }
     val snapshot = state.snapshot
+    val use24 = rememberUse24Hours()
     editing?.let { draft ->
         RoutineEditor(controller, room, draft, onChange = { editing = it }, onDone = { editing = null })
         return
@@ -72,7 +74,7 @@ fun RoutinesScreen(controller: RoutinesController, room: String, onBack: () -> U
                     Text("Picture cards on $room, ticked off by tapping.", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
                     snapshot.routines.sortedBy { it.start }.forEach { r ->
-                        RoutineListCard(r, snapshot, room, state.pendingToggle == r.id,
+                        RoutineListCard(r, snapshot, room, use24, state.pendingToggle == r.id,
                             onEdit = { editing = RoutineDraft.edit(r) }, onToggle = { controller.toggle(r.id) },
                             onClose = { closeAsk = r.id })
                         Spacer(Modifier.height(12.dp))
@@ -137,9 +139,9 @@ internal fun PictureStrip(r: Routine, size: androidx.compose.ui.unit.Dp = 36.dp)
 }
 
 @Composable
-private fun RoutineListCard(r: Routine, s: RoutineSnapshot, room: String, pending: Boolean,
+private fun RoutineListCard(r: Routine, s: RoutineSnapshot, room: String, use24: Boolean, pending: Boolean,
                             onEdit: () -> Unit, onToggle: () -> Unit, onClose: () -> Unit) {
-    val st = RoutineText.status(s, r, room)
+    val st = RoutineText.status(s, r, room, use24)
     val kids = r.kids.mapNotNull { id -> s.kids.firstOrNull { it.id == id }?.name }
     Card(Modifier.fillMaxWidth().clickable(onClick = onEdit), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -147,7 +149,7 @@ private fun RoutineListCard(r: Routine, s: RoutineSnapshot, room: String, pendin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(r.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${RoutineText.daysText(r.days)}, ${RoutineDates.time12(r.start)} to ${RoutineDates.time12(r.end)}" +
+                    Text("${RoutineText.daysText(r.days)}, ${ClockTime.text(r.start, use24)} to ${ClockTime.text(r.end, use24)}" +
                         (if (kids.isEmpty()) "" else " · ${kids.joinToString(" and ")}"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -174,9 +176,10 @@ private fun RoutineListCard(r: Routine, s: RoutineSnapshot, room: String, pendin
 fun RoutinesHomeCards(controller: RoutinesController, room: String, onOpen: () -> Unit) {
     val state by controller.state.collectAsState()
     RoutinesLiveRefresh(controller)
+    val use24 = rememberUse24Hours()
     val s = state.snapshot ?: return
     var closeAsk by remember { mutableStateOf<Routine?>(null) }
-    val statuses = s.routines.map { it to RoutineText.status(s, it, room) }
+    val statuses = s.routines.map { it to RoutineText.status(s, it, room, use24) }
     statuses.firstOrNull { it.second.kind == RoutineText.Kind.RUNNING }?.let { (r, st) ->
         Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

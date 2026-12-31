@@ -10,7 +10,6 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.net.Uri
 import android.provider.ContactsContract
-import android.text.format.DateFormat
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +44,7 @@ import com.portalinstaller.data.guests.GuestCard
 import com.portalinstaller.data.guests.GuestCheckout
 import com.portalinstaller.data.guests.GuestDoorCode
 import com.portalinstaller.data.guests.GuestDraft
+import com.portalinstaller.ui.common.rememberUse24Hours
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,7 +63,7 @@ internal fun GuestBasicsStep(draft: GuestDraft, onChange: (GuestDraft) -> Unit) 
 @Composable
 private fun GuestCheckoutChoice(value: String, onChange: (String) -> Unit) {
     val context = LocalContext.current
-    val use24 = DateFormat.is24HourFormat(context)
+    val use24 = rememberUse24Hours()
     val custom = value.isNotEmpty() && value !in GuestCheckout.PRESETS
     GuestLabel("Check-out")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

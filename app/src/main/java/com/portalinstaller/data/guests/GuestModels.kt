@@ -151,11 +151,11 @@ object GuestWire {
 }
 
 object GuestCopy {
-    fun status(active: Boolean, untilMs: Long?, zone: ZoneId = ZoneId.systemDefault()): String = when {
+    fun status(active: Boolean, untilMs: Long?, use24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String = when {
         !active -> "Off"
         untilMs == null -> "On until you end it"
         else -> "On until " + Instant.ofEpochMilli(untilMs).atZone(zone)
-            .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH))
+            .format(DateTimeFormatter.ofPattern(if (use24) "EEE H:mm" else "EEE h:mm a", Locale.ENGLISH))
     }
 
     /** "Saved on Kitchen. Couldn’t reach Hall." */

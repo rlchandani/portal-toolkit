@@ -146,19 +146,29 @@ class ReminderCommandsTest {
 
     @Test fun dueCopyReadsNaturally() {
         val now = at(2026, 11, 19, 10)
-        assertEquals("6 pm", ReminderCopy.due(at(2026, 11, 19, 18), now, zone))
-        assertEquals("Tomorrow 9 am", ReminderCopy.due(at(2026, 11, 20, 9), now, zone))
-        assertEquals("Yesterday 6:30 pm", ReminderCopy.due(at(2026, 11, 18, 18, 30), now, zone))
-        assertEquals("Mon 12 pm", ReminderCopy.due(at(2026, 11, 23, 12), now, zone))
-        assertEquals("12 Dec 12 am", ReminderCopy.due(at(2026, 12, 12, 0), now, zone))
-        assertEquals("9:05 am", ReminderCopy.time(LocalTime.of(9, 5)))
+        assertEquals("6 pm", ReminderCopy.due(at(2026, 11, 19, 18), now, zone, false))
+        assertEquals("Tomorrow 9 am", ReminderCopy.due(at(2026, 11, 20, 9), now, zone, false))
+        assertEquals("Yesterday 6:30 pm", ReminderCopy.due(at(2026, 11, 18, 18, 30), now, zone, false))
+        assertEquals("Mon 12 pm", ReminderCopy.due(at(2026, 11, 23, 12), now, zone, false))
+        assertEquals("12 Dec 12 am", ReminderCopy.due(at(2026, 12, 12, 0), now, zone, false))
+        assertEquals("9:05 am", ReminderCopy.time(LocalTime.of(9, 5), use24 = false))
+    }
+
+    @Test fun dueCopyFollowsAPhoneSetTo24Hours() {
+        val now = at(2026, 11, 19, 10)
+        assertEquals("18:00", ReminderCopy.due(at(2026, 11, 19, 18), now, zone, true))
+        assertEquals("Tomorrow 9:00", ReminderCopy.due(at(2026, 11, 20, 9), now, zone, true))
+        assertEquals("Mon 12:00", ReminderCopy.due(at(2026, 11, 23, 12), now, zone, true))
+        assertEquals("12 Dec 0:00", ReminderCopy.due(at(2026, 12, 12, 0), now, zone, true))
+        assertEquals("For Maya · 18:30 · by Phone",
+            ReminderCopy.line(Reminder("r1", "Vet", "p_maya", "Maya", at(2026, 11, 19, 18, 30), by = "Phone"), now, zone, true))
     }
 
     @Test fun rowLineAndPrivateLine() {
         val now = at(2026, 11, 19, 10)
         val r = Reminder("r1", "Vet", "p_maya", "Maya", at(2026, 11, 19, 18), by = "Phone")
-        assertEquals("For Maya · 6 pm · by Phone", ReminderCopy.line(r, now, zone))
-        assertEquals("For Home", ReminderCopy.line(Reminder("r2", "Bins"), now, zone))
+        assertEquals("For Maya · 6 pm · by Phone", ReminderCopy.line(r, now, zone, false))
+        assertEquals("For Home", ReminderCopy.line(Reminder("r2", "Bins"), now, zone, false))
         assertEquals("🔒 2 private for Maya — only on Maya’s Home", ReminderCopy.privateLine("Maya", 2))
         assertFalse(ReminderCopy.overdue(r, now))
         assertTrue(ReminderCopy.overdue(r, at(2026, 11, 19, 19)))

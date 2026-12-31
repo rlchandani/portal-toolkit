@@ -40,6 +40,7 @@ import com.portalinstaller.data.house.HouseStatus
 import com.portalinstaller.data.house.HouseStatusRules
 import com.portalinstaller.data.house.HouseUiState
 import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.PairAgainCard
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,6 +69,7 @@ fun HouseScreen(modifier: Modifier = Modifier, cameras: Int = 0, onPairAgain: (S
     var device by rememberSaveable(cameras) { mutableStateOf<String?>(null) }
     var camera by rememberSaveable(cameras) { mutableStateOf<String?>(null) }
     val snackbars = remember { SnackbarHostState() }
+    val use24 = rememberUse24Hours()
     HousePolling(repository, controller, if (view == HouseView.TESLA) "tesla" else null)
     LaunchedEffect(state.notice?.seq) { state.notice?.let { snackbars.showSnackbar(it.text) } }
     val s = state.snapshot
@@ -78,13 +80,13 @@ fun HouseScreen(modifier: Modifier = Modifier, cameras: Int = 0, onPairAgain: (S
         Column(Modifier.fillMaxSize()) {
             HouseHeader(title(view, s), s?.security?.people.orEmpty(), chips(s, alerts.size), view) { view = it }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
-                statusItems(status, s, state, onPairAgain) { controller.wake.trySend(Unit) }
+                statusItems(status, s, state, use24, onPairAgain) { controller.wake.trySend(Unit) }
                 if (s != null && status != HouseStatus.LOADING) when (view) {
                     HouseView.MAP -> mapItems(state, s, floor, lens, enabled, controller, { floor = it }, { lens = it }, { room = it })
                     HouseView.TESLA -> houseTesla(s.tesla, enabled, { controller.send(HouseAct.car(it)) }, { controller.send(HouseAct.carLimit(it)) })
                     HouseView.ALERTS -> houseAlerts(alerts, enabled, onFix = { a -> fix(s, a.act, a.actEntity)?.let(controller::send) },
                         onHide = { repository.hide(it.id) }, onRoom = { room = it })
-                    HouseView.SECURITY -> houseSecurity(s.security, enabled, { panel, mode -> controller.send(HouseAct.alarm(panel, mode)) },
+                    HouseView.SECURITY -> houseSecurity(s.security, enabled, use24, { panel, mode -> controller.send(HouseAct.alarm(panel, mode)) },
                         { item -> item.action?.let { fix(s, it, item.id) }?.let(controller::send) })
                     HouseView.CAMERAS -> houseCameras(s.cameras, repository) { camera = it }
                 }
@@ -112,7 +114,7 @@ private fun HouseOverlays(s: HouseSnapshot, state: HouseUiState, repository: Hou
     }
 }
 
-private fun LazyListScope.statusItems(status: HouseStatus, s: HouseSnapshot?, state: HouseUiState, onPairAgain: (String) -> Unit,
+private fun LazyListScope.statusItems(status: HouseStatus, s: HouseSnapshot?, state: HouseUiState, use24: Boolean, onPairAgain: (String) -> Unit,
                                       onRetry: () -> Unit) {
     val again = state.pairAgain
     if (status == HouseStatus.PAIRING_ENDED && again != null) {
@@ -122,7 +124,7 @@ private fun LazyListScope.statusItems(status: HouseStatus, s: HouseSnapshot?, st
         return
     }
     val portal = s?.portal ?: state.via.orEmpty()
-    val lastLive = s?.conn?.lastLiveAt?.takeIf { it > 0 }?.let(HouseTime::clock)
+    val lastLive = s?.conn?.lastLiveAt?.takeIf { it > 0 }?.let { HouseTime.clock(it, use24) }
     when {
         s == null || status in FULL_SCREEN -> item(key = "state") {
             HouseStateCard(status, portal, s?.conn?.step.orEmpty(), onRetry)

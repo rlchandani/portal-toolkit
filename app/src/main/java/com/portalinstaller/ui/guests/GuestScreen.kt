@@ -33,6 +33,7 @@ import com.portalinstaller.data.guests.GuestRepository
 import com.portalinstaller.data.guests.GuestRoom
 import com.portalinstaller.data.guests.GuestStart
 import com.portalinstaller.data.guests.GuestState
+import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.EmptyMessage
 import com.portalinstaller.ui.controlcenter.GroupCard
 import com.portalinstaller.ui.controlcenter.PageSections
@@ -90,11 +91,12 @@ fun GuestScreen(repository: GuestRepository, modifier: Modifier = Modifier) {
 private fun GuestModeCard(state: GuestState, onStart: (GuestStart) -> Unit, onEnd: () -> Unit) {
     val online = state.targets.filter { it.online }
     val anyOn = online.any { it.snapshot?.active == true }
+    val use24 = rememberUse24Hours()
     GroupCard {
         Text("Guest mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         online.forEach { room ->
             val s = room.snapshot ?: return@forEach
-            Text("${room.name}: ${GuestCopy.status(s.active, s.untilMs)}", style = MaterialTheme.typography.bodyMedium,
+            Text("${room.name}: ${GuestCopy.status(s.active, s.untilMs, use24)}", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (online.any { it.snapshot?.ready == false }) {

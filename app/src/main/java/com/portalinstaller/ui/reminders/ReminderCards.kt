@@ -42,16 +42,16 @@ private val MinTouch = 48.dp
 
 /** A titled list of reminders: tick to finish (or bring back), tap to edit, ⋯ to delete. */
 @Composable
-internal fun ReminderListCard(title: String, items: List<Reminder>, nowMs: Long, zone: ZoneId, enabled: Boolean,
+internal fun ReminderListCard(title: String, items: List<Reminder>, nowMs: Long, zone: ZoneId, use24: Boolean, enabled: Boolean,
                               onToggle: (Reminder) -> Unit, onEdit: (Reminder) -> Unit, onDelete: (Reminder) -> Unit) {
     GroupCard {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        items.forEach { r -> ReminderRow(r, nowMs, zone, enabled, onToggle, onEdit, onDelete) }
+        items.forEach { r -> ReminderRow(r, nowMs, zone, use24, enabled, onToggle, onEdit, onDelete) }
     }
 }
 
 @Composable
-private fun ReminderRow(r: Reminder, nowMs: Long, zone: ZoneId, enabled: Boolean,
+private fun ReminderRow(r: Reminder, nowMs: Long, zone: ZoneId, use24: Boolean, enabled: Boolean,
                         onToggle: (Reminder) -> Unit, onEdit: (Reminder) -> Unit, onDelete: (Reminder) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val late = ReminderCopy.overdue(r, nowMs)
@@ -63,7 +63,7 @@ private fun ReminderRow(r: Reminder, nowMs: Long, zone: ZoneId, enabled: Boolean
             Text(r.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (r.done) muted else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (r.done) TextDecoration.LineThrough else null)
-            Text(ReminderCopy.line(r, nowMs, zone), style = MaterialTheme.typography.bodySmall,
+            Text(ReminderCopy.line(r, nowMs, zone, use24), style = MaterialTheme.typography.bodySmall,
                 color = if (late) MaterialTheme.colorScheme.error else muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RowMenu(r, enabled, onEdit, onDelete)

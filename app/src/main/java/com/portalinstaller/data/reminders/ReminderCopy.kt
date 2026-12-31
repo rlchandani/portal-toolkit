@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.reminders
 
+import com.portalinstaller.data.ClockTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -20,6 +21,7 @@ object ReminderCopy {
     const val OFFLINE = "Couldn’t reach your Portals. Check that this phone is on home Wi-Fi."
     private const val WEEK_DAYS = 6
     private const val NOON = 12
+    private const val MINUTES = 60
 
     /** Every code the Portal's `/remote/reminders` can answer. */
     fun refused(code: String): String = when (code) {
@@ -37,22 +39,22 @@ object ReminderCopy {
         else -> "The Portal couldn’t do that. Try again."
     }
 
-    /** "For Maya · 6 pm · by Phone". */
-    fun line(r: Reminder, nowMs: Long, zone: ZoneId): String = listOfNotNull(
+    /** "For Maya · 6 pm · by Phone". [use24]: the phone shows 24 hours. */
+    fun line(r: Reminder, nowMs: Long, zone: ZoneId, use24: Boolean): String = listOfNotNull(
         "For ${r.forName}",
-        r.due.takeIf { it > 0 }?.let { due(it, nowMs, zone) },
+        r.due.takeIf { it > 0 }?.let { due(it, nowMs, zone, use24) },
         r.by.takeIf { it.isNotEmpty() }?.let { "by $it" },
     ).joinToString(" · ")
 
     /** "🔒 2 private for Maya — only on Maya’s Home". */
     fun privateLine(name: String, count: Int): String = "🔒 $count private for $name — only on $name’s Home"
 
-    /** "6 pm" today, "Tomorrow 9 am", "Fri 6:30 pm" this week, otherwise "12 Dec 6 pm". */
-    fun due(dueMs: Long, nowMs: Long, zone: ZoneId): String {
+    /** "6 pm" today, "Tomorrow 9 am", "Fri 6:30 pm" this week, otherwise "12 Dec 6 pm" (or "18:00"). */
+    fun due(dueMs: Long, nowMs: Long, zone: ZoneId, use24: Boolean): String {
         val at = Instant.ofEpochMilli(dueMs).atZone(zone)
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val days = at.toLocalDate().toEpochDay() - today.toEpochDay()
-        val time = time(at.toLocalTime())
+        val time = time(at.toLocalTime(), use24)
         return when {
             days == 0L -> time
             days == 1L -> "Tomorrow $time"
@@ -62,8 +64,9 @@ object ReminderCopy {
         }
     }
 
-    /** "6 pm", "6:30 pm", "12 am". */
-    fun time(t: LocalTime): String {
+    /** "6 pm", "6:30 pm", "12 am", or "18:00", "18:30", "0:00". */
+    fun time(t: LocalTime, use24: Boolean): String {
+        if (use24) return ClockTime.text(t.hour * MINUTES + t.minute, use24 = true)
         val hour = (t.hour % NOON).let { if (it == 0) NOON else it }
         val half = if (t.hour < NOON) "am" else "pm"
         return if (t.minute == 0) "$hour $half" else "$hour:%02d $half".format(t.minute)

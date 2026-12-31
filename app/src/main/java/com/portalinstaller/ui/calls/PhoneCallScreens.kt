@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.portalinstaller.data.ClockTime
 import com.portalinstaller.data.calls.EndedPhoneCall
 import com.portalinstaller.data.calls.PhoneCall
 import com.portalinstaller.data.calls.PhoneCallMedia
@@ -46,6 +47,7 @@ import com.portalinstaller.data.calls.PhoneCalls
 import com.portalinstaller.data.calls.PhoneEndReason
 import com.portalinstaller.data.calls.PhoneGroupMachine
 import com.portalinstaller.data.calls.PhonePhase
+import com.portalinstaller.ui.common.rememberUse24Hours
 import kotlinx.coroutines.delay
 
 /** `phOutgoing`: ripple avatar, "Calling …", Cancel. Nothing is open yet; the Portal decides. */
@@ -150,10 +152,11 @@ private fun Control(icon: String, label: String, off: Boolean, onClick: () -> Un
 @Composable
 internal fun EndedCallScreen(ended: EndedPhoneCall) {
     if (ended.reason == PhoneEndReason.MOVED) { MovedScreen(ended); return }
+    val use24 = rememberUse24Hours()
     RingFrame(ended.portal.name) {
         RoomAvatar(ended.portal.name, AVATAR)
         val length = ended.connectedMs?.let { clock(ended.endedMs - it) }
-        val quiet = ended.quietEndMin?.let { "Their Portals ring again from %d:%02d.".format(it / MINUTES, it % MINUTES) }
+        val quiet = ended.quietEndMin?.let { "Their Portals ring again from ${ClockTime.text(it, use24)}." }
         Headline(ended.reason.title, listOfNotNull(length, quiet, ended.portal.name.takeIf { length == null && quiet == null }).joinToString(" · "))
     }
     BottomActions { GlassChip("Done", null, onClick = PhoneCalls::dismissEnded) }
@@ -195,4 +198,3 @@ private val CONTROL_COLUMN = 72.dp
 private val BOTTOM_ROOM = 160.dp
 private const val TIMER_STEP_MS = 1_000L
 private const val DIM_ALPHA = 0.4f
-private const val MINUTES = 60
