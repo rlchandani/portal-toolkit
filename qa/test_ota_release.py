@@ -391,6 +391,13 @@ class ReleaseWorkflowTest(unittest.TestCase):
         for trigger in ("pull_request", "workflow_dispatch", "workflow_call"):
             self.assertNotIn(trigger, self.workflow)
 
+    def test_only_the_pair_test_builds_a_release_for_emulators(self):
+        switch = "toolkitEmulatorRelease"
+        self.assertIn(f'gradleProperty("{switch}")', (ROOT / "app/build.gradle.kts").read_text())
+        self.assertIn(f":app:packageRelease --no-daemon -P{switch}=true", (ROOT / ".github/workflows/pair-test.yml").read_text())
+        for text in (self.workflow, SCRIPT.read_text(), (ROOT / "gradle.properties").read_text()):
+            self.assertNotIn(switch, text)  # what phones download has no emulator libraries
+
     def test_every_action_is_pinned_to_a_commit(self):
         for name in ("tests.yml", "release-build.yml"):
             text = (ROOT / ".github/workflows" / name).read_text()

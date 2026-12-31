@@ -12,6 +12,15 @@ val toolkitKeystoreProps: File = (System.getenv("PORTAL_TOOLKIT_KEYSTORE_PROPERT
 val toolkitSigning: Properties? = toolkitKeystoreProps.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.inputStream().use(::load) } }
 
+/**
+ * What a release carries: 64-bit phones, and 32-bit ones too as long as nobody knows that no household phone is one.
+ * An x86_64 emulator can't install it. Only the pair test builds a release for its emulators, with
+ * -PtoolkitEmulatorRelease=true (.github/workflows/pair-test.yml). Debug builds carry the emulator's libraries always.
+ */
+val phoneAbis = listOf("arm64-v8a", "armeabi-v7a")
+val releaseAbis: List<String> =
+    if (providers.gradleProperty("toolkitEmulatorRelease").orNull == "true") phoneAbis + "x86_64" else phoneAbis
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -48,6 +57,7 @@ android {
         }
         release {
             if (toolkitSigning != null) signingConfig = signingConfigs.getByName("household")
+            ndk { abiFilters += releaseAbis }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -86,8 +96,8 @@ android {
             excludes += "/META-INF/NOTICE.txt"
             excludes += "/META-INF/DEPENDENCIES"
         }
-        // Calls: libwebrtc ships for four ABIs (~10 MB each). Phones are arm64/armv7; x86_64 stays for the
-        // QA emulator. 32-bit x86 has no target, so its copy is dropped.
+        // Calls: libwebrtc ships for four ABIs (~10 MB each). Phones are arm64/armv7; x86_64 stays in debug builds
+        // for the QA emulator. 32-bit x86 has no target, so its copy is dropped.
         jniLibs { excludes += "lib/x86/libjingle_peerconnection_so.so" }
     }
 }
