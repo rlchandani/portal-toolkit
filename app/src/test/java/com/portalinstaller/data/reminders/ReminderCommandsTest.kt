@@ -159,7 +159,13 @@ class ReminderCommandsTest {
 
     @Test fun refusalsAreFriendly() {
         assertEquals("That reminder was removed on another device.", ReminderCopy.refused("unknown_reminder"))
-        listOf("unknown_person", "bad_title", "stale", "not_ready", "too_many", "unauthorized").forEach {
+        assertEquals("You already have that one.", ReminderCopy.refused("duplicate_reminder"))
+        assertEquals("That’s a lot of reminders. Clear some first.", ReminderCopy.refused("too_many_reminders"))
+        assertTrue("a date too far ahead comes back as this", ReminderCopy.refused("invalid_reminder").contains("two years"))
+        // The launcher's ReminderRequests, ReminderOps, RemindersRoute and the session check before them (main, 2026-12-31).
+        listOf("unauthorized", "bad_json", "method_not_allowed", "companion_storage_unavailable", "bad_action", "bad_id", "bad_base", "bad_title",
+            "bad_person", "bad_due", "bad_private", "unknown_person", "unknown_reminder", "duplicate_reminder", "too_many_reminders",
+            "invalid_reminder").forEach {
             assertFalse(it, ReminderCopy.refused(it) == ReminderCopy.refused("whatever"))
         }
     }

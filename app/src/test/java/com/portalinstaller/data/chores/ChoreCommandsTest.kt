@@ -59,6 +59,20 @@ class ChoreCommandsTest {
         assertEquals(ChoreAvatars.all[1], KidDraft.next(1).avatar)
     }
 
+    @Test fun everyRefusalHasItsOwnWords() {
+        assertEquals("That one’s already done.", ChoreCopy.refused("already_done"))
+        assertEquals("That chore isn’t for today.", ChoreCopy.refused("not_today"))
+        assertEquals("That chore is for someone else.", ChoreCopy.refused("not_their_chore"))
+        assertEquals("Pick 1 to 5 stars.", ChoreCopy.refused("invalid_stars"))
+        // The launcher's ChoreRequests, ChoreOps, ChoresRoute and the session check before them (main, 2026-12-31).
+        listOf("unauthorized", "bad_json", "method_not_allowed", "companion_storage_unavailable", "missing_action", "unknown_action", "invalid_id",
+            "invalid_kid", "invalid_chore", "invalid_name", "invalid_title", "invalid_avatar", "invalid_color", "invalid_goal", "invalid_reward",
+            "invalid_pic", "invalid_stars", "invalid_schedule", "invalid_state", "too_many_kids", "too_many_chores", "unknown_kid", "unknown_chore",
+            "unknown_tick", "already_done", "duplicate_tick", "not_today", "not_their_chore").forEach {
+            assertFalse(it, ChoreCopy.refused(it) == ChoreCopy.refused("whatever"))
+        }
+    }
+
     @Test fun copyIsShortAndFriendly() {
         assertEquals("Weekdays", ChoreCopy.schedule(ChoreSchedule.Weekdays(setOf(1, 2, 3, 4, 5)), monday))
         assertEquals("Weekends", ChoreCopy.schedule(ChoreSchedule.Weekdays(setOf(6, 7)), monday))
