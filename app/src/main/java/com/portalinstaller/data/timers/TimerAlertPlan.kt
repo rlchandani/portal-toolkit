@@ -56,6 +56,10 @@ object TimerAlertPlan {
     fun newlyRinging(timers: List<PhoneTimer>, notified: Set<String>): List<PhoneTimer> =
         timers.filter { it.state == TimerState.RINGING && key(it.id, it.seq) !in notified }
 
+    /** Runs [show] for a [key] not in [seen]; the keys to store, or null when nothing changes. Only a shown notice is remembered. */
+    fun announce(seen: List<String>, key: String, show: () -> Boolean): List<String>? =
+        if (key !in seen && show()) remember(seen, key) else null
+
     /** Keeps the newest [MAX_REMEMBERED] keys (insertion order). */
     fun remember(notified: List<String>, key: String): List<String> = (notified.filterNot { it == key } + key).takeLast(MAX_REMEMBERED)
 }

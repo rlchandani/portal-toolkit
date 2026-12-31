@@ -47,6 +47,14 @@ class TimerAlertPlanTest {
             TimerAlertPlan.check(almost, true, TimerAlertPlan.MAX_RECHECKS, 0L))
     }
 
+    @Test fun onlyAShownNoticeIsRemembered() {
+        var shown = 0
+        assertEquals(null, TimerAlertPlan.announce(listOf("a"), "b") { shown++; false })
+        assertEquals("tried again", listOf("a", "b"), TimerAlertPlan.announce(listOf("a"), "b") { shown++; true })
+        assertEquals(null, TimerAlertPlan.announce(listOf("a", "b"), "b") { shown++; true })
+        assertEquals("an announced one is not shown twice", 2, shown)
+    }
+
     @Test fun eachRingIsAnnouncedOnceAndMemoryStaysBounded() {
         val ringing = timer(TimerState.RINGING, seq = 4L)
         assertEquals(listOf(ringing), TimerAlertPlan.newlyRinging(listOf(ringing, timer(TimerState.RUNNING, id = "zzzzzzzz")), emptySet()))
