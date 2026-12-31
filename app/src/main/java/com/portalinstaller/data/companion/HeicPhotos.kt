@@ -7,14 +7,17 @@
 package com.portalinstaller.data.companion
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.Build
 import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /** What a picture's first bytes say it is. The name and type another app gives are often wrong. */
@@ -169,14 +172,14 @@ internal object HeicPhotos {
     }
 }
 
-/** Android's own decoder: turns the photo upright, takes the first picture of an animated file. */
+/** Android's own decoder: turns the photo upright (mirroring: [HeicMirror]), takes the first picture of an animated file. */
 internal object AndroidHeicConverter : HeicConverter {
     private val qualities = listOf(92, 80, 60)
     private const val ROOM_FOR_DATE = 64L * 1024
 
     override fun convert(heic: File, jpeg: File) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw HeicProblem(HeicPhotos.OLD_ANDROID)
-        val decoded = decode(heic)
+        val decoded = decode(ImageDecoder.createSource(heic))
         var plain = decoded
         try {
             // HDR photos: without the brightness map, and in the ordinary 8 bits a JPEG has.
@@ -185,6 +188,12 @@ internal object AndroidHeicConverter : HeicConverter {
                 plain = decoded.copy(Bitmap.Config.ARGB_8888, false) ?: throw IOException("copy failed")
                 decoded.recycle()
             }
+            val flip = HeicMirror.needed(heic)
+            if (flip != HeicFlip.NONE && !decoderMirrors) {
+                val unturned = plain
+                plain = flipped(unturned, flip)
+                unturned.recycle()
+            }
             write(plain, heic, jpeg)
         } finally {
             decoded.recycle()
@@ -192,9 +201,28 @@ internal object AndroidHeicConverter : HeicConverter {
         }
     }
 
+    private fun flipped(bitmap: Bitmap, flip: HeicFlip): Bitmap {
+        val matrix = Matrix().apply { setScale(if (flip.sideways) -1f else 1f, if (flip.upsideDown) -1f else 1f) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false)
+    }
+
+    /**
+     * Android 9 and 14 turn a HEIC but leave it mirrored; another version may do both. So this phone's decoder is asked
+     * once, with a small mirrored picture: red comes out on the left only when it undid the mirroring itself.
+     */
+    private val decoderMirrors: Boolean by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && runCatching {
+            val probe = decode(ImageDecoder.createSource(ByteBuffer.wrap(HeicMirror.probe())))
+            try {
+                val left = probe.getPixel(probe.width / 4, probe.height / 4)
+                Color.red(left) > Color.green(left)
+            } finally { probe.recycle() }
+        }.getOrDefault(false)
+    }
+
     @RequiresApi(Build.VERSION_CODES.P)
-    private fun decode(heic: File): Bitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(heic)) { decoder, info, _ ->
+    private fun decode(source: ImageDecoder.Source): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             decoder.setTargetSampleSize(HeicPhotos.sampleSize(info.size.width, info.size.height))

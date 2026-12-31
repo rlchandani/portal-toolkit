@@ -56,7 +56,7 @@ class HeicConversionDeviceTest {
     }
 
     /** The same picture stored in every way a phone can: red and green on top, blue and white below. */
-    private fun assertUpright(turn: Int) {
+    private fun cornersOf(turn: Int): List<String> {
         val stored = instrumentation.context.assets.open("qa-turn-$turn.heic").use { it.readBytes() }
         HeicPhotos.toJpeg(stored.inputStream(), folder, jpeg, AndroidHeicConverter)
         val bitmap = requireNotNull(BitmapFactory.decodeFile(jpeg.path))
@@ -65,14 +65,17 @@ class HeicConversionDeviceTest {
             fun colour(x: Int, y: Int): String = bitmap.getPixel(x, y).let {
                 listOf("r" to Color.red(it), "g" to Color.green(it), "b" to Color.blue(it)).filter { (_, v) -> v > 150 }.joinToString("") { (c, _) -> c }
             }
-            assertEquals("$turn: corners", listOf("r", "g", "b", "rgb"),
-                listOf(colour(120, 160), colour(360, 160), colour(120, 480), colour(360, 480)))
+            return listOf(colour(120, 160), colour(360, 160), colour(120, 480), colour(360, 480))
         } finally { bitmap.recycle() }
     }
 
-    @Test fun everyRotationArrivesUpright() { for (turn in listOf(1, 3, 6, 8)) assertUpright(turn) }
+    /** All of them are looked at before it fails: which ones are wrong tells what this Android version leaves undone. */
+    private fun assertUpright(vararg turns: Int) =
+        assertEquals(turns.associateWith { listOf("r", "g", "b", "rgb") }, turns.associateWith { cornersOf(it) })
 
-    @Test fun mirroredPhotosArriveTheRightWayRound() { for (turn in listOf(2, 4, 5, 7)) assertUpright(turn) }
+    @Test fun everyRotationArrivesUpright() = assertUpright(1, 3, 6, 8)
+
+    @Test fun mirroredPhotosArriveTheRightWayRound() = assertUpright(2, 4, 5, 7)
 
     @Test fun aCutOffPhotoIsRefusedInWords() {
         val error = runCatching {
