@@ -185,6 +185,7 @@ fun ControlCenterScreen() {
     if (keepsScreenOn(tab, detail, advancedTools, sending = state.groupOperations.any { it.running })) KeepScreenOn()
     LaunchedEffect(advancedTools) { if (advancedTools) toolsVisited = true }
     if (toolsVisited) DeviceToolsScreenHold()
+    LaunchedEffect(Unit) { com.portalinstaller.util.AppLanguageManager.restoreSavedLanguage(context) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
         if (it.isNotEmpty()) {

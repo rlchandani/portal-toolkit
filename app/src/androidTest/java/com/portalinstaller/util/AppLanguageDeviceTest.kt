@@ -27,7 +27,7 @@ class AppLanguageDeviceTest {
     }
 
     @Test fun romanianPhonesStayRomanianAndEveryOtherPhoneGetsEnglish() {
-        for (languages in listOf("ro", "ro-RO", "ro-MD", "ro-RO,en-US")) assertEquals(languages, "Limba aplicatiei", titleOn(languages))
+        for (languages in listOf("ro", "ro-RO", "ro-MD", "ro-RO,en-US", "de-DE,ro-RO")) assertEquals(languages, "Limba aplicatiei", titleOn(languages))
         for (languages in listOf("en-US", "de-DE", "fr-FR", "en-US,ro-RO")) assertEquals(languages, "App language", titleOn(languages))
     }
 }

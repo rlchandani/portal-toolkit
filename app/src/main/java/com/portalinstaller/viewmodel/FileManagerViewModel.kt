@@ -17,6 +17,7 @@ import com.portalinstaller.data.AppContainer
 import com.portalinstaller.data.files.PathSafety
 import com.portalinstaller.data.files.RemoteFile
 import com.portalinstaller.data.transfer.TransferProgress
+import com.portalinstaller.util.AppLanguageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,7 +125,7 @@ class FileManagerViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 if (holder.isCurrent(session) && generation == listingGeneration) {
                     _browser.value = _browser.value.copy(entries = emptyList(), isLoading = false,
-                        error = reason(getApplication(), e))
+                        error = reason(AppLanguageManager.localized(getApplication<Application>()), e))
                 }
             }
         }

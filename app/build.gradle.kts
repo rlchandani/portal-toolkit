@@ -69,6 +69,12 @@ android {
         compose = true
     }
 
+    // The libraries bring texts in some 80 languages. With them Android takes a "German, then Romanian" phone for
+    // German and shows our English; with only the languages we offer it picks Romanian.
+    androidResources {
+        localeFilters += listOf("en", "ro")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

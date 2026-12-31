@@ -213,7 +213,6 @@ fun MainScreen(
     var showProfileEditor by remember { mutableStateOf(false) }
     var selectedBackupPackages by remember { mutableStateOf<Set<String>?>(null) }
     var selectedLanguage by remember { mutableStateOf(AppLanguageManager.getSavedLanguage(context)) }
-    LaunchedEffect(Unit) { AppLanguageManager.restoreSavedLanguage(context) }
 
     // Pastram ultimul IP si port folosite pentru reconectare rapida.
     val prefs = remember {
