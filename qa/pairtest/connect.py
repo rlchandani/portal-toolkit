@@ -15,13 +15,14 @@ from results import Fault, Unproven
 from ring import RingTest
 
 NAMES = {"connect": ("connect/line", "connect/connected", "connect/sound", "connect/muted-on-the-phone", "connect/muted-on-the-portal",
-                     "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture", "connect/picture-turned",
+                     "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture", "connect/picture-over-a-minute", "connect/picture-turned",
                      "connect/picture-after-screen-off", "connect/picture-after-another-page", "connect/portal-camera-off-and-on",
-                     "connect/phone-camera-off-and-on")}
+                     "connect/phone-camera-off-and-on", "connect/ended-under-another-page")}
 SOON = 6.0                  # seconds from "Answer" to a connected call
 LISTEN = 5.0
 PHONE, PORTAL = PHONE_WIFI, SOUND_ADDRESS
 BIG = (0.05, 0.3, 0.95, 0.8)        # of the screen: between the names above and the buttons below
+MINUTE = 75.0
 WIDE = (0.05, 0.4, 0.7, 0.65)       # the same with the phone on its side
 SOUND_EACH_SECOND = 20      # there are 50 at the usual 20 ms
 
@@ -84,7 +85,8 @@ class ConnectTest(RingTest):
         self.contact()
         print(f"the Portal's addresses: {self.portal.sound()}", flush=True)
         works = (self.way, self.connected, self.sound, self.muted_phone, self.muted_portal, self.portal_ends, self.from_phone, self.phone_ends,
-                 self.picture, self.turned, self.screen_off, self.covered, self.portal_camera, self.phone_camera)
+                 self.picture, self.over_a_minute, self.turned, self.screen_off, self.covered, self.portal_camera, self.phone_camera,
+                 self.ended_covered)
         for name, work in zip(NAMES["connect"], works):
             with self.results.check(name, go_on=True) as seen:
                 told = work()
@@ -285,6 +287,53 @@ class ConnectTest(RingTest):
         if self.phase() != "LIVE":
             raise Fault(f"{when}, the call is over: {self.portal.calling().get('ended')}")
         return f"{when}: {self.shown(when)}"
+
+    def over_a_minute(self) -> str:
+        """One call, both screens looked at again and again, to the end."""
+        if not self.showed:
+            raise Unproven("the picture was not there before either")
+        self.video_call()
+        begun = self.clock()
+        self.shown("a new video call is connected")
+        looks, blank, prints = 0, [], []
+        while (at := self.clock() - begun) < MINUTE:
+            for name, app in (("phone", self.phone), ("Portal", self.portal.app)):
+                number, print_ = app.picture_part(BIG)
+                if number < 2:
+                    blank.append(f"{name} after {at:.0f} s")
+                if name == "phone":
+                    prints.append(print_)
+            looks += 1
+            self.phone.pause(3)
+        if self.phase() != "LIVE":
+            raise Fault(f"the call did not last {MINUTE:.0f} s: {self.portal.calling().get('ended')}")
+        lasted = self.clock() - begun
+        last = self.shown(f"the call has lasted {lasted:.0f} s")
+        if blank:
+            raise Fault(f"{len(blank)} of {2 * looks} looks at a plain screen: {', '.join(blank[:8])}")
+        changes = sum(a != b for a, b in zip(prints, prints[1:]))
+        if changes < len(prints) // 2:
+            raise Fault(f"the Portal's picture stands still on the phone: {changes} changes in {len(prints)} looks")
+        return f"one call of {lasted:.0f} s, both screens looked at {looks} times, never plain, at the end {last}; on the phone the picture " \
+               f"had changed {changes} times"
+
+    def ended_covered(self) -> str:
+        """The Portal hangs up while the phone shows its home screen. log/no-crash looks at the same moment."""
+        self.has_picture()
+        before = self.phone.process()
+        self.phone.leave()
+        self.phone.pause(3)
+        self.portal.end_call()
+        self.phone.pause(8)
+        after = self.phone.process()
+        if not before or before != after:
+            raise Fault(f"the app's process was {before or 'not there'} before and is {after or 'gone'} now")
+        self.phone.bring()
+        self.no_call_screen()
+        self.phone.pause(1)
+        if not self.phone.in_front().endswith("/.MainActivity") or self.phone.call_screens():
+            raise Fault(f"afterwards in front: {self.phone.in_front()}, call pages left: {self.phone.call_screens()}")
+        return f"the same process goes on, no call page is left; {self.silent()}"
 
     def turned(self) -> str:
         self.has_picture()

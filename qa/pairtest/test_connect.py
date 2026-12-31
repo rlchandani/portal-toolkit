@@ -69,6 +69,9 @@ class Shades(unittest.TestCase):
         self.assertEqual(device.shades(raw(lambda x, y: x // 25 * 60, 12), everywhere), 4)
         bright_above = raw(lambda x, y: 255 if y < 50 else 0)
         self.assertEqual((device.shades(bright_above, everywhere), device.shades(bright_above, (0, 0.3, 1, 1))), (2, 1))
+        moved = raw(lambda x, y: 255 if y < 51 else 0)
+        self.assertNotEqual(device.fingerprint(bright_above, everywhere), device.fingerprint(moved, everywhere))
+        self.assertEqual(device.fingerprint(bright_above, (0, 0.3, 1, 1)), device.fingerprint(moved, (0, 0.3, 1, 1)))
         self.assertRaises(connect.Unproven, device.shades, b"x" * 50, everywhere)
 
 
@@ -122,6 +125,9 @@ class Connected(World):
     def shades(self, _):
         return 5
 
+    def picture_part(self, _):
+        return 5, ""
+
     def wait(self, what, wanted, *_, **__):
         words = "01:00 · Phone is muted" if "phone" in self.quiet_ones and "deaf-portal" not in self.wrong else "01:00 · Portal in this home"
         words = "Phone’s camera is off" if "phone" in self.dark else words
@@ -138,6 +144,18 @@ class Hand(Handset):
 
     def shades(self, _):
         return 1 if "black-phone" in self.world.wrong or self.world.lost else 5
+
+    def picture_part(self, box):
+        w = self.world
+        if "loses-after-a-while" in w.wrong and w.now - w.began > 40:
+            w.lost = True
+        return self.shades(box), "" if "stands-still" in w.wrong else str(w.now)
+
+    def process(self):
+        return "2" if "crashes" in self.world.wrong and self.world.front == "home" and not self.world.phase else "1"
+
+    def in_front(self):
+        return "x/.MainActivity" if self.world.front == "main" else self.world.front
 
     def loses(self, when):
         self.world.lost = f"loses-{when}" in self.world.wrong
@@ -202,7 +220,8 @@ FAULTS = {
     f"no-sound-from-{PORTAL}": ["connect/sound", "connect/from-the-phone"], "deaf-portal": ["connect/muted-on-the-phone"],
     "deaf-phone": ["connect/muted-on-the-portal"], "keeps-sending": ["connect/ended-on-the-portal", "connect/ended-on-the-phone"],
     "portal-deaf": ["connect/from-the-phone"], "end-dead": ["connect/ended-on-the-phone"], "no-picture": ["connect/picture"], "black-phone": ["connect/picture"],
-    "loses-turned": ["connect/picture-turned"], "loses-upright": ["connect/picture-turned"],
+    "loses-after-a-while": ["connect/picture-over-a-minute"], "stands-still": ["connect/picture-over-a-minute"],
+    "crashes": ["connect/ended-under-another-page"], "loses-turned": ["connect/picture-turned"], "loses-upright": ["connect/picture-turned"],
     "loses-after-dark": ["connect/picture-after-screen-off"], "loses-covered": ["connect/picture-after-another-page"],
     "loses-after-camera": ["connect/portal-camera-off-and-on"], "loses-after-own-camera": ["connect/phone-camera-off-and-on"]}
 

@@ -6,6 +6,7 @@
 """The emulator and the launcher on it, as a person uses them: look, find by the words, tap, type. No fixed places."""
 import base64
 import datetime
+import hashlib
 import os
 import re
 import subprocess
@@ -60,8 +61,8 @@ class Device:
             raise Unproven("no root on this image")
 
 
-def shades(raw: bytes, box: tuple) -> int:
-    """How many clearly different shades there are in this part (shares of width and height) of a raw screencap: 1 is one plain area."""
+def part_of(raw: bytes, box: tuple) -> tuple:
+    """(where the pixels begin, width, left, top, right, bottom) of this part (shares of width and height) of a raw screencap."""
     if len(raw) < 16:
         raise Unproven("no picture of the screen")
     width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
@@ -69,6 +70,18 @@ def shades(raw: bytes, box: tuple) -> int:
     if head not in (12, 16):
         raise Unproven(f"a picture of the screen in a form this kit does not know: {width}x{height}, {len(raw)} bytes")
     left, top, right, bottom = int(box[0] * width), int(box[1] * height), int(box[2] * width), int(box[3] * height)
+    return head, width, left, top, right, bottom
+
+
+def fingerprint(raw: bytes, box: tuple) -> str:
+    """The same only if not one pixel in this part has changed."""
+    head, width, left, top, right, bottom = part_of(raw, box)
+    return hashlib.md5(b"".join(raw[head + (y * width + left) * 4:head + (y * width + right) * 4] for y in range(top, bottom))).hexdigest()
+
+
+def shades(raw: bytes, box: tuple) -> int:
+    """How many clearly different shades there are in this part: 1 is one plain area."""
+    head, width, left, top, right, bottom = part_of(raw, box)
     count, all_ = {}, 0
     for y in range(top, bottom, max(1, (bottom - top) // 40)):
         for x in range(left, right, max(1, (right - left) // 40)):
@@ -130,6 +143,11 @@ class App:
         self.eyes = False
         self.look()
         return "Eyes.java does not work here: Android's own uiautomator reads the screen, and no emoji can be typed"
+
+    def picture_part(self, box: tuple) -> tuple:
+        """(shades, fingerprint)"""
+        raw = self.device.binary("exec-out", "screencap")
+        return shades(raw, box), fingerprint(raw, box)
 
     def shades(self, box: tuple) -> int:
         return shades(self.device.binary("exec-out", "screencap"), box)

@@ -202,6 +202,9 @@ class Phone(App):
         return next((n.box for n in self.look_all().nodes if n.package == SHADE and not n.box.empty and
                      (n.text.lower().startswith(front.lower()) or n.desc.lower().startswith(front.lower()))), None)
 
+    def process(self) -> str:
+        return self.device.shell(f"pidof {PACKAGE}", must=False)
+
     def turn(self, side: bool) -> None:
         self.device.shell(f"settings put system user_rotation {int(side)}")
         self.pause(3)
