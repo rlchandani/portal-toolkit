@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
             // Not after a restore: Android then repeats an intent whose page was opened long ago.
             NoticeLaunch.accept(intent)
             acceptUpdateIntent(intent)
+            keepCallInFront()
         }
         val settingsStore = AppContainer.from(this).settingsStore
         setContent {
@@ -55,12 +56,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Coming to the front for a notice closes the pages above this one, also the call screen. A running call has no other
-     * way back to it, so it opens again; the notice's page waits underneath. A call that only rings keeps its own notice.
+     * A tapped notice must not hide a running call: coming to the front closes the call screen above this page, and after
+     * a call answered with the app closed this page opens on top of it. The call returns to the front and the notice's page
+     * waits underneath. A call that only rings keeps its own notice.
      */
     private fun keepCallInFront() {
         val call = PhoneCalls.state.value.call ?: return
-        if (call.phase != PhonePhase.RINGING_IN) PhoneCallActivity.open(this)
+        if (call.phase != PhonePhase.RINGING_IN) PhoneCallActivity.bringToFront(this)
     }
 
     /** The "Update" action on the update notification. */

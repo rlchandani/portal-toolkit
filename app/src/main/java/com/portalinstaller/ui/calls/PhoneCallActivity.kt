@@ -7,6 +7,7 @@
 package com.portalinstaller.ui.calls
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -63,6 +64,11 @@ class PhoneCallActivity : ComponentActivity() {
             .putExtra(EXTRA_ANSWER, answer)
 
         fun open(context: Context) { runCatching { context.startActivity(intent(context)) } }
+
+        /** Moves the call screen that is already in [from]'s task to the front, or opens one: never a second one. */
+        fun bringToFront(from: Activity) {
+            runCatching { from.startActivity(intent(from).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+        }
     }
 }
 
