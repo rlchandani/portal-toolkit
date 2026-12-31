@@ -96,7 +96,10 @@ class ShareJobTest {
             .recoverAfterRestart()
         assertEquals(ItemStatus.UNCONFIRMED, j.state("f", "1").status)
         assertEquals(ItemStatus.UNCONFIRMED, j.state("f", "2").status)
-        assertEquals(ItemStatus.WAITING, j.state("f", "3").status)
+        assertEquals("not begun: sent later by itself", ItemStatus.HELD, j.state("f", "3").status)
+        assertTrue(j.isUnfinished())
+        val note = ShareJob("n", ShareKind.NOTE, "Phone", 0, listOf(family), listOf(ShareItem("note", "Note", 1)), text = "Milk")
+        assertEquals("never shown hours later", ItemStatus.WAITING, note.recoverAfterRestart().state("f", "note").status)
     }
 
     @Test fun allConfirmedOnlyWhenEveryRoomConfirmedEveryFile() {

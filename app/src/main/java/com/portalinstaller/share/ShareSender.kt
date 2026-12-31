@@ -45,7 +45,7 @@ interface ShareTransport {
     suspend fun arrived(roomId: String, job: ShareJob, expected: Map<String, SharedPhoto>): Map<String, ItemState> = emptyMap()
     /** Which of [had] (by item id) somebody has deleted on that Portal since it confirmed them. */
     suspend fun deleted(roomId: String, had: Map<String, SharedPhoto>): Set<String> = emptySet()
-    /** These two didn't copy from each other although the phone reaches both. */
+    /** These two didn't copy from each other in time. Remembered if the phone reaches both. */
     suspend fun sharingFailed(portals: Set<String>) {}
 }
 
@@ -100,7 +100,9 @@ class ShareSender(
         return had.filterValues { it in gone }.keys
     }
 
-    override suspend fun sharingFailed(portals: Set<String>) = memory.remember(portals)
+    override suspend fun sharingFailed(portals: Set<String>) {
+        if (portals.all { id -> sessionFor(id)?.let { album.answers(it) } == true }) memory.remember(portals)
+    }
 
     private suspend fun look(roomId: String): AlbumLook {
         val session = sessionFor(roomId) ?: return AlbumLook.Unknown

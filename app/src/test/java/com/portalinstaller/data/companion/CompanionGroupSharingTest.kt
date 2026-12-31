@@ -166,6 +166,14 @@ class CompanionGroupSharingTest {
         assertFalse(memory.hasFailed(listOf("a", "c")))
     }
 
+    @Test fun aFirstPortalThatWentOffIsNotBlamedOnTheWayBetweenThem() = runTest {
+        val home = AlbumHousehold("a", "b")
+        backgroundScope.launch { delay(1_000); home["a"].on = false }
+        group(home).photos(targets(home), listOf(photo("1.jpg"))) {}.join()
+        assertEquals(1, home["b"].uploads)
+        assertFalse(memory.hasFailed(listOf("a", "b")))
+    }
+
     @Test fun afterCancellingNothingMoreIsSent() = runTest {
         val home = AlbumHousehold("a", "b")
         val group = group(home)

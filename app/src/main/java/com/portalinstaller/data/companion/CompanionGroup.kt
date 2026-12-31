@@ -323,7 +323,7 @@ internal class CompanionGroupController(
                 dropDeleted(id, plan)
                 val late = following(id)
                 sendInstead(id)?.join()
-                rememberFailure(id, late, first ?: return)
+                rememberFailure(id, late, plan.targets.sessions.firstOrNull { it.device.id == first } ?: return)
                 return
             }
             delay(SharedAlbum.POLL_MS)
@@ -348,12 +348,13 @@ internal class CompanionGroupController(
         }
     }
 
-    /** Only Portals the phone does reach count: one that is off says nothing about the way between them. */
-    private suspend fun rememberFailure(id: Long, late: List<Int>, first: String) {
+    /** As in the share sheet: only when the phone reaches both Portals. */
+    private suspend fun rememberFailure(id: Long, late: List<Int>, first: CompanionSession) {
+        if (late.isEmpty() || !isPaired(first) || !withContext(io) { album.answers(first) }) return
         val items = synchronized(lock) { operations[id]?.items.orEmpty() }
         late.mapNotNull { items.getOrNull(it) }
             .filter { it.status == GroupWorkStatus.SUCCEEDED || it.status == GroupWorkStatus.UNCONFIRMED }
-            .map { it.targetId }.distinct().forEach { memory.remember(setOf(first, it)) }
+            .map { it.targetId }.distinct().forEach { memory.remember(setOf(first.device.id, it)) }
     }
 
     private suspend fun takeArrived(id: Long, plan: Plan, session: CompanionSession): Boolean {

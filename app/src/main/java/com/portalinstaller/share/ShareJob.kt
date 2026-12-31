@@ -189,10 +189,15 @@ data class ShareJob(
         if (room.id == roomId && s.status == ItemStatus.HELD) ItemState() else s
     }
 
-    /** After the process died mid-transfer, nobody knows whether the Portal saved it. Say so. */
+    /**
+     * After the process died mid-transfer, nobody knows whether the Portal saved it. Say so. Photos that weren't begun
+     * are held, so that they are sent when the app or Android comes back to them. A note or link isn't: it could open
+     * on a Portal long after it was meant to.
+     */
     fun recoverAfterRestart(): ShareJob = mapStates { room, _, s ->
         if (s.status == ItemStatus.SENDING || s.status == ItemStatus.CONFIRMING)
             s.copy(status = ItemStatus.UNCONFIRMED, reason = "Portal Toolkit stopped while sending. Check again to see if ${room.name} saved it.")
+        else if (kind == ShareKind.PHOTOS && s.status == ItemStatus.WAITING) s.copy(status = ItemStatus.HELD)
         else s
     }
 

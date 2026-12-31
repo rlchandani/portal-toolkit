@@ -175,7 +175,10 @@ class ShareRunner(
 
     private data class Late(val source: String, val roomId: String, val itemId: String)
 
-    /** Only Portals the phone does reach count: one that is off says nothing about the way between them. */
+    /**
+     * Only Portals the phone does reach count: one that is off says nothing about the way between them. One that holds
+     * the same photo under another name never copies it and counts all the same; that costs a day of direct sending.
+     */
     private suspend fun rememberFailure(id: String, late: List<Late>) {
         val job = job(id) ?: return
         late.filter { job.state(it.roomId, it.itemId).status in setOf(ItemStatus.CONFIRMED, ItemStatus.UNCONFIRMED) }

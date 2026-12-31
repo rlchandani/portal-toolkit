@@ -87,6 +87,8 @@ class SharedAlbum(private val client: CompanionClient) {
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { emptySet() }
 
+    suspend fun answers(session: CompanionSession): Boolean = find(session, emptyList()) != null
+
     suspend fun find(session: CompanionSession, photo: SharedPhoto): String? = find(session, listOf(photo))?.get(photo)
 
     companion object {

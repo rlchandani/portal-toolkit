@@ -222,6 +222,27 @@ class ShareAlbumTest {
         assertEquals("b had the first one from a already", 0, home["b"].files.keys.count { it.startsWith("1-") })
     }
 
+    @Test fun killedWhileThePhoneSendsWhatDidNotComeItGoesOnLater() = runTest {
+        home["a"].files["1.jpg"] = content(items[0])
+        val saved = job(rooms.take(2), items.take(1)).copy(shared = setOf("1"))
+            .with("a", "1", ItemState(ItemStatus.CONFIRMED, items[0].bytes, portalPath = "${AlbumHousehold.ALBUM}/1.jpg"))
+            .with("b", "1", ItemState(ItemStatus.WAITING))
+        val r = runner(ShareJobCodec.decode(ShareJobCodec.encode(listOf(saved))))
+        r.resumeHeld(); advanceUntilIdle()
+        assertEquals(listOf(0, 1, 0), uploads())
+        assertTrue(r.job("j")!!.summary().allConfirmed)
+        assertFalse("Android need not come back", r.job("j")!!.isUnfinished())
+    }
+
+    @Test fun aFirstPortalThatWentOffIsNotBlamedOnTheWayBetweenThem() = runTest {
+        val r = runner()
+        r.start(job(rooms.take(2))); advanceTimeBy(1_000)
+        home["a"].on = false
+        advanceUntilIdle()
+        assertEquals(2, home["b"].uploads)
+        assertFalse(memory.hasFailed(listOf("a", "b")))
+    }
+
     @Test fun aPhotoDeletedBeforeTheOthersCopiedItDoesNotComeBack() = runTest {
         val r = runner()
         r.start(job(rooms.take(2))); advanceTimeBy(1_000)
