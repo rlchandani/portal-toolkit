@@ -331,6 +331,36 @@ class Hands(unittest.TestCase):
         self.phone.write(1, "123456")
         self.assertEqual((self.taps, text["now"]), ([(40, 1100, 1000, 1200)], "123456"))
 
+    def typing(self, before, after, dead=()):
+        """A field with the cursor between `before` and `after`, where KEYCODE_MOVE_END comes too early to count."""
+        field = [before, after]
+        self.phone.look = lambda: screen(node("".join(field), (40, 900, 1000, 1000), True, "android.widget.EditText", focused=True))
+
+        def types(command, **_):
+            if command.startswith("input text"):
+                field[0] += command.split("'")[1].replace("%s", " ")
+            for key in command.split()[2:] if command.startswith("input keyevent") else ():
+                if key == "KEYCODE_DEL" and key not in dead:
+                    field[0] = field[0][:-1]
+                elif key == "KEYCODE_FORWARD_DEL" and key not in dead:
+                    field[1] = field[1][1:]
+        self.phone.device.shell.side_effect = types
+        return field
+
+    def test_the_cursor_in_the_middle_of_the_old_text(self):
+        field = self.typing("http://127.0.0.1:87", "23")
+        self.phone.write(0, phone.ADDRESS)
+        self.assertEqual("".join(field), phone.ADDRESS)
+
+    def test_nothing_is_typed_into_a_field_that_is_not_empty(self):
+        self.phone.wait = lambda what, wanted, *_, **__: wanted(self.phone.look()) or self.fail_as_a_wait(what)
+        field = self.typing("http://127.0.0.1:87", "23", dead=("KEYCODE_FORWARD_DEL",))
+        self.assertRaises(Unproven, self.phone.write, 0, phone.ADDRESS)
+        self.assertEqual("".join(field), "23")
+
+    def fail_as_a_wait(self, what):
+        raise Unproven(what)
+
     def test_a_sheet_is_pulled_up(self):
         up = []
         self.phone.device.shell.side_effect = lambda command, **_: up.append(command)

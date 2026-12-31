@@ -127,9 +127,15 @@ class Phone(App):
         self.tap(fields(self.look())[number].box)
         self.wait(f"the focus in field {number + 1}", lambda s: len(fields(s)) > number and fields(s)[number].focused, 8)
         # by keys: Android 14 refuses to have the text of a Compose field set from outside
-        if had := fields(self.look())[number].text:
-            self.device.shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * (len(had) + 1))
+        for _ in range(3):
+            had = fields(self.look())[number].text
+            if not had:
+                break
+            # in both directions: the tap can put the cursor into the middle after KEYCODE_MOVE_END was sent
+            self.device.shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * (len(had) + 1) + "KEYCODE_FORWARD_DEL " * (len(had) + 1))
             self.pause(0.5)
+        else:
+            self.wait(f"field {number + 1} empty", lambda s: len(fields(s)) > number and not fields(s)[number].text, 4)
         self.device.shell("input text '" + text.replace(" ", "%s") + "'")
         self.pause(0.5)
         self.wait(f"{text!r} in field {number + 1}", lambda s: len(fields(s)) > number and fields(s)[number].text == text, 8)
