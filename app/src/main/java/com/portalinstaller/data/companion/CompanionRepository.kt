@@ -478,11 +478,18 @@ class CompanionRepository(
 
     fun writeSettings(domain: String, values: JSONObject): Job {
         val copy = JSONObject(values.toString())
+        val view = state.value
+        val controls = view.settings.firstOrNull { it.id == domain }?.controls.orEmpty()
         return command("settings", JSONObject().put("domain", domain).put("values", copy), listOf("settings")) { result ->
             val applied = result.optJSONArray("applied") ?: JSONArray()
             val appliedKeys = (0 until applied.length()).map { applied.optString(it) }.toSet()
-            val missing = copy.keys().asSequence().filterNot { it in appliedKeys }.toList()
-            if (missing.isNotEmpty()) throw CompanionException(CompanionError("validation_failed", "Portal rejected settings: ${missing.joinToString()}.", details = CompanionClient.sanitized(result).put("rejectedKeys", JSONArray(missing))))
+            val refused = PortalOnlySettings.refused(result)
+            val (locked, missing) = copy.keys().asSequence().filterNot { it in appliedKeys }.toList().partition { it in refused }
+            val portalOnly = if (locked.isEmpty()) null
+                else PortalOnlySettings.message(view.deviceName, copy, locked.toSet(), controls, restSaved = missing.isEmpty())
+            if (missing.isEmpty() && portalOnly != null) throw CompanionException(CompanionError("only_at_portal", portalOnly))
+            if (missing.isNotEmpty()) throw CompanionException(CompanionError("validation_failed",
+                "Portal rejected settings: ${missing.joinToString()}." + portalOnly?.let { " $it" }.orEmpty(), details = CompanionClient.sanitized(result).put("rejectedKeys", JSONArray(missing))))
         }
     }
 

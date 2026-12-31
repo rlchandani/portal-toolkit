@@ -51,7 +51,8 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
     for (op in operations) GroupCard(Modifier.testTag("group-operation-${op.id}")) {
         Text(op.title, style = MaterialTheme.typography.titleSmall)
         val unconfirmed = op.items.count { it.status == GroupWorkStatus.UNCONFIRMED }
-        Text("${op.items.count { it.status == GroupWorkStatus.SUCCEEDED }} confirmed · ${op.items.count { it.status == GroupWorkStatus.FAILED }} failed · ${op.items.count { it.status == GroupWorkStatus.CANCELLED }} cancelled${if (unconfirmed > 0) " · $unconfirmed unconfirmed" else ""}",
+        val portalOnly = op.items.count { it.status == GroupWorkStatus.PORTAL_ONLY }
+        Text("${op.items.count { it.status == GroupWorkStatus.SUCCEEDED }} confirmed · ${op.items.count { it.status == GroupWorkStatus.FAILED }} failed · ${op.items.count { it.status == GroupWorkStatus.CANCELLED }} cancelled${if (unconfirmed > 0) " · $unconfirmed unconfirmed" else ""}${if (portalOnly > 0) " · $portalOnly only at the Portal" else ""}",
             style = MaterialTheme.typography.bodySmall)
         for ((targetId, targetItems) in op.items.groupBy { it.targetId }) {
             val roomUnconfirmed = targetItems.count { it.status == GroupWorkStatus.UNCONFIRMED }
@@ -61,7 +62,7 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
             // composing an entire imported collection inside a single LazyColumn item.
             var page by remember(op.id, targetId) { mutableIntStateOf(0) }
             val ordered = targetItems.sortedBy { when (it.status) {
-                GroupWorkStatus.FAILED, GroupWorkStatus.UNCONFIRMED -> 0
+                GroupWorkStatus.FAILED, GroupWorkStatus.UNCONFIRMED, GroupWorkStatus.PORTAL_ONLY -> 0
                 GroupWorkStatus.SENDING, GroupWorkStatus.CHECKING -> 1
                 else -> 2
             } }
@@ -76,6 +77,7 @@ internal fun GroupProgressPanel(operations: List<GroupOperation>, onRetry: (Long
                 GroupWorkStatus.FAILED -> "Failed"
                 GroupWorkStatus.UNCONFIRMED -> "Unconfirmed"
                 GroupWorkStatus.CANCELLED -> "Cancelled"
+                GroupWorkStatus.PORTAL_ONLY -> "Only at the Portal"
             }}${if (item.bytesSent > 0) " · ${item.bytesSent / 1024} KB" else ""}",
                 style = MaterialTheme.typography.bodyMedium)
             item.folder?.let { Text("Destination: $it", style = MaterialTheme.typography.bodySmall) }

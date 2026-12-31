@@ -23,7 +23,11 @@ import org.json.JSONObject
 class CompanionTargets internal constructor(internal val sessions: List<CompanionSession>) {
     override fun toString() = "CompanionTargets(count=${sessions.size}, credentials=redacted)"
 }
-enum class GroupWorkStatus { QUEUED, CHECKING, SENDING, SUCCEEDED, UNCONFIRMED, FAILED, CANCELLED }
+enum class GroupWorkStatus {
+    QUEUED, CHECKING, SENDING, SUCCEEDED, UNCONFIRMED, FAILED, CANCELLED,
+    /** The Portal lets only someone standing at it change this: sending it again can't help. */
+    PORTAL_ONLY,
+}
 enum class GroupWorkKind { SETTINGS, PHOTOS }
 data class GroupWorkItem(
     val targetId: String,
@@ -122,6 +126,8 @@ internal class CompanionGroupController(
         val sources: List<PhotoUploadSource>, val onFinished: suspend (CompanionSession) -> Unit,
         val displayTitle: String, val domainTitle: String?) {
         val remaining = targets.sessions.associate { it.device.id to (patch ?: "{}") }.toMutableMap()
+        /** Per target: keys only someone at that Portal may change, over all attempts. */
+        val portalOnly = mutableMapOf<String, Set<String>>()
         override fun toString() = "GroupPlan(credentials=redacted, patch=redacted)"
     }
     private val lock = Any()
@@ -260,9 +266,21 @@ internal class CompanionGroupController(
                 val response = withContext(io) { client.post(session, "settings", JSONObject().put("domain", plan.domain).put("values", patch)) }
                 val applied = response.optJSONArray("applied")
                 val missing = patch.keys().asSequence().filter { key -> applied == null || (0 until applied.length()).none { applied.optString(it) == key } }.toList()
-                val remaining = JSONObject().apply { missing.forEach { key -> put(key, patch.get(key)) } }
-                synchronized(lock) { plan.remaining[session.device.id] = remaining.toString() }
-                require(missing.isEmpty()) { "Portal rejected: ${missing.joinToString()}. Some keys may have applied; refresh before retrying." }
+                val refused = PortalOnlySettings.refused(response)
+                val rejected = missing.filterNot { it in refused }
+                val remaining = JSONObject().apply { rejected.forEach { key -> put(key, patch.get(key)) } }
+                val locked = synchronized(lock) {
+                    plan.remaining[session.device.id] = remaining.toString()
+                    (plan.portalOnly[session.device.id].orEmpty() + missing.filter { it in refused }).also { plan.portalOnly[session.device.id] = it }
+                }
+                val portalOnly = if (locked.isEmpty()) null else PortalOnlySettings.message(session.device.name, JSONObject(plan.patch ?: "{}"), locked,
+                    CompanionParser.settings(schema).firstOrNull { it.id == plan.domain }?.controls.orEmpty(), restSaved = rejected.isEmpty())
+                require(rejected.isEmpty()) { "Portal rejected: ${rejected.joinToString()}. Some keys may have applied; refresh before retrying." +
+                    portalOnly?.let { " $it" }.orEmpty() }
+                if (portalOnly != null) {
+                    change(id, index) { it.copy(status = GroupWorkStatus.PORTAL_ONLY, detail = portalOnly) }
+                    return
+                }
             } else {
                 val sourceIndex = index % plan.sources.size
                 var upload: CompanionUpload? = null
