@@ -7,12 +7,12 @@
 package com.portalinstaller.ui.calls
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -31,10 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.portalinstaller.data.calls.CallDirection
 import com.portalinstaller.data.calls.PhoneCallState
 import com.portalinstaller.data.calls.PhoneCalls
 import com.portalinstaller.data.calls.PhonePhase
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The full-screen call: outgoing, incoming (also from the notification's full-screen intent),
@@ -48,7 +51,12 @@ class PhoneCallActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         answerRequested = intent?.getBooleanExtra(EXTRA_ANSWER, false) == true
-        setContent { CallRoot(answerRequested, onAnswerHandled = { answerRequested = false }, onClose = ::finish) }
+        // Not from the page's content: that stands still while the page is covered or the screen is off, and the page would stay.
+        lifecycleScope.launch {
+            PhoneCalls.state.first { !it.hasScreen }
+            finishAndRemoveTask()
+        }
+        setContent { CallRoot(answerRequested, onAnswerHandled = { answerRequested = false }) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -57,27 +65,29 @@ class PhoneCallActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "ToolkitCalls"
         private const val EXTRA_ANSWER = "answer"
 
+        /** With the page's own taskAffinity (manifest) this finds the call screen that is there, or opens one: never a second. */
         fun intent(context: Context, answer: Boolean = false): Intent = Intent(context, PhoneCallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_ANSWER, answer)
 
-        fun open(context: Context) { runCatching { context.startActivity(intent(context)) } }
-
-        /** Moves the call screen that is already in [from]'s task to the front, or opens one: never a second one. */
-        fun bringToFront(from: Activity) {
-            runCatching { from.startActivity(intent(from).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+        fun open(context: Context) {
+            runCatching { context.startActivity(intent(context)) }
+                .onFailure { Log.w(TAG, "call screen not opened: ${it.javaClass.simpleName}") }
         }
     }
 }
 
+/** A call, or the card that tells how the last one ended. Without either the call page closes. */
+internal val PhoneCallState.hasScreen: Boolean get() = call != null || ended != null
+
 @Composable
-private fun CallRoot(answerRequested: Boolean, onAnswerHandled: () -> Unit, onClose: () -> Unit) {
+private fun CallRoot(answerRequested: Boolean, onAnswerHandled: () -> Unit) {
     val state by PhoneCalls.state.collectAsStateWithLifecycle()
     val media by PhoneCalls.media.collectAsStateWithLifecycle()
     val answer = rememberAnswer()
-    LaunchedEffect(state.call == null, state.ended == null) { if (state.call == null && state.ended == null) onClose() }
     LaunchedEffect(answerRequested, state.call?.id) {
         if (answerRequested && state.call?.phase == PhonePhase.RINGING_IN) answer(false)
         if (answerRequested) onAnswerHandled()
