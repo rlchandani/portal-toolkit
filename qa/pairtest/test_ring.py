@@ -80,6 +80,10 @@ class World:
             return
         if at < self.now - (30 if "late" in self.wrong else 4):
             return                                      # nobody rings for a call that is over
+        if self.own and self.own != number:             # it still rings for the one before
+            if self.phase == "DIALING" and number == self.id:
+                self.phase, self.ended = "", "BUSY"
+            return
         self.moments += [(self.now, "given"), (self.now, "rings")]
         self.ringing, self.own = True, number
         if self.open and not self.buried:
@@ -139,7 +143,7 @@ class Handset:
 
     def nothing(self, *_, **__):
         return None
-    wifi = ready = only_at_home = stop = nothing
+    clear_notices = go_home_page = wifi = ready = only_at_home = stop = nothing
 
     def calling(self):
         return self.world.front == "call"
@@ -151,7 +155,6 @@ class Handset:
         w = self.world
         if not w.open:
             w.next = w.now
-        w.buried = w.buried or "buries" in w.wrong and not w.main and w.front == "call" and bool(w.shut)
         w.open = w.main = True
         w.front = "call" if w.own else "main"
     open = bring
@@ -227,7 +230,7 @@ class Handset:
         if label != "Household list":
             self.wait(label, lambda s: s.has(label), seconds, fault)
 
-    def tap_notice(self, title):
+    def press_in_shade(self, title):
         self.press(title)
 
     def press(self, label, find=None):
@@ -242,7 +245,9 @@ class Handset:
         elif label.endswith("is done"):
             w.main = True
             w.at = "Home" if "wrong-page" in w.wrong else "Timers"
-            w.front = "main" if "covers-call" in w.wrong else "call"
+            live, w.open = bool(w.own), True
+            w.front = "call" if live and "covers-call" not in w.wrong else "main"
+            w.buried = "covers-call" in w.wrong if live else "buries" in w.wrong and bool(w.shut)
 
 
 def outcome(*wrong, times=4, part="ring"):
@@ -262,9 +267,9 @@ def outcome(*wrong, times=4, part="ring"):
 FAULTS = {
     "slow-Home": ["ring/on-home"], "slow-List": ["ring/on-list"], "slow-Calls": ["ring/on-calls"], "one-loop": [ring.AWAY],
     "screen-stays": ["ring/on-home", "ring/opened-again"], "rings-when-off": ["ring/left"], "never-gives-up": ["ring/left"],
-    "late": ["ring/no-late-ring"], "end-dead": ["ring/answered"], "answer-dead": ["ring/answered"], "switch-dead": ["ring/when-closed-on"],
+    "late": ["ring/no-late-ring", "ring/called-twice"], "end-dead": ["ring/answered"], "answer-dead": ["ring/answered"], "switch-dead": ["ring/when-closed-on"],
     "deaf-when-closed": ["ring/when-closed-left", "ring/notice-during-call"], "no-notice": ["ring/when-closed-left"],
-    "two-screens": ["ring/notice-during-call"], "covers-call": ["ring/notice-during-call"], "buries": ["ring/screen-after-closed-call"], "wrong-page": ["ring/notice-during-call"]}
+    "two-screens": ["ring/notice-during-call"], "covers-call": ["ring/notice-during-call", "ring/screen-after-notice-in-call"], "buries": ["ring/screen-after-notice-when-over"], "wrong-page": ["ring/notice-during-call"]}
 
 
 class Flow(unittest.TestCase):
@@ -284,11 +289,12 @@ class Flow(unittest.TestCase):
 
     def test_a_late_ring_spoils_nothing_else(self):
         found = outcome("late")
-        self.assertEqual([name for name, told in found.items() if told[0] != "PASS"], ["ring/no-late-ring"])
+        self.assertEqual([name for name, told in found.items() if told[0] != "PASS"], ["ring/no-late-ring", "ring/called-twice"])
+        self.assertIn("BUSY", found["ring/called-twice"][1])
         self.assertIn("for a call that is over", found["ring/no-late-ring"][1])
 
     def test_the_way_out_is_told(self):
-        name = "ring/screen-after-closed-call"
+        name = "ring/screen-after-notice-when-over"
         self.assertIn("swiping the app away helps, leaving and opening the app did not", outcome("buries")[name][1])
         self.assertIn("nothing helped", outcome("buries", "buried-for-good")[name][1])
 
@@ -338,8 +344,8 @@ class Words(unittest.TestCase):
                 rows = [node("Green pot is done", box) for box in (piled, single)[len(taps):len(taps) + 1]]
                 text = "<hierarchy>" + node(box=(0, 0, 1080, 2400), inner="".join(rows)) + "</hierarchy>"
                 return Screen(text.replace(phone.PACKAGE, phone.SHADE))
-            handset.look = look
-            handset.tap_notice("Green pot is done")
+            handset.look_all = look
+            handset.press_in_shade("Green pot is done")
             self.assertEqual(taps, [piled, single])
 
     def test_activities(self):

@@ -10,12 +10,14 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.Locale;
 
 /**
  * For the emulator only, started with app_process as "uiautomator" is. "dump" writes what is on the screen like
  * "uiautomator dump", without waiting for a still screen (a clock on Home never lets it be still). "type BASE64" puts a
- * text into the field that has the focus: "input text" cannot type an emoji. "watch BASE64 MS" looks again and again for some
+ * text into the field that has the focus: "input text" cannot type an emoji. "dump all" writes every window, the one on top first:
+ * Android does not count the open notices as the active window when they lie over a call page. "watch BASE64 MS" looks again and again for some
  * words (one per line) and tells for every look when it began, when it ended, whose window it was and which words were there.
  */
 public final class Eyes {
@@ -33,6 +35,8 @@ public final class Eyes {
                 String list = new String(Base64.decode(words[1], Base64.DEFAULT), "UTF-8");
                 watch(automation, info, list.toLowerCase(Locale.ROOT).split("\n"), Long.parseLong(words[2]));
                 code = 0;
+            } else if (words[0].equals("dump") && words.length > 1) {
+                code = dumpAll(automation, info);
             } else {
                 AccessibilityNodeInfo root = null;
                 for (int i = 0; i < 30 && root == null; i++) {
@@ -81,6 +85,23 @@ public final class Eyes {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null && child.isVisibleToUser()) words(child, outer, out);
         }
+    }
+
+    private static int dumpAll(UiAutomation automation, AccessibilityServiceInfo info) throws Exception {
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        automation.setServiceInfo(info);
+        StringBuilder out = new StringBuilder("<?xml version='1.0' encoding='UTF-8'?><hierarchy>");
+        for (int i = 0; i < 20 && automation.getWindows().isEmpty(); i++) Thread.sleep(100);
+        for (AccessibilityWindowInfo window : automation.getWindows()) {
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            Rect all = new Rect();
+            root.getBoundsInScreen(all);
+            node(root, all, out);
+        }
+        System.out.println(out.append("</hierarchy>"));
+        System.out.flush();
+        return 0;
     }
 
     private static int dump(AccessibilityNodeInfo root) {

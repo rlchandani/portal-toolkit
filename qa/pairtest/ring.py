@@ -19,8 +19,8 @@ from results import Fault, Unproven
 
 PLACES = {"ring/on-home": ("Home", 2.0), "ring/on-list": ("List", 2.0), "ring/on-calls": ("Calls", 1.5)}
 AWAY = "ring/second-portal-off"
-OPEN = (*PLACES, AWAY, "ring/opened-again", "ring/left", "ring/no-late-ring", "ring/answered")
-CLOSED = ("ring/when-closed-on", "ring/screen-after-closed-call", "ring/when-closed-left", "ring/when-closed-opened-again",
+OPEN = (*PLACES, AWAY, "ring/opened-again", "ring/left", "ring/no-late-ring", "ring/answered", "ring/called-twice")
+CLOSED = ("ring/when-closed-on", "ring/screen-after-notice-in-call", "ring/screen-after-notice-when-over", "ring/when-closed-left", "ring/when-closed-opened-again",
           "ring/notice-during-call")
 RED = ("red/ring",)
 NAMES = {"ring": (*OPEN, *CLOSED, *RED), "ring-closed": CLOSED}
@@ -35,6 +35,7 @@ SOON = (0.3, 1.0, 1.8)      # "within 2 s"
 SWITCH = "Ring when Portal Toolkit is closed"
 LISTENS = "On · listening on the home Wi-Fi"
 TIMER = "Green pot"
+DONE = f"{TIMER} is done"
 UP = ("CONNECTING", "LIVE")
 
 
@@ -87,8 +88,8 @@ class RingTest(PairTest):
         self.contact()
         print(f"the Portal's addresses: {self.portal.sound()}", flush=True)
         works = (*(lambda name=name: self.ten(name) for name in PLACES), self.second_away, self.opened_again, self.left, self.no_late_ring,
-                 self.answered, self.closed_on, self.screen_after_closed, self.closed_left, self.closed_opened_again,
-                 self.notice)
+                 self.answered, self.calls_again, self.closed_on, self.after_notice_in_call, self.after_notice_when_over,
+                 self.closed_left, self.closed_opened_again, self.notice)
         for name, work in zip((*OPEN, *CLOSED), works):
             if name not in plan:
                 continue
@@ -247,6 +248,22 @@ class RingTest(PairTest):
             raise Fault(f"{detail} ({picture})")
         return "the opened app stays quiet"
 
+    def calls_again(self) -> str:
+        """The Portal gave up, the person calls once more, and then the app is opened: this second call is real and must ring."""
+        self.phone.leave()
+        self.phone.pause(1.5)
+        if self.call(screen=False).gave_up is None:
+            raise Unproven("the Portal did not give up")
+        self.portal.call(self.between.call_id)
+        self.phone.bring()
+        self.until(lambda: self.portal.calling().get("call", {}).get("phase") != "DIALING", 6)
+        told = self.portal.calling()
+        if told.get("call", {}).get("phase") != "RINGING":
+            raise Fault(f"the second call does not ring: {told.get('ended') or told.get('call')}; the Portal's answer: {self.between.handed}")
+        if not self.until(self.phone.calling, 5):
+            raise Fault("the second call rings without a screen")
+        return f"the second call rings; the Portal's answer: {self.between.handed}"
+
     # ---- answering ----
 
     def answered(self) -> str:
@@ -317,28 +334,34 @@ class RingTest(PairTest):
         self.must_listen()
         return self.opened_again()
 
-    def notice(self) -> str:
-        """The app is swept away, a call is answered from its notice, then the notice of a timer is tapped."""
-        self.must_listen()
+    def answered_when_swept(self) -> Ring:
+        """A timer has ended and its notice is there; the app is swept away and a call is answered from its notice."""
         phone, portal = self.phone, self.portal
+        phone.clear_notices()
         phone.page("‹ Timers", "Timers")
         portal.start_timer(TIMER, 8_000)
         phone.wait_for(TIMER, 12)
-        done = f"{TIMER} is done"
-        if not self.until(lambda: phone.told(done), 30):
+        if not self.until(lambda: phone.told(DONE), 30):
             raise Unproven("the phone has no notice of the finished timer")
         portal.end_timers()                         # its own ringing would cover the Portal's call screen, which ends a call
+        phone.go_home_page()
         phone.sweep_away()
-        self.phone.pause(2)
         ring = self.call(screen=False)
         if ring.rang is None:
             raise Fault(f"with the app swept away it does not ring: {ring}")
         phone.shade(True)
-        phone.press("Answer")
+        phone.press_in_shade("Answer")
         if not self.until(phone.calling, 6):
             raise Fault("“Answer” in the notice does not open the call screen")
+        return ring
+
+    def notice(self) -> str:
+        """During the call the notice of the timer is tapped."""
+        self.must_listen()
+        phone = self.phone
+        ring = self.answered_when_swept()
         phone.shade(True)
-        phone.tap_notice(done)
+        phone.press_in_shade(DONE)
         if not self.until(lambda: phone.calling() and phone.has_main(), 6):
             raise Fault(f"after the tap on the timer's notice the call is not in front: {phone.in_front()}")
         count = phone.call_screens()
@@ -351,33 +374,41 @@ class RingTest(PairTest):
         phone.wait("the page Timers", lambda s: s.starting("‹ Timers"), 12, fault=True)
         return f"rang after {ring.rang:.1f} s; one call screen; {phase}; {ended}; then the page Timers"
 
-    def screen_after_closed(self) -> str:
-        """A call answered with the app swept away has its page at the bottom of the task. The app is opened while that page still tells
-        that the call is over; the next call must have a screen all the same."""
+    def after_notice_in_call(self) -> str:
+        return self.next_has_screen(over=False)
+
+    def after_notice_when_over(self) -> str:
+        return self.next_has_screen(over=True)
+
+    def next_has_screen(self, over: bool) -> str:
+        """A call answered with the app swept away has its page at the bottom of the task, and a tapped notice puts the app's own page on
+        top of it. `over`: the tap comes while the call page still tells that the call is over. The next call must have a screen."""
         self.must_listen()
         phone, portal = self.phone, self.portal
-        phone.sweep_away()
-        if self.call(screen=False).rang is None:
-            raise Fault("with the app swept away it does not ring")
+        self.answered_when_swept()
         phone.shade(True)
-        phone.press("Answer")
-        if not self.until(phone.calling, 6):
-            raise Fault("“Answer” in the notice does not open the call screen")
+        if over:
+            portal.end_call()
+            self.phone.pause(1)                     # the phone hears it within a second and then tells it for 4 s
+        phone.press_in_shade(DONE)
+        in_front, below = phone.in_front(), phone.call_screens()
         portal.end_call()
-        self.phone.pause(2)
-        phone.bring()
         self.phone.pause(8)
+        if not phone.has_main():
+            raise Unproven(f"the tapped notice did not open the app; right after the tap in front: {in_front}")
+        after = f"tapped {'on the page of the ended call' if over else 'during the call'}, in front then {in_front}, call pages {below}; " \
+                f"8 s after the end {phone.call_screens()}"
         ring = self.call()
         if ring.rang is None:
-            raise Fault(f"the next call does not ring: {ring}")
+            raise Fault(f"{after}; the next call does not ring: {ring}")
         if ring.screen is not None:
-            return f"the next call: {ring}"
+            return f"{after}; the next call: {ring}"
         picture = phone.evidence("no call screen")
         phone.shade(True)
-        phone.press("Answer")
+        phone.press_in_shade("Answer")
         works = self.until(lambda: portal.calling().get("call", {}).get("phase") in UP, 6)
-        raise Fault(f"the next call rings without a screen ({picture}); “Answer” in its notice "
-                    f"{'answers it' if works else 'does nothing'}; in front: {phone.in_front()}, call screens underneath: {phone.call_screens()}; {self.way_out()}")
+        raise Fault(f"{after}; the next call rings without a screen ({picture}); “Answer” in its notice "
+                    f"{'answers it' if works else 'does nothing'}, in front {phone.in_front()}; {self.way_out()}")
 
     def way_out(self) -> str:
         """What a person can do about it, the mildest first."""
@@ -389,6 +420,8 @@ class RingTest(PairTest):
             self.phone.pause(6)
             does()
             self.phone.pause(2)
+            if self.phone.in_front().startswith("com.portalinstaller/"):
+                self.phone.leave()
             self.phone.bring()
             self.phone.pause(6)
             ring = self.call()

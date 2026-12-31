@@ -8,10 +8,12 @@ another app, a phone's screen, and no keyboard on the screen (the emulator says 
 import base64
 import json
 import re
+import xml.etree.ElementTree as ET
 
 import device
 from device import TMP, App
 from results import Fault, Unproven
+from screen import Screen
 
 PACKAGE = "com.portalinstaller"
 ADDRESS = "http://127.0.0.1:8723"       # the phone's own port 8723 leads to between.py, through adb
@@ -178,24 +180,55 @@ class Phone(App):
     def leave(self) -> None:
         self.device.shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
 
+    def look_all(self) -> Screen:
+        """Every window, the one on top first."""
+        for _ in range(4):
+            text = self.device.shell(f"CLASSPATH={TMP}/eyes.jar:/system/framework/uiautomator.jar app_process /system/bin Eyes dump all",
+                                     seconds=40, must=False)
+            try:
+                screen = Screen(text)
+                if screen.nodes:
+                    return screen
+            except (ValueError, ET.ParseError):
+                pass
+            self.pause(0.5)
+        raise Unproven(f"the windows cannot be read: {text[-160:]}")
+
+    def in_shade(self, front: str):
+        """The box of the first thing in the open notices whose words begin so."""
+        return next((n.box for n in self.look_all().nodes if n.package == SHADE and not n.box.empty and
+                     (n.text.lower().startswith(front.lower()) or n.desc.lower().startswith(front.lower()))), None)
+
     def shade(self, down: bool) -> None:
-        for _ in range(4):                      # a page that has just opened takes the shade away again
+        for _ in range(4):                      # a page that has just opened takes the notices away again
             self.device.shell(f"cmd statusbar {'expand-notifications' if down else 'collapse'}")
             self.pause(1 if down else 0.3)
-            if not down or self.look().package == SHADE:
+            if not down or self.in_shade("Manage"):
                 return
         raise Unproven("the notices do not open")
 
-    def tap_notice(self, title: str) -> None:
-        """In the open shade. Several notices of one app lie in a pile: the first tap only spreads it."""
-        def find(screen):
-            return next((n.box for n in screen.nodes if n.text.startswith(title) and not n.box.empty), None) if screen.package == SHADE else None
+    def press_in_shade(self, front: str) -> None:
+        """Several notices of one app lie in a pile: the first tap only spreads it."""
         for _ in range(3):
-            self.tap(self.wait(f"the notice “{title}”", find, 4))
-            self.pause(0.5)
-            if not find(self.look()):
+            box = self.in_shade(front)
+            if not box:
+                raise Unproven(f"not among the notices: “{front}”")
+            self.tap(box)
+            if not self.in_shade(front):
                 return
-        raise Unproven(f"the notice “{title}” does not open")
+        raise Unproven(f"“{front}” among the notices does nothing")
+
+    def clear_notices(self) -> None:
+        """Else the old ones and the new one lie in a pile."""
+        self.shade(True)
+        if box := self.in_shade("Clear all"):
+            self.tap(box)
+            self.pause(1)
+        self.shade(False)
+
+    def go_home_page(self) -> None:
+        """Else the page Timers would be there anyway."""
+        self.tab("Home")
 
     def sweep_away(self) -> None:
         """As from the list of recent apps: its pages are gone, what it does in the background stays."""

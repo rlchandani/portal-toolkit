@@ -63,6 +63,8 @@ INI
 # a line of its own to this machine (portal.py knows it by its number); the phone reaches it through its emulator's own way out.
 wire() {
     if sudo -n ip tuntap add dev kit0 mode tap user "$(id -un)" && sudo -n ip addr add 192.168.77.1/24 dev kit0 && sudo -n ip link set kit0 up; then
+        # only the emulators' own made-up addresses: did the sound go both ways?
+        sudo -n timeout 3000 tcpdump -ni kit0 -c 400 udp > "$OUT/line-for-sound.txt" 2>&1 &
         MORE=(-qemu -netdev "tap,id=kit,ifname=kit0,script=no,downscript=no" -device "virtio-net-pci,netdev=kit,mac=02:15:b2:77:00:02")
     else
         echo "no line for a call's sound: answered calls end after 15 s"
