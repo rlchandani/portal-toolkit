@@ -92,6 +92,12 @@ class ShareStagingTest {
         assertEquals("no half-done copies", 0, cache.list()!!.size)
     }
 
+    @Test fun anotherShareSavingMeanwhileLeavesTheseCopiesAlone() {
+        val staged = stage(Shared("a.jpg", jpeg))
+        store.save(emptyList())
+        assertTrue(store.itemFile("job", staged.items.single().id).exists())
+    }
+
     @Test fun aRefusedPhotoDoesNotUseUpItsName() {
         assertEquals(listOf("a.jpg", "a.jpg", "a-3.jpg"),
             stage(Shared("a.jpg", tooLarge), Shared("a.jpg", jpeg), Shared("a.jpg", jpeg)).items.map { it.name })

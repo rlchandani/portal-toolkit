@@ -59,6 +59,11 @@ object ShareJobCodec {
 class ShareJobStore(private val directory: File) {
     private val file get() = File(directory, "share-jobs.json")
     private val files get() = File(directory, "files")
+    /** Shares whose photos are being copied; they join the job list only when all copies are there. */
+    private val preparing = mutableSetOf<String>()
+
+    /** Keeps the copies of [jobId] through the saves of other shares, until it is saved itself or forgotten. */
+    @Synchronized fun prepare(jobId: String) { preparing += jobId }
 
     @Synchronized fun load(): List<ShareJob> = if (file.exists()) ShareJobCodec.decode(file.readText()) else emptyList()
 
@@ -70,11 +75,16 @@ class ShareJobStore(private val directory: File) {
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { temp.delete() }
         // Staged bytes of jobs that are gone are never needed again.
-        val keep = jobs.map { it.id }.toSet()
+        val saved = jobs.map { it.id }.toSet()
+        preparing -= saved
+        val keep = saved + preparing
         files.listFiles()?.filter { it.name !in keep }?.forEach { it.deleteRecursively() }
     }
 
     fun itemFile(jobId: String, itemId: String): File = File(File(files, jobId), itemId)
 
-    @Synchronized fun forget(jobId: String) { File(files, jobId).deleteRecursively() }
+    @Synchronized fun forget(jobId: String) {
+        preparing -= jobId
+        File(files, jobId).deleteRecursively()
+    }
 }

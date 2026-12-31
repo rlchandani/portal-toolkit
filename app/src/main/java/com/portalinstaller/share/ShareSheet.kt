@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,7 +65,11 @@ fun ShareSheetHost(hub: ShareHub, payload: SharePayload?, openJobId: String?, on
             val job = runCatching { withContext(Dispatchers.IO) { buildJob(context, hub, id, from, option.rooms, edited) } }
             preparing = false
             job.onSuccess { hub.runner.start(it); jobId = it.id }
-                .onFailure { problem = ShareFailures.readProblem(it) }
+                .onFailure {
+                    // Also when the sheet was closed meanwhile: nobody will send these copies.
+                    withContext(NonCancellable + Dispatchers.IO) { hub.store.forget(id) }
+                    problem = ShareFailures.readProblem(it)
+                }
         }
     }
 

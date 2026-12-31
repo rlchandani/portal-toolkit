@@ -54,6 +54,7 @@ object ShareStaging {
         converter: HeicConverter = AndroidHeicConverter): StagedPhotos {
         val app = context.applicationContext
         val resolver = app.contentResolver
+        store.prepare(jobId)
         val used = mutableSetOf<String>()
         val problems = linkedMapOf<ShareItem, Exception>()
         val items = uris.mapIndexed { index, uri ->
