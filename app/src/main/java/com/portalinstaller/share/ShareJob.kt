@@ -27,7 +27,12 @@ data class ItemState(
 )
 
 /** [fixedName]: the name belongs to this one photo, so it is never sent under a second one. */
-data class ShareItem(val id: String, val name: String, val bytes: Long, val fixedName: Boolean = false)
+data class ShareItem(val id: String, val name: String, val bytes: Long, val fixedName: Boolean = false) {
+    /** [name] for the person, without the 32 characters that make it unique. */
+    val label: String get() = if (fixedName) name.replace(MARK, "") else name
+
+    private companion object { val MARK = Regex("-[0-9a-f]{32}(?=\\.jpg$)") }
+}
 data class ShareLink(val url: String, val title: String?)
 
 data class ShareSummary(

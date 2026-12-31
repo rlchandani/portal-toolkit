@@ -83,6 +83,9 @@ internal class HeicProblem(message: String, cause: Throwable? = null) : IllegalA
 internal object HeicPhotos {
     /** 64 MB of pixels at most. A 50-megapixel photo is read at half its width, still far more than a Portal draws. */
     const val MAX_PIXELS = 16L * 1024 * 1024
+    private const val MARK_BYTES = 16
+    /** With the mark at most 97 characters: a Portal takes 128, and its file system 255 bytes. */
+    private const val READABLE_CHARS = 60
     private const val HEIC_PREFIX = "companion-heic-"
     private const val MAX_HEIC_BYTES = 80L * 1024 * 1024
 
@@ -102,10 +105,11 @@ internal object HeicPhotos {
     fun isCaptureDate(text: String): Boolean = captureDate.matches(text)
 
     /**
-     * The name a converted photo always gets: IMG_1.jpg becomes IMG_1-1a2b3c4d.jpg, the mark being taken from the HEIC's
-     * bytes. It never meets another IMG_1.jpg, and the same photo sent again has the same name.
+     * The name a converted photo always gets: IMG_1.jpg becomes IMG_1-<mark>.jpg, the mark being 128 bits of the HEIC's
+     * SHA-256. It never meets another IMG_1.jpg, and the same photo sent again has the same name. The mark is not taken
+     * from the JPEG: another Android version may write other bytes for the same photo.
      */
-    fun fixedName(name: String, mark: String): String = "${name.substringBeforeLast('.').take(100)}-$mark.jpg"
+    fun fixedName(name: String, mark: String): String = "${name.substringBeforeLast('.').take(READABLE_CHARS)}-$mark.jpg"
 
     /**
      * Fills [jpeg] from the HEIC bytes of [input] and answers the photo's mark for [fixedName];
@@ -157,7 +161,7 @@ internal object HeicPhotos {
                 output.write(buffer, 0, read)
             }
         }
-        return digest.digest().take(4).joinToString("") { "%02x".format(it) }
+        return digest.digest().take(MARK_BYTES).joinToString("") { "%02x".format(it) }
     }
 }
 

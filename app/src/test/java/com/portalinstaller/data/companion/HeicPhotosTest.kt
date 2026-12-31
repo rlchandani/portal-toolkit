@@ -39,7 +39,7 @@ class HeicPhotosTest {
     private val jpegBytes = byteArrayOf(-1, -40, -1, -31) + ByteArray(5_000) { (it % 251).toByte() }
     private val converted = byteArrayOf(-1, -40, -1, -32) + ByteArray(900) { 7 }
     private val heicBytes = ftyp("heic", "mif1", "heic") + ByteArray(4_000) { 3 }
-    private val mark = MessageDigest.getInstance("SHA-256").digest(heicBytes).take(4).joinToString("") { "%02x".format(it) }
+    private val mark = MessageDigest.getInstance("SHA-256").digest(heicBytes).take(16).joinToString("") { "%02x".format(it) }
     private val writesJpeg = HeicConverter { _, jpeg -> jpeg.writeBytes(converted) }
     private val mustNotRun = HeicConverter { _, _ -> throw AssertionError("only HEIC is converted") }
 
@@ -176,7 +176,20 @@ class HeicPhotosTest {
         assertEquals(nameOf(heicBytes), nameOf(heicBytes))
         assertEquals(nameOf(heicBytes), shared(phoneWith(heicBytes, "IMG_1.HEIC", "image/heic"), writesJpeg).name)
         assertFalse(nameOf(heicBytes) == nameOf(heicBytes + 1.toByte()))
-        assertTrue(HeicPhotos.fixedName("x".repeat(124) + ".jpg", mark).length <= 128)
+        assertEquals("128 bits", 32, mark.length)
+        val longest = HeicPhotos.fixedName("\u5199".repeat(124) + ".jpg", mark)
+        assertTrue(longest.length <= 128 && longest.toByteArray().size <= 255)
+        assertTrue(longest.endsWith("-$mark.jpg"))
+        assertEquals(longest, CompanionPhotos.safeName(longest))
+    }
+
+    @Test fun anotherAndroidVersionWritesOtherBytesUnderTheSameName() {
+        val phone = phoneWith(heicBytes, "IMG_1.HEIC", "image/heic")
+        val before = picked(phone, writesJpeg)
+        val after = picked(phone) { _, jpeg -> jpeg.writeBytes(converted + 1.toByte()) }
+        assertEquals(before.name, after.name)
+        assertFalse(before.length == after.length)
+        before.dispose(); after.dispose()
     }
 
     @Test fun aSharedHeicIsStagedAsJpegUnderItsOwnName() {

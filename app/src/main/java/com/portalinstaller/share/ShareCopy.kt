@@ -98,7 +98,7 @@ object ShareCopy {
         if (named.isEmpty()) return null
         if (named.size == 1) {
             val (room, item, s) = named.single()
-            val label = if (job.kind == ShareKind.PHOTOS) item.name else "The ${job.kind.name.lowercase()}"
+            val label = if (job.kind == ShareKind.PHOTOS) item.label else "The ${job.kind.name.lowercase()}"
             return when (s.status) {
                 ItemStatus.UNCONFIRMED -> ShareHeadline("Sent, not confirmed",
                     "$label reached ${room.name}, but it hasn’t confirmed saving it. It may still show up.")

@@ -33,7 +33,7 @@ class CompanionUpload(
     val contentType: String,
     val length: Long,
     val dispose: () -> Unit = {},
-    /** [name] belongs to this one photo ([HeicPhotos.fixedName]): a file of that name on the Portal is this photo. */
+    /** [name] is made from this photo's content ([HeicPhotos.fixedName]), so it may be on the Portal already. */
     val fixedName: Boolean = false,
     val open: () -> InputStream,
 ) {

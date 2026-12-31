@@ -60,6 +60,7 @@ object ShareFailures {
             e.code == "sharing_off" -> "Sharing is turned off on $room."
             e.status == 404 -> "$room needs a Hearthpane update to receive shares."
             e.status == 413 || e.code == "body_too_large" -> "This is too big for $room."
+            e.code == "collision" -> "$room already has a file with this photo’s name."
             e.code == "invalid_image" -> "$room couldn’t open this image."
             e.code == "incomplete_upload" -> "The connection to $room dropped before the whole file arrived."
             e.code == "folder_unavailable" -> "$room’s photo folder isn’t available."

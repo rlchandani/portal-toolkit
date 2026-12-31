@@ -215,11 +215,7 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
         CompanionPhotos.safeName(upload.name)
         require(upload.length in 1..CompanionPhotos.MAX_IMAGE_BYTES) { "Images must be nonempty and at most 20 MiB. Choose a smaller image." }
         val destination = CompanionPhotos.exactFolder(folder)
-        val path = "$destination/${upload.name}"
-        if (upload.fixedName && holdsPhoto(session, path)) {
-            progress(upload.length)
-            return JSONObject().put("ok", true).put("path", path).put("bytes", upload.length)
-        }
+        alreadyThere(session, destination, upload)?.let { return arrived(it, progress) }
         val request = CompanionRequest("POST", photoUrl(session, "photo-upload",
             mapOf("path" to destination, "name" to upload.name)), session.token,
             upload = upload, onUploadProgress = progress)
@@ -242,14 +238,31 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
                 throw uploadUnconfirmed(response.status)
             }
         }
-        return executeResponse(response)
+        return try { executeResponse(response) }
+        catch (refused: CompanionException) {
+            // The first look may have failed. A collision alone proves nothing: only the Portal's own entry does.
+            if (refused.error.code != "collision") throw refused
+            arrived(alreadyThere(session, destination, upload) ?: throw refused, progress)
+        }
     }
 
-    /** Asks for this one photo: the folder listing stops at 500. Any doubt means no, and the upload itself says what is wrong. */
-    private suspend fun holdsPhoto(session: CompanionSession, path: String): Boolean =
-        try { photoThumbnail(session, path).isNotEmpty() }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { false }
+    private fun arrived(photo: CompanionPhoto, progress: (Long) -> Unit): JSONObject {
+        progress(photo.size)
+        return JSONObject().put("ok", true).put("path", photo.path).put("bytes", photo.size)
+    }
+
+    /**
+     * The Portal's own entry for this photo: same path and exactly the same size (it gives a phone no content hash).
+     * Null for names not made from the content, and whenever it isn't certain, also when the listing fails or was cut at 500 photos: then the photo is
+     * uploaded as usual and the Portal, which never overwrites a file, decides.
+     */
+    private suspend fun alreadyThere(session: CompanionSession, folder: String, upload: CompanionUpload): CompanionPhoto? =
+        if (!upload.fixedName) null
+        else try {
+            CompanionPhotos.parse(photosExact(session, folder))
+                .firstOrNull { it.path == "$folder/${upload.name}" && it.size == upload.length }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
 
     private fun uploadUnconfirmed(status: Int? = null) = CompanionException(
         CompanionError("upload_unconfirmed",
