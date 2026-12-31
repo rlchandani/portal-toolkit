@@ -117,7 +117,9 @@ object ShareCopy {
             return when (s.status) {
                 ItemStatus.UNCONFIRMED -> ShareHeadline("Sent, not confirmed",
                     "$label reached ${room.name}, but it hasn’t confirmed saving it. It may still show up.")
-                ItemStatus.STOPPED -> ShareHeadline(resultTitle(job), "You stopped sending. The ones marked Not sent stayed on your phone.")
+                ItemStatus.STOPPED -> if (s.reason?.startsWith(ShareJob.DELETED) == true)
+                    ShareHeadline(resultTitle(job), "$label for ${room.name}: ${s.reason}")
+                else ShareHeadline(resultTitle(job), "You stopped sending. The ones marked Not sent stayed on your phone.")
                 else -> ShareHeadline(resultTitle(job), "$label didn’t arrive on ${room.name}. ${s.reason.orEmpty()}".trim())
             }
         }

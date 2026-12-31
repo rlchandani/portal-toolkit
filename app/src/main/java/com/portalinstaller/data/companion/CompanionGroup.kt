@@ -100,6 +100,7 @@ internal class CompanionGroupController(
     private val isPaired: (CompanionSession) -> Boolean,
     private val publish: (List<GroupOperation>) -> Unit,
     private val progressClock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val memory: SharingMemory = SharingMemory(),
 ) {
     /** Keep chunk accounting local; copy the public ledger only at a UI-sized interval.
      * Each attempt owns its gate. Closing it freezes the exact terminal byte count and
@@ -266,7 +267,7 @@ internal class CompanionGroupController(
         }
         return scope.launch {
             jobs.joinAll()
-            if (round != null) watchFollowing(id, plan)
+            if (round != null) watchFollowing(id, plan, round.plan.await().members.firstOrNull())
         }
     }
 
@@ -280,6 +281,7 @@ internal class CompanionGroupController(
             try {
                 // Earlier photos change what the albums hold.
                 previous.forEach { it.await() }
+                if (!isWorthSharing(plan)) return@launch
                 val looks = coroutineScope {
                     sessions.map { async { it.device.id to if (isPaired(it)) withContext(io) { album.look(it) } else AlbumLook.Unknown } }.awaitAll()
                 }.toMap()
@@ -290,6 +292,11 @@ internal class CompanionGroupController(
             } finally { round.plan.complete(SharingPlan.OFF) }
         }
         return round
+    }
+
+    private suspend fun isWorthSharing(plan: Plan): Boolean {
+        val bytes = withContext(io) { plan.sources.sumOf { runCatching { it.size() }.getOrNull() ?: 0L } }
+        return bytes > SharedAlbum.WORTH_SHARING_BYTES && !memory.hasFailed(plan.targets.sessions.map { it.device.id })
     }
 
     private fun follow(id: Long, index: Int, plan: Plan, sharing: SharingPlan) {
@@ -306,15 +313,47 @@ internal class CompanionGroupController(
     }
 
     /** Until every photo that follows is on its Portal; what doesn't come is sent by this phone after all. */
-    private suspend fun watchFollowing(id: Long, plan: Plan) {
+    private suspend fun watchFollowing(id: Long, plan: Plan, first: String?) {
         var quietMs = 0L
         while (following(id).isNotEmpty()) {
             val news = plan.targets.sessions.map { takeArrived(id, plan, it) }
             if (following(id).isEmpty()) return
             quietMs = if (true in news) 0 else quietMs + SharedAlbum.POLL_MS
-            if (quietMs > SharedAlbum.PATIENCE_MS) { sendInstead(id)?.join(); return }
+            if (quietMs > SharedAlbum.PATIENCE_MS) {
+                dropDeleted(id, plan)
+                val late = following(id)
+                sendInstead(id)?.join()
+                rememberFailure(id, late, first ?: return)
+                return
+            }
             delay(SharedAlbum.POLL_MS)
         }
+    }
+
+    /** A photo deleted on a Portal that had it isn't sent to the others: they would give it back. */
+    private suspend fun dropDeleted(id: Long, plan: Plan) {
+        for (session in plan.targets.sessions) {
+            val had = synchronized(lock) {
+                val late = following(id).map { it % plan.sources.size }.toSet()
+                operations[id]?.items.orEmpty().withIndex()
+                    .filter { (index, item) -> item.targetId == session.device.id && item.status == GroupWorkStatus.SUCCEEDED && index % plan.sources.size in late }
+                    .mapNotNull { (index, _) -> plan.shared[index % plan.sources.size]?.let { index % plan.sources.size to it } }.toMap()
+            }
+            if (had.isEmpty() || !isPaired(session)) continue
+            val gone = withContext(io) { album.gone(session, had.values) }
+            for (index in following(id)) if (had[index % plan.sources.size] in gone) change(id, index) {
+                if (it.status != GroupWorkStatus.FOLLOWING) it
+                else it.copy(status = GroupWorkStatus.CANCELLED, detail = "Not sent. It was deleted on ${session.device.name}.")
+            }
+        }
+    }
+
+    /** Only Portals the phone does reach count: one that is off says nothing about the way between them. */
+    private suspend fun rememberFailure(id: Long, late: List<Int>, first: String) {
+        val items = synchronized(lock) { operations[id]?.items.orEmpty() }
+        late.mapNotNull { items.getOrNull(it) }
+            .filter { it.status == GroupWorkStatus.SUCCEEDED || it.status == GroupWorkStatus.UNCONFIRMED }
+            .map { it.targetId }.distinct().forEach { memory.remember(setOf(first, it)) }
     }
 
     private suspend fun takeArrived(id: Long, plan: Plan, session: CompanionSession): Boolean {

@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,34 +67,13 @@ internal fun ShareJobSheet(hub: ShareHub, jobId: String, onClose: () -> Unit) {
     LaunchedEffect(jobId) { if (job.kind != ShareKind.PHOTOS) hub.refreshRemoteStates() }
 
     val sm = job.summary()
-    val head = ShareCopy.headline(job)
-    Text(head.title, style = MaterialTheme.typography.headlineSmall)
-    Text(head.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
-
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-            job.rooms.forEach { room ->
-                if (job.rooms.size > 1) {
-                    val (ok, total) = job.roomSummary(room.id)
-                    Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp)) {
-                        Text(room.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Text("$ok of $total confirmed", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                job.items.forEachIndexed { index, item ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    FileRow(hub, job, room, item)
-                }
-            }
-        }
-    }
+    ShareJobReport(job) { hub.store.itemFile(job.id, it.id) }
 
     when {
         job.cancelled || sm.allConfirmed && job.kind == ShareKind.PHOTOS -> SheetActions("Done", onClose, null, {})
         sm.active -> SheetActions("Hide", onClose, "Stop sending", { confirmStop = true }, outlinedPrimary = true)
         sm.held -> SheetActions("Cancel send", { hub.runner.cancelWaiting(jobId); hub.notifier.cancel(ShareNotifier.waitingId(jobId)) }, "OK", onClose)
-        sm.following > 0 -> SheetActions("Done", onClose, "Stop", { hub.runner.stop(jobId) }, outlinedPrimary = true)
+        sm.following > 0 -> FollowingActions(onClose) { hub.runner.stop(jobId) }
         sm.allConfirmed && job.kind == ShareKind.NOTE && undoOpen -> {
             LaunchedEffect(jobId) { delay(UNDO_WINDOW_MS); undoOpen = false }
             SheetActions("Undo", {
@@ -118,10 +98,41 @@ internal fun ShareJobSheet(hub: ShareHub, jobId: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareItem) {
+internal fun FollowingActions(onClose: () -> Unit, onStop: () -> Unit) =
+    SheetActions("Done", onClose, "Stop", onStop, outlinedPrimary = true)
+
+/** What became of the share: the headline, then every file under its room. */
+@Composable
+internal fun ShareJobReport(job: ShareJob, fileOf: (ShareItem) -> File) {
+    val head = ShareCopy.headline(job)
+    Text(head.title, style = MaterialTheme.typography.headlineSmall)
+    Text(head.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+            job.rooms.forEach { room ->
+                if (job.rooms.size > 1) {
+                    val (ok, total) = job.roomSummary(room.id)
+                    Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp)) {
+                        Text(room.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text("$ok of $total confirmed", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                job.items.forEachIndexed { index, item ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    FileRow(job, room, item, fileOf)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(job: ShareJob, room: ShareRoom, item: ShareItem, fileOf: (ShareItem) -> File) {
     val s = job.state(room.id, item.id)
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Thumb(hub, job, item)
+        Thumb(job, item, fileOf)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(if (job.kind == ShareKind.PHOTOS) item.label else job.text ?: job.link?.title ?: job.link?.url.orEmpty(),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -150,12 +161,12 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
 }
 
 @Composable
-private fun Thumb(hub: ShareHub, job: ShareJob, item: ShareItem) {
+private fun Thumb(job: ShareJob, item: ShareItem, fileOf: (ShareItem) -> File) {
     val bitmap by produceState<ImageBitmap?>(null, job.id, item.id) {
         if (job.kind != ShareKind.PHOTOS) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val file = hub.store.itemFile(job.id, item.id)
+                val file = fileOf(item)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, bounds)
                 var sample = 1

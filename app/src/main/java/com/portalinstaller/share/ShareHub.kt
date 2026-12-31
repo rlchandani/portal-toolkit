@@ -13,6 +13,7 @@ import android.util.Log
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.SharingMemory
 import java.io.File
 import java.security.SecureRandom
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,7 @@ class ShareHub private constructor(context: Context) {
     val sender = ShareSender(CompanionClient(),
         sessionFor = { id -> pairedSessions().firstOrNull { it.device.id == id } },
         uploads = { job, item -> ShareStaging.upload(store, job, item) },
-        network = { currentNetwork(app) })
+        network = { currentNetwork(app) }, memory = SharingMemory.get(app))
     val runner = ShareRunner(sender, scope,
         persist = { jobs -> scope.launch(disk) { runCatching { store.save(jobs) }.onFailure { Log.w(TAG, "share queue save failed", it) } } },
         events = notifier, initial = runCatching { store.load() }.getOrDefault(emptyList()))

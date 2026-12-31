@@ -89,6 +89,8 @@ class ShareRunner(
     private fun run(id: String): Job = scope.launch {
         val job = job(id) ?: return@launch
         planSharing(job)
+        // Before anything is sent: the app may not live to see the end of it.
+        job(id)?.takeIf { it.following().isNotEmpty() }?.let { events.following(it) }
         job.rooms.map { room -> launch { runRoom(id, room) } }.joinAll()
         // What the first Portal didn't take can't be copied from it.
         sendInstead(id, orphans(id))
@@ -96,9 +98,9 @@ class ShareRunner(
         reportHeld(id)
         val sent = job(id) ?: return@launch
         if (sent.following().isNotEmpty()) {
-            events.following(sent)
-            watchFollowing(id)
+            val late = watchFollowing(id)
             if (runWaitingRooms(id)) reportHeld(id)
+            rememberFailure(id, late)
         }
         finishIfDone(id)
     }
@@ -121,7 +123,7 @@ class ShareRunner(
 
     /** Portals that share their album need each photo from this phone only once. */
     private suspend fun planSharing(job: ShareJob) {
-        val open = job.hasHeld() || job.rooms.any { job.pending(it.id).isNotEmpty() }
+        val open = job.hasHeld() || job.following().isEmpty() && job.rooms.any { job.pending(it.id).isNotEmpty() }
         if (job.kind != ShareKind.PHOTOS || job.rooms.size < 2 || job.cancelled || !open) return
         val plan = transport.sharing(job)
         if (!plan.on) return
@@ -131,26 +133,53 @@ class ShareRunner(
 
     /**
      * Until every photo that follows is on its Portal. One that nobody has to copy from any more, or that doesn't come,
-     * waits to be sent by this phone when this returns.
+     * waits to be sent by this phone when this returns. Answers which ones didn't come.
      */
-    private suspend fun watchFollowing(id: String) {
+    private suspend fun watchFollowing(id: String): List<Late> {
         val watch = synchronized(watches) { watches.getOrPut(id) { Mutex() } }
-        watch.withLock {
-            var quietMs = 0L
-            while (true) {
-                val job = job(id) ?: return
-                sendInstead(id, orphans(id))
-                val following = job(id)?.following().orEmpty()
-                if (following.isEmpty()) return
-                val news = following.groupBy({ it.first }, { it.second }).map { (room, items) -> takeArrived(job, room, items) }
-                quietMs = if (true in news || job.summary().active) 0 else quietMs + SharedAlbum.POLL_MS
-                if (quietMs > SharedAlbum.PATIENCE_MS) {
-                    sendInstead(id, job(id)?.following().orEmpty())
-                    return
-                }
-                delay(SharedAlbum.POLL_MS)
+        return watch.withLock { awaitFollowing(id) }
+    }
+
+    private suspend fun awaitFollowing(id: String): List<Late> {
+        var quietMs = 0L
+        while (true) {
+            sendInstead(id, orphans(id))
+            val job = job(id) ?: return emptyList()
+            val following = job.following()
+            if (following.isEmpty()) return emptyList()
+            val news = following.groupBy({ it.first }, { it.second }).map { (room, items) -> takeArrived(job, room, items) }
+            quietMs = if (true in news || job.summary().active) 0 else quietMs + SharedAlbum.POLL_MS
+            if (quietMs > SharedAlbum.PATIENCE_MS) {
+                dropDeleted(id)
+                val now = job(id) ?: return emptyList()
+                val late = now.following()
+                sendInstead(id, late)
+                return late.mapNotNull { (room, item) -> now.state(room.id, item.id).source?.let { Late(it, room.id, item.id) } }
             }
+            delay(SharedAlbum.POLL_MS)
         }
+    }
+
+    /** A photo deleted on a Portal that had it isn't sent to the others: they would give it back. */
+    private suspend fun dropDeleted(id: String) {
+        for (room in job(id)?.rooms.orEmpty()) {
+            val had = job(id)?.confirmedLate(room.id).orEmpty()
+            if (had.isEmpty()) continue
+            val gone = transport.deleted(room.id, had)
+            if (gone.isEmpty()) continue
+            val dropped = ItemState(ItemStatus.STOPPED, reason = "${ShareJob.DELETED} ${room.name}.")
+            change(id) { now -> now.following().filter { it.second.id in gone }.fold(now) { acc, (to, item) -> acc.settle(to.id, item.id, dropped) } }
+            save()
+        }
+    }
+
+    private data class Late(val source: String, val roomId: String, val itemId: String)
+
+    /** Only Portals the phone does reach count: one that is off says nothing about the way between them. */
+    private suspend fun rememberFailure(id: String, late: List<Late>) {
+        val job = job(id) ?: return
+        late.filter { job.state(it.roomId, it.itemId).status in setOf(ItemStatus.CONFIRMED, ItemStatus.UNCONFIRMED) }
+            .map { setOf(it.source, it.roomId) }.distinct().forEach { transport.sharingFailed(it) }
     }
 
     private suspend fun takeArrived(job: ShareJob, room: ShareRoom, items: List<ShareItem>): Boolean {
@@ -189,6 +218,7 @@ class ShareRunner(
                 val current = job(id) ?: return
                 if (current.cancelled || current.state(room.id, item.id).status != ItemStatus.WAITING) continue
                 change(id) { it.with(room.id, item.id, ItemState(ItemStatus.SENDING)) }
+                save() // if the app dies now, the photo may be there: it must not be sent again under another name
                 var shownPercent = -1L
                 val result = if (current.kind == ShareKind.PHOTOS) transport.photo(room.id, current, item) { bytes ->
                     // Publish whole-percent steps only; transports report every buffer.

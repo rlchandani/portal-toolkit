@@ -30,6 +30,7 @@ object ShareJobCodec {
     private fun state(s: ItemState) = JSONObject().put("status", s.status.name).put("sent", s.sentBytes)
         .put("reason", s.reason ?: JSONObject.NULL).put("path", s.portalPath ?: JSONObject.NULL)
         .put("remote", s.remoteState ?: JSONObject.NULL)
+        .put("source", s.source ?: JSONObject.NULL)
 
     fun decode(text: String): List<ShareJob> {
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return emptyList()
@@ -48,7 +49,7 @@ object ShareJobCodec {
         val states = o.optJSONObject("states") ?: JSONObject()
         val decoded = states.keys().asSequence().associateWith { key ->
             val s = states.getJSONObject(key)
-            ItemState(ItemStatus.valueOf(s.getString("status")), s.optLong("sent"), s.str("reason"), s.str("path"), s.str("remote"))
+            ItemState(ItemStatus.valueOf(s.getString("status")), s.optLong("sent"), s.str("reason"), s.str("path"), s.str("remote"), s.str("source"))
         }
         val link = o.optJSONObject("link")?.let { ShareLink(it.getString("url"), it.str("title")) }
         return ShareJob(id, ShareKind.valueOf(o.getString("kind")), SenderName.clean(o.getString("from")), o.getLong("createdAt"),

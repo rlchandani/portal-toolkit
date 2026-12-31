@@ -32,6 +32,9 @@ class SharingPlan(val on: Boolean, val members: List<String> = emptyList(), priv
      */
     fun isNew(name: String): Boolean = name.lowercase() !in namesInUse
 
+    /** The same Portals, each sent its photos. */
+    fun direct(): SharingPlan = SharingPlan(on, emptyList(), namesInUse)
+
     companion object { val OFF = SharingPlan(on = false) }
 }
 
@@ -72,9 +75,23 @@ class SharedAlbum(private val client: CompanionClient) {
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { null }
 
+    /**
+     * Which of [photos] this Portal had and has no more: someone deleted them there. Sent to another Portal, they would
+     * come back. Empty when it can't be asked or doesn't list everything.
+     */
+    suspend fun gone(session: CompanionSession, photos: Collection<SharedPhoto>): Set<SharedPhoto> = try {
+        val listing = client.photosExact(session, CompanionPhotos.DEFAULT_FOLDER)
+        val names = CompanionPhotos.parse(listing).map { it.path.substringAfterLast('/') }
+        if (listing.optBoolean("truncated")) emptySet()
+        else photos.filter { photo -> names.none { isCopy(it, photo.name) } }.toSet()
+    } catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { emptySet() }
+
     suspend fun find(session: CompanionSession, photo: SharedPhoto): String? = find(session, listOf(photo))?.get(photo)
 
     companion object {
+        /** For less than this, all photos together, sending to each Portal is quicker than waiting for the others to follow. */
+        const val WORTH_SHARING_BYTES = 5_000_000L
         /** The photos don't wait longer for a Portal that may be off. */
         private const val LOOK_MS = 4_000L
         /** How often a Portal that follows is asked whether the photo is there. */

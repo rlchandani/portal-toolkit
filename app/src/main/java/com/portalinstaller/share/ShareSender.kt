@@ -14,6 +14,7 @@ import com.portalinstaller.data.companion.CompanionUpload
 import com.portalinstaller.data.companion.AlbumLook
 import com.portalinstaller.data.companion.SharedAlbum
 import com.portalinstaller.data.companion.SharedPhoto
+import com.portalinstaller.data.companion.SharingMemory
 import com.portalinstaller.data.companion.SharingPlan
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,10 @@ interface ShareTransport {
     suspend fun sharing(job: ShareJob): SharingPlan = SharingPlan.OFF
     /** Which of [expected] (by item id) the Portal has by now, copied from another one. */
     suspend fun arrived(roomId: String, job: ShareJob, expected: Map<String, SharedPhoto>): Map<String, ItemState> = emptyMap()
+    /** Which of [had] (by item id) somebody has deleted on that Portal since it confirmed them. */
+    suspend fun deleted(roomId: String, had: Map<String, SharedPhoto>): Set<String> = emptySet()
+    /** These two didn't copy from each other although the phone reaches both. */
+    suspend fun sharingFailed(portals: Set<String>) {}
 }
 
 /**
@@ -53,6 +58,7 @@ class ShareSender(
     private val sessionFor: suspend (String) -> CompanionSession?,
     private val uploads: (ShareJob, ShareItem) -> CompanionUpload,
     private val network: () -> PhoneNetwork,
+    private val memory: SharingMemory = SharingMemory(),
 ) : ShareTransport {
     private val album = SharedAlbum(client)
 
@@ -81,9 +87,20 @@ class ShareSender(
 
     override suspend fun sharing(job: ShareJob): SharingPlan {
         if (network() != PhoneNetwork.WIFI) return SharingPlan.OFF
+        val worthIt = job.bytesToSend() > SharedAlbum.WORTH_SHARING_BYTES && !memory.hasFailed(job.rooms.map { it.id })
+        if (!worthIt && !job.mayHaveComeMeanwhile()) return SharingPlan.OFF
         val looks = coroutineScope { job.rooms.map { room -> async { room.id to look(room.id) } }.awaitAll() }.toMap()
-        return SharedAlbum.plan(looks, job.items.size, job.items.sumOf { it.bytes })
+        val plan = SharedAlbum.plan(looks, job.items.size, job.bytesToSend())
+        return if (worthIt) plan else plan.direct()
     }
+
+    override suspend fun deleted(roomId: String, had: Map<String, SharedPhoto>): Set<String> {
+        val session = sessionFor(roomId) ?: return emptySet()
+        val gone = album.gone(session, had.values)
+        return had.filterValues { it in gone }.keys
+    }
+
+    override suspend fun sharingFailed(portals: Set<String>) = memory.remember(portals)
 
     private suspend fun look(roomId: String): AlbumLook {
         val session = sessionFor(roomId) ?: return AlbumLook.Unknown
@@ -125,7 +142,13 @@ class ShareSender(
                 copyFromAnother() ?: run {
                     if (item.fixedName) throw collision
                     sent = 0
-                    attempt(uniqueName(item.name, job.id))
+                    val unique = uniqueName(item.name, job.id)
+                    try { attempt(unique) }
+                    catch (again: CompanionException) {
+                        // This name is the job's own: what has it came from another Portal.
+                        if (again.error.code != "collision") throw again
+                        album.find(session, SharedPhoto(unique, item.bytes)) ?: throw again
+                    }
                 }
             }
         } catch (cancelled: CancellationException) { throw cancelled }

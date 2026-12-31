@@ -28,6 +28,7 @@ internal class AlbumHousehold(vararg names: String) : CompanionTransport {
         /** Loses the answer after it stored the photo. */
         var losesReplies = false
         var refuses = false
+        var onStored: () -> Unit = {}
         var uploads = 0
         var fresh = 0
     }
@@ -82,6 +83,7 @@ internal class AlbumHousehold(vararg names: String) : CompanionTransport {
         if (portal.refuses) return refuse(507, "insufficient_space")
         if (name in portal.files) return refuse(409, "collision")
         portal.files[name] = content
+        portal.onStored()
         if (portal.losesReplies) throw IOException("timeout")
         return ok(JSONObject().put("path", "$ALBUM/$name").put("bytes", content.length))
     }

@@ -52,9 +52,10 @@ addresses may be entered explicitly. This app does not create an Internet relay.
   thumbnails, choose another public Portal folder, delete with confirmation,
   activate the displayed collection with **Use for slideshow**, and preview on Portal.
   Supported image files are limited to 20 MiB. Photos remain on the Portal.
-  When every chosen Portal has **Share photos between Portals** on, a new photo is
-  sent to one of them and the others copy it. A Portal that is off or short of space,
-  or that doesn't have the photo after a few minutes, is sent it by the phone.
+  When every chosen Portal has **Share photos between Portals** on, more than 5 MB of
+  new photos are sent to one of them and the others copy them. A Portal that is off or
+  short of space, or that doesn't have a photo after a few minutes, is sent it by the
+  phone. After such a wait, the phone sends to each of those Portals for a day.
   Android storage aliases such as `/storage/emulated/0` are accepted and normalized
   to `/sdcard`. A failed preview shows an error and Retry rather than an endless
   spinner.

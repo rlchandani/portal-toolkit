@@ -86,6 +86,19 @@ class SharedAlbumTest {
         assertTrue(testScheduler.currentTime <= 5_000)
     }
 
+    @Test fun aPhotoIsGoneOnlyWhenThePortalListsEverythingAndItIsNotThere() = runTest {
+        val home = AlbumHousehold("a").apply { this["a"].files["x.jpg"] = "123" }
+        val album = SharedAlbum(CompanionClient(home))
+        val there = SharedPhoto("x.jpg", 3)
+        val missing = SharedPhoto("y.jpg", 3)
+        assertEquals(setOf(missing), album.gone(home.session("a"), listOf(there, missing)))
+        home["a"].truncated = true
+        assertTrue(album.gone(home.session("a"), listOf(missing)).isEmpty())
+        home["a"].truncated = false
+        home["a"].on = false
+        assertTrue(album.gone(home.session("a"), listOf(missing)).isEmpty())
+    }
+
     @Test fun aCopyIsFoundOnlyWithExactlyTheSameSize() = runTest {
         val home = AlbumHousehold("a").apply { this["a"].files += mapOf("x.jpg" to "other", "x (2).jpg" to "123") }
         val album = SharedAlbum(CompanionClient(home))

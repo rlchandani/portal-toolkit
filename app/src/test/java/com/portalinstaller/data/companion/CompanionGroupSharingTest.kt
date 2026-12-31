@@ -24,10 +24,14 @@ class CompanionGroupSharingTest {
     private val last get() = published.last()
     private fun statuses(operation: GroupOperation = last) = operation.items.map { it.status }
 
+    private var now = 1_000_000L
+    private val memory = SharingMemory(clock = { now })
+
     private fun TestScope.group(home: AlbumHousehold) = CompanionGroupController(CompanionClient(home), backgroundScope,
-        UnconfinedTestDispatcher(testScheduler), { true }, { published += it.first() })
+        UnconfinedTestDispatcher(testScheduler), { true }, { published += it.last() }, memory = memory)
     private fun targets(home: AlbumHousehold) = CompanionTargets(home.portals.keys.map { home.session(it) })
-    private fun photo(name: String, content: String = "bytes of $name", fixedName: Boolean = false) = PhotoUploadSource("Image") {
+    private fun photo(name: String, content: String = "bytes of $name", fixedName: Boolean = false, size: Long? = 6_000_000) =
+        PhotoUploadSource("Image", { size }) {
         CompanionUpload(name, "image/jpeg", content.length.toLong(), fixedName = fixedName) { content.byteInputStream() }
     }
     private fun TestScope.spreadAfter(home: AlbumHousehold, ms: Long) = backgroundScope.launch { delay(ms); home.spread() }
@@ -54,6 +58,38 @@ class CompanionGroupSharingTest {
         assertTrue(statuses().all { it == GroupWorkStatus.SUCCEEDED })
         home.spread()
         home.portals.values.forEach { assertEquals(setOf("1.jpg"), it.files.keys) }
+    }
+
+    @Test fun aHouseholdWhosePortalsDoNotReachEachOtherWaitsOnceADay() = runTest {
+        val home = AlbumHousehold("a", "b", "c")
+        val group = group(home)
+        group.photos(targets(home), listOf(photo("1.jpg"))) {}.join()
+        assertTrue("waited", testScheduler.currentTime >= SharedAlbum.PATIENCE_MS)
+        assertEquals(listOf(1, 1, 1), home.portals.values.map { it.uploads })
+
+        val before = testScheduler.currentTime
+        group.photos(targets(home), listOf(photo("2.jpg"))) {}.join()
+        assertEquals(before, testScheduler.currentTime)
+        assertEquals(listOf(2, 2, 2), home.portals.values.map { it.uploads })
+
+        now += SharingMemory.DAY_MS
+        spreadAfter(home, 20_000)
+        group.photos(targets(home), listOf(photo("3.jpg"))) {}.join()
+        assertEquals("tried again", listOf(3, 2, 2), home.portals.values.map { it.uploads })
+    }
+
+    @Test fun aLittleIsSentToEachPortalWithoutAskingAnything() = runTest {
+        for (sizes in listOf(listOf(3_000_000L), listOf(2_000_000L, 3_000_000L), listOf(null))) {
+            val home = AlbumHousehold("a", "b")
+            group(home).photos(targets(home), sizes.mapIndexed { i, size -> photo("$i.jpg", size = size) }) {}.join()
+            assertEquals(List(2) { sizes.size }, home.portals.values.map { it.uploads })
+            assertFalse(home.requests.any { it.url.contains("/settings") })
+        }
+        // Together they are worth it.
+        val home = AlbumHousehold("a", "b")
+        spreadAfter(home, 20_000)
+        group(home).photos(targets(home), listOf(photo("1.jpg", size = 3_000_000), photo("2.jpg", size = 3_000_000))) {}.join()
+        assertEquals(listOf(2, 0), home.portals.values.map { it.uploads })
     }
 
     @Test fun withoutSharingEveryPortalIsSentThePhotoAtOnce() = runTest {
@@ -121,6 +157,15 @@ class CompanionGroupSharingTest {
         assertEquals("old", home["b"].files["1.jpg"])
     }
 
+    @Test fun aPhotoDeletedBeforeTheOthersCopiedItDoesNotComeBack() = runTest {
+        val home = AlbumHousehold("a", "b", "c")
+        backgroundScope.launch { delay(20_000); home.spread(between = listOf("a", "b")); home["a"].files.clear() }
+        group(home).photos(targets(home), listOf(photo("1.jpg"))) {}.join()
+        assertEquals(0, home["c"].uploads)
+        assertEquals("Not sent. It was deleted on A.", last.items.last().detail)
+        assertFalse(memory.hasFailed(listOf("a", "c")))
+    }
+
     @Test fun afterCancellingNothingMoreIsSent() = runTest {
         val home = AlbumHousehold("a", "b")
         val group = group(home)
@@ -144,6 +189,7 @@ class CompanionGroupSharingTest {
         val before = testScheduler.currentTime
         group.photos(CompanionTargets(listOf(home.session("b"))), listOf(photo("2.jpg"))) {}.join()
         assertEquals(before, testScheduler.currentTime)
+        assertEquals(GroupWorkStatus.SUCCEEDED, last.items.single().status)
         assertEquals(setOf("2.jpg"), home["b"].files.keys)
     }
 }

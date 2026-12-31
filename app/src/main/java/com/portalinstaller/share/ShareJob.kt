@@ -29,6 +29,8 @@ data class ItemState(
     val portalPath: String? = null,
     /** The Portal's own word for a note/link: shown, opening, note, dismissed, cleared, canceled. */
     val remoteState: String? = null,
+    /** While it follows: the id of the Portal it is copied from. */
+    val source: String? = null,
 )
 
 /** [fixedName]: the name belongs to this one photo, so it is never sent under a second one. */
@@ -122,16 +124,25 @@ data class ShareJob(
     /** Lets every member of [plan] but the first copy the photos that no chosen Portal has yet. */
     fun follow(plan: SharingPlan): ShareJob {
         if (!plan.on) return this
-        val job = copy(shared = shared + items.filter { plan.isNew(it.name) }.map { it.id })
+        val job = copy(shared = shared + items.filter { plan.isNew(it.name) || mayHaveComeMeanwhile(it.id) }.map { it.id })
         val lead = rooms.firstOrNull { it.id == plan.members.firstOrNull() } ?: return job
         val following = items.filter { item ->
             plan.isNew(item.name) && plan.members.all { state(it, item.id).status in OPEN } &&
                 rooms.none { state(it.id, item.id).status in UNDER_WAY }
         }.map { it.id }.toSet()
         return job.mapStates { room, item, s ->
-            if (item.id in following && room.id != lead.id && room.id in plan.members) ItemState(ItemStatus.FOLLOWING, reason = lead.name) else s
+            if (item.id in following && room.id != lead.id && room.id in plan.members)
+                ItemState(ItemStatus.FOLLOWING, reason = lead.name, source = lead.id) else s
         }
     }
+
+    /** One Portal waited, because it was off, while another got the photo and could share it. */
+    private fun mayHaveComeMeanwhile(itemId: String): Boolean = rooms.map { state(it.id, itemId).status }
+        .let { ItemStatus.HELD in it && ItemStatus.CONFIRMED in it }
+    fun mayHaveComeMeanwhile(): Boolean = items.any { mayHaveComeMeanwhile(it.id) }
+
+    /** The photos some Portal still has to get, each counted once. */
+    fun bytesToSend(): Long = items.filter { item -> rooms.any { state(it.id, item.id).status in OPEN } }.sumOf { it.bytes }
 
     fun following(): List<Pair<ShareRoom, ShareItem>> =
         cells().filter { it.third.status == ItemStatus.FOLLOWING }.map { it.first to it.second }
@@ -153,9 +164,17 @@ data class ShareJob(
         .firstOrNull { it.status == ItemStatus.CONFIRMED && it.portalPath != null }
         ?.let { SharedPhoto(it.portalPath.orEmpty().substringAfterLast('/'), item.bytes) }
 
+    /** The photos that still follow and that [roomId] confirmed, as it stored them, by item id. */
+    fun confirmedLate(roomId: String): Map<String, SharedPhoto> = following().map { it.second }.distinct().mapNotNull { item ->
+        val there = state(roomId, item.id)
+        val name = there.portalPath?.substringAfterLast('/')
+        if (there.status != ItemStatus.CONFIRMED || name == null) null else item.id to SharedPhoto(name, item.bytes)
+    }.toMap()
+
     /** What to look for on [roomId] before it is sent this photo: another Portal has it, or may have it, and shares it. */
     fun mayHaveCome(roomId: String, item: ShareItem): SharedPhoto? = when {
-        item.id !in shared -> null
+        // A name that this job made up can't be an old file's.
+        item.id !in shared -> confirmedAs(item)?.takeIf { it.name != item.name }
         else -> confirmedAs(item)
             ?: SharedPhoto(item.name, item.bytes).takeIf { rooms.any { it.id != roomId && state(it.id, item.id).status == ItemStatus.UNCONFIRMED } }
     }
@@ -184,6 +203,7 @@ data class ShareJob(
     fun hasUnconfirmed(): Boolean = cells().any { it.third.status == ItemStatus.UNCONFIRMED }
 
     companion object {
+        const val DELETED = "Not sent. It was deleted on"
         val ACTIVE = setOf(ItemStatus.WAITING, ItemStatus.SENDING, ItemStatus.CONFIRMING)
         private val OPEN = setOf(ItemStatus.WAITING, ItemStatus.HELD)
         private val UNDER_WAY = setOf(ItemStatus.SENDING, ItemStatus.CONFIRMING, ItemStatus.CONFIRMED, ItemStatus.UNCONFIRMED,

@@ -25,7 +25,12 @@ data class PhotoTransferState(
 )
 
 /** Pure import seam; production streams ContentResolver data without retaining full images. */
-class PhotoUploadSource(val name: String, val prepare: () -> CompanionUpload) {
+class PhotoUploadSource(
+    val name: String,
+    /** About how large the photo is, without preparing it; null when nobody says. */
+    val size: () -> Long? = { null },
+    val prepare: () -> CompanionUpload,
+) {
     override fun toString() = "PhotoUploadSource(metadata=redacted)"
 }
 class CompanionUpload(
@@ -95,11 +100,17 @@ object CompanionPhotos {
             fixedName = true, open = { jpeg.inputStream() })
     }
 
+    private fun sizeOf(app: Context, uri: Uri): Long? =
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) cursor.getLong(column) else null
+        }
+
     fun uriSources(context: Context, uris: List<Uri>, converter: HeicConverter = AndroidHeicConverter): List<PhotoUploadSource> {
         val app = context.applicationContext
         return uris.mapIndexed { index, uri ->
             // Display names and sizes are resolved on IO when prepare() is called.
-            PhotoUploadSource("Image ${index + 1}") {
+            PhotoUploadSource("Image ${index + 1}", size = { sizeOf(app, uri) }) {
                 val resolver = app.contentResolver
                 var name: String? = null
                 var size: Long? = null

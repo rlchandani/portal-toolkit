@@ -346,6 +346,7 @@ jobs:
             out/
             source/app/build/reports/androidTests/
             source/app/build/outputs/androidTest-results/
+            source/app/build/outputs/connected_android_test_additional_output/
           if-no-files-found: warn
           retention-days: 3
           overwrite: true

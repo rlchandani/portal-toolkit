@@ -52,6 +52,8 @@ class CompanionRepository(
     private val pairLabel: String? = null,
     /** Where a Portal that needs pairing again is noted for every page. */
     private val troubles: PortalTroubleBoard = PortalTroubleBoard(),
+    /** Portals that didn't copy photos from each other lately. */
+    sharingMemory: SharingMemory = SharingMemory(),
 ) {
     private val mutableState = MutableStateFlow(ControlCenterState())
     val state: StateFlow<ControlCenterState> = mutableState.asStateFlow()
@@ -66,7 +68,8 @@ class CompanionRepository(
     private val groups = CompanionGroupController(client, scope, io,
         isPaired = { captured -> synchronized(lock) { sessions.any { it.device.id == captured.device.id &&
             it.device.endpoint == captured.device.endpoint && it.token == captured.token } } },
-        publish = { operations -> mutableState.update { it.copy(groupOperations = operations) } })
+        publish = { operations -> mutableState.update { it.copy(groupOperations = operations) } },
+        memory = sharingMemory)
     private var generation = 0L
     private var activeCalls = 0
     private var loadFailure: Throwable? = null
@@ -1022,6 +1025,6 @@ class CompanionRepository(
         fun create(context: Context): CompanionRepository = CompanionRepository(CompanionClient(), FileCompanionSessionStore.create(context),
             discovery = NsdCompanionDiscovery(context.applicationContext), preloadManagement = false,
             household = PrefsHouseholdKeySource(context), pairLabel = android.os.Build.MODEL,
-            troubles = PortalTroubleBoard.shared)
+            troubles = PortalTroubleBoard.shared, sharingMemory = SharingMemory.get(context))
     }
 }
