@@ -139,6 +139,7 @@ def outcome(*wrong):
         test = connect.ConnectTest(Hand(world, folder), world, world, results, Path(folder), "launcher")
         test.clock = test.wall = world.clock
         test.ready, test.contact, test.way = lambda: None, lambda: None, lambda: "both ways"
+        test.reached, test.where_packets_go = "no-line" not in wrong, lambda: None
         read = Path.read_bytes
 
         def line(path):
@@ -162,6 +163,10 @@ FAULTS = {
 class Flow(unittest.TestCase):
     def test_good(self):
         self.assertEqual({n: t for n, t in outcome().items() if t[0] != "PASS"}, {})
+
+    def test_without_a_line_nothing_is_the_apps_fault(self):
+        found = outcome("no-line", "no-way")
+        self.assertEqual({told[0] for name, told in found.items() if name != "connect/line"}, {"NOT RUN"})
 
     def test_every_fault_is_found(self):
         proven = set()

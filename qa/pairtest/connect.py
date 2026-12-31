@@ -96,7 +96,26 @@ class ConnectTest(RingTest):
             routes = " | ".join(" ".join(one.device.shell(f"ip route get {there} from {here}; ip rule | head -n 8; cat /proc/net/arp", must=False).split())
                                 for one, here, there in ((self.phone, PHONE, PORTAL), (self.portal.app, PORTAL, PHONE)))
             raise Unproven(f"no way between the emulators: {answers}; {routes[:1500]}")
-        return "both ways"
+        begun = self.wall() - 1
+        for one, here, there in ((self.phone, PHONE, PORTAL), (self.portal.app, PORTAL, PHONE)):
+            print("a packet by hand:", one.device.shell(f"echo kit | nc -u -w 1 -s {here} {there} 9999; echo done", must=False)[-200:], flush=True)
+        self.phone.pause(2)
+        size = self.line.path.stat().st_size if self.line.path.is_file() else "no file"
+        print(f"seen on the line: {self.line.told(begun)}; the file has {size} bytes", flush=True)
+        ways = {(p[1], p[2]) for p in self.line.since(begun)}
+        if not {(PHONE, PORTAL), (PORTAL, PHONE)} <= ways:
+            raise Unproven(f"ping goes both ways, but the kit did not see its own UDP packets: {ways or 'none'}, {size} bytes")
+        self.reached = True
+        return "ping and UDP both ways"
+
+    reached = False
+
+    def where_packets_go(self) -> None:
+        """For a call that does not connect: how many packets each rule let through or stopped, and the sockets."""
+        for name, device in (("phone", self.phone.device), ("Portal", self.portal.app.device)):
+            for command in ("iptables -L OUTPUT -v -n -x | head -n 12", "iptables -L INPUT -v -n -x | head -n 8", "cat /proc/net/udp | cut -c1-90 | tail -n 12",
+                            "ip -s link show wlan0 | tail -n 4", "ip -s link show eth1 | tail -n 4", "ip rule"):
+                print(f"-- {name}: {command}\n{device.shell(command, must=False)[:1800]}", flush=True)
 
     # ---- one call through several checks ----
 
@@ -105,7 +124,11 @@ class ConnectTest(RingTest):
 
     def live(self, begun: float, wall: float) -> float:
         """Seconds until both say that the call is connected."""
-        if not self.until(lambda: self.phase() in ("LIVE", "") and self.clock() > begun + 0.2, 17) or self.phase() != "LIVE":
+        if not self.reached:
+            raise Unproven("no way between the emulators, so this says nothing about the app")
+        if not self.until(lambda: self.phase() == "LIVE", 8) and self.phase():
+            self.where_packets_go()
+        if not self.until(lambda: self.phase() in ("LIVE", ""), 12) or self.phase() != "LIVE":
             raise Fault(f"not connected: {self.portal.calling()}; offered: {self.between.addresses}; on the line: {self.line.told(wall)}")
         took = self.clock() - begun
         self.phone.wait("no “Connecting” any more", lambda s: s.has("End") and not s.starting("Connecting") and not s.starting("Reconnecting"), 5,
