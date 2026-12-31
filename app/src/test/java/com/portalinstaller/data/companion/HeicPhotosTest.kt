@@ -244,6 +244,17 @@ class HeicPhotosTest {
         assertEquals(1, most.get())
     }
 
+    @Test fun leftoversOfAnEarlierRunGoAndNothingElse() {
+        val now = System.currentTimeMillis()
+        fun cached(name: String, age: Long) = File(cache, name).apply { writeText("x"); setLastModified(now - age) }
+        cached("companion-heic-1.tmp", 60_000)
+        cached("companion-image-1.tmp", 60_000)
+        cached("companion-heic-2.tmp", -60_000)
+        cached("other.tmp", 60_000)
+        HeicPhotos.removeLeftovers(cache, before = now)
+        assertEquals(setOf("companion-heic-2.tmp", "other.tmp"), leftovers().toSet())
+    }
+
     @Test fun onlyARealCaptureDateIsCarriedOver() {
         assertTrue(HeicPhotos.isCaptureDate("2020:02:03 04:05:06"))
         assertFalse(HeicPhotos.isCaptureDate("    :  :     :  :  "))

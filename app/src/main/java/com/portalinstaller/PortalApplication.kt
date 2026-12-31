@@ -15,6 +15,10 @@ class PortalApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        val started = System.currentTimeMillis()
+        kotlin.concurrent.thread(isDaemon = true, name = "photo-leftovers") {
+            com.portalinstaller.data.companion.HeicPhotos.removeLeftovers(cacheDir, before = started)
+        }
         com.portalinstaller.data.calls.PhoneCalls.install(this)
         // Calling 2b: background ringing comes back with the app if the owner turned it on.
         if (com.portalinstaller.data.calls.CallStandby.load(this)) com.portalinstaller.data.calls.CallStandbyService.start(this)

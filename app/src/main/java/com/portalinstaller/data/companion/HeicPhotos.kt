@@ -83,6 +83,7 @@ internal class HeicProblem(message: String, cause: Throwable? = null) : IllegalA
 internal object HeicPhotos {
     /** 64 MB of pixels at most. A 50-megapixel photo is read at half its width, still far more than a Portal draws. */
     const val MAX_PIXELS = 16L * 1024 * 1024
+    private const val HEIC_PREFIX = "companion-heic-"
     private const val MAX_HEIC_BYTES = 80L * 1024 * 1024
 
     const val UNREADABLE = "This HEIC photo can’t be turned into a JPEG. Send it as a JPEG instead."
@@ -115,7 +116,7 @@ internal object HeicPhotos {
         var heic: File? = null
         var finished = false
         try {
-            val copy = File.createTempFile("companion-heic-", ".tmp", workDir)
+            val copy = File.createTempFile(HEIC_PREFIX, ".tmp", workDir)
             heic = copy
             val mark = copyBounded(input, copy)
             synchronized(oneAtATime) { converter.convert(copy, jpeg) }
@@ -134,6 +135,12 @@ internal object HeicPhotos {
             heic?.delete()
             if (!finished) jpeg.delete()
         }
+    }
+
+    /** What an app that was killed in the middle left in the cache: whole photos, with their location. */
+    fun removeLeftovers(cacheDir: File, before: Long) {
+        cacheDir.listFiles { file -> file.name.startsWith(HEIC_PREFIX) || file.name.startsWith(CompanionPhotos.TEMP_PREFIX) }
+            ?.filter { it.lastModified() < before }?.forEach { it.delete() }
     }
 
     private fun copyBounded(input: InputStream, target: File): String {

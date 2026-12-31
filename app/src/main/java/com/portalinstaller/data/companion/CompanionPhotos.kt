@@ -42,6 +42,7 @@ class CompanionUpload(
 
 object CompanionPhotos {
     const val DEFAULT_FOLDER = "/sdcard/Pictures/Immortal"
+    internal const val TEMP_PREFIX = "companion-image-"
     const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
     private val mimeTypes = mapOf("jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "gif" to "image/gif")
     fun safeName(name: String): String {
@@ -86,7 +87,7 @@ object CompanionPhotos {
 
     /** The upload limit counts for the JPEG that is sent, not for the HEIC it came from. */
     private fun heicUpload(name: String, cacheDir: File, converter: HeicConverter, open: () -> InputStream): CompanionUpload {
-        val jpeg = File.createTempFile("companion-image-", ".tmp", cacheDir)
+        val jpeg = File.createTempFile(TEMP_PREFIX, ".tmp", cacheDir)
         val mark = try {
             open().use { HeicPhotos.toJpeg(it, cacheDir, jpeg, converter) }
         } catch (error: Exception) { jpeg.delete(); throw error }
@@ -127,7 +128,7 @@ object CompanionPhotos {
                     }
                 } else {
                     // Providers with unknown sizes are spooled to private disk so the Portal receives Content-Length.
-                    val staged = File.createTempFile("companion-image-", ".tmp", app.cacheDir)
+                    val staged = File.createTempFile(TEMP_PREFIX, ".tmp", app.cacheDir)
                     try {
                         var bytes = 0L
                         (resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read.")).use { input ->
