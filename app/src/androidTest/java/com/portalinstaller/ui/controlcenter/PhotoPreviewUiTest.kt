@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -44,8 +45,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.junit.Assert.assertTrue
@@ -56,10 +59,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Isolated Compose tests: no livePortal opt-in, sessions, or Portal connections. */
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
 class PhotoPreviewUiTest {
+    // The usual rule goes on with a load on whatever thread finished it; the app, and this one, on the main thread.
     @get:Rule
-    val compose = createAndroidComposeRule<ComponentActivity>()
+    val compose = createAndroidComposeRule<ComponentActivity>(StandardTestDispatcher())
     private lateinit var renderedActivity: ComponentActivity
 
     @Before fun awakeAndCheckRenderedFont() {
