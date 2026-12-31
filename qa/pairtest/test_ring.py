@@ -54,7 +54,7 @@ class World:
         if not self.open:
             return 0.1 if self.on and "deaf-when-closed" not in self.wrong else 0
         slow = 4.6 if f"slow-{self.at}" in self.wrong or self.second and "one-loop" in self.wrong else 0
-        return slow or (1.5 if self.at == "Calls" else 2.0)
+        return slow or (1.5 if f"eager-{self.at}" in self.wrong else 0) or (1.5 if self.at == "Calls" else 2.0)
 
     def tick(self):
         if self.phase == "DIALING" and self.now - self.began >= 4 and "never-gives-up" not in self.wrong:
@@ -349,6 +349,20 @@ class Words(unittest.TestCase):
             handset.look_all = look
             handset.press_in_shade("Green pot is done")
             self.assertEqual(taps, [piled, single])
+
+    def test_a_notice_that_goes_late_was_tapped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            handset = phone.Phone(mock.Mock(), Path(folder), Path(folder), pause=lambda _: None)
+            taps, seen = [], [(1, 1, 9, 9), (1, 1, 9, 9), None]
+            handset.tap, handset.in_shade = taps.append, lambda _: seen.pop(0)
+            handset.press_in_shade("Answer")
+            self.assertEqual(len(taps), 1)
+            handset.in_shade = lambda _: None
+            self.assertRaises(Unproven, handset.press_in_shade, "Answer")
+
+    def test_a_page_asked_about_too_often(self):
+        found = outcome("eager-Home")
+        self.assertEqual((found["ring/on-home"][0], found["ring/on-list"][0]), ("NOT RUN", "PASS"))
 
     def test_activities(self):
         dump = ("  * Task{1 #9 type=standard}\n    * Hist  #1: ActivityRecord{a1 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t9}\n"

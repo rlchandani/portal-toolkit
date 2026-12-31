@@ -171,6 +171,8 @@ class RingTest(PairTest):
         (place, every), times = PLACES[name], times or TIMES
         self.go(place)
         pace, rings = self.pace(), []
+        if pace < every - 0.3:
+            raise Unproven(f"on {place} the phone asks every {pace:.1f} s, not every {every} s: this would prove too little")
         for number in range(times):
             begun = self.clock()
             self.until(lambda: self.between.asked(begun), 10)

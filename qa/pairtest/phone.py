@@ -20,6 +20,8 @@ ADDRESS = "http://127.0.0.1:8723"       # the phone's own port 8723 leads to bet
 device.SCREENS["phone"] = (1080, 2400, 420)
 AWAY_PORT = 8724                        # a Portal without power: nothing answers there, not even with a refusal
 SESSIONS = f"/data/data/{PACKAGE}/no_backup/companion/companion-sessions.json"
+# as the icon starts it: in other words Android opens a second copy of the app's page on top of the first
+ICON = f"-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {PACKAGE}/.MainActivity"
 CALL_SCREEN = ".ui.calls.PhoneCallActivity"
 SHADE = "com.android.systemui"
 INCOMING = 0x7300                       # CallAlerts.INCOMING_ID
@@ -54,7 +56,7 @@ class Phone(App):
         self.pause(1)
 
     def open(self) -> None:
-        told = self.device.shell(f"am start -W -n {PACKAGE}/.MainActivity", seconds=120)
+        told = self.device.shell(f"am start -W {ICON}", seconds=120)
         if "Error" in told:
             raise Unproven(f"the phone app did not start: {told[-160:]}")
         self.wait("the phone app", lambda s: s.package == PACKAGE, 60)
@@ -175,7 +177,7 @@ class Phone(App):
 
     def bring(self) -> None:
         """A tap on the app's icon, in the words of Android's own home screen; does not wait."""
-        self.device.shell(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {PACKAGE}/.MainActivity")
+        self.device.shell(f"am start {ICON}")
 
     def leave(self) -> None:
         self.device.shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
@@ -209,8 +211,10 @@ class Phone(App):
 
     def press_in_shade(self, front: str) -> None:
         """Several notices of one app lie in a pile: the first tap only spreads it."""
-        for _ in range(3):
+        for number in range(3):
             box = self.in_shade(front)
+            if not box and number:
+                return                              # it went a moment after the tap
             if not box:
                 raise Unproven(f"not among the notices: “{front}”")
             self.tap(box)
