@@ -19,6 +19,7 @@ device.SCREENS["phone"] = (1080, 2400, 420)
 AWAY_PORT = 8724                        # a Portal without power: nothing answers there, not even with a refusal
 SESSIONS = f"/data/data/{PACKAGE}/no_backup/companion/companion-sessions.json"
 CALL_SCREEN = ".ui.calls.PhoneCallActivity"
+SHADE = "com.android.systemui"
 INCOMING = 0x7300                       # CallAlerts.INCOMING_ID
 NEVER = ("Update now", "Update", "Open", "Send")
 
@@ -171,15 +172,30 @@ class Phone(App):
         return records(self.activities(), ".MainActivity") > 0
 
     def bring(self) -> None:
-        """Opens the app, or brings it back, and does not wait."""
-        self.device.shell(f"am start -n {PACKAGE}/.MainActivity")
+        """A tap on the app's icon, in the words of Android's own home screen; does not wait."""
+        self.device.shell(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {PACKAGE}/.MainActivity")
 
     def leave(self) -> None:
         self.device.shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
 
     def shade(self, down: bool) -> None:
-        self.device.shell(f"cmd statusbar {'expand-notifications' if down else 'collapse'}")
-        self.pause(1 if down else 0.3)
+        for _ in range(4):                      # a page that has just opened takes the shade away again
+            self.device.shell(f"cmd statusbar {'expand-notifications' if down else 'collapse'}")
+            self.pause(1 if down else 0.3)
+            if not down or self.look().package == SHADE:
+                return
+        raise Unproven("the notices do not open")
+
+    def tap_notice(self, title: str) -> None:
+        """In the open shade. Several notices of one app lie in a pile: the first tap only spreads it."""
+        def find(screen):
+            return next((n.box for n in screen.nodes if n.text.startswith(title) and not n.box.empty), None) if screen.package == SHADE else None
+        for _ in range(3):
+            self.tap(self.wait(f"the notice “{title}”", find, 4))
+            self.pause(0.5)
+            if not find(self.look()):
+                return
+        raise Unproven(f"the notice “{title}” does not open")
 
     def sweep_away(self) -> None:
         """As from the list of recent apps: its pages are gone, what it does in the background stays."""
