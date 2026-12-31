@@ -213,6 +213,11 @@ class Phone(App):
         """Several notices of one app lie in a pile: the first tap only spreads it."""
         for number in range(3):
             box = self.in_shade(front)
+            for _ in range(0 if number else 8):     # the row comes a moment after the shade
+                if box:
+                    break
+                self.pause(0.5)
+                box = self.in_shade(front)
             if not box and number:
                 return                              # it went a moment after the tap
             if not box:
