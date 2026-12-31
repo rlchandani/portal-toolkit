@@ -107,8 +107,9 @@ object PhoneCalls : DefaultLifecycleObserver {
         return true
     }
 
-    fun answer(audioOnly: Boolean) = dispatch(PhoneCallEvent.Answer(audioOnly, now()))
-    fun decline() = dispatch(PhoneCallEvent.Decline(now()))
+    // Both name the ring they are meant for: one that comes late must not take, or turn away, the next call.
+    fun answer(callId: String, audioOnly: Boolean) { if (state.value.rings(callId)) dispatch(PhoneCallEvent.Answer(audioOnly, now())) }
+    fun decline(callId: String) { if (state.value.rings(callId)) dispatch(PhoneCallEvent.Decline(now())) }
     fun hangUp() = dispatch(PhoneCallEvent.HangUp(now()))
     fun toggleMic() = dispatch(PhoneCallEvent.ToggleMic)
     fun toggleCamera() = dispatch(PhoneCallEvent.ToggleCamera)

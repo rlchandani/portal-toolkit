@@ -15,9 +15,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.portalinstaller.MainActivity
+import com.portalinstaller.data.calls.CallActionReceiver
 import com.portalinstaller.data.calls.PhoneCallEvent
 import com.portalinstaller.data.calls.PhoneCalls
+import com.portalinstaller.data.calls.PhoneEndReason
 import com.portalinstaller.data.calls.PortalMessage
+import com.portalinstaller.data.calls.rings
 import com.portalinstaller.ui.controlcenter.NoticeLaunch
 import com.portalinstaller.ui.controlcenter.NoticePage
 import org.junit.After
@@ -26,13 +29,14 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * Every ring gets the call screen, and only one, whatever is open. The rings go in where a Portal's would, so this needs no
- * paired Portal; nothing is answered, so it needs no camera or microphone either.
+ * paired Portal. Microphone and camera need not be allowed: where a call is answered, the question for them counts too.
  */
 @RunWith(AndroidJUnit4::class)
 class CallScreenTaskUiTest {
@@ -86,6 +90,42 @@ class CallScreenTaskUiTest {
             assertOneCallScreenInFront()
             assertSame(screen, inFront())
         }
+    }
+
+    /** It would open the microphone and the camera without a tap. */
+    @Test fun anAnswerForAnEarlierCallNeverTakesTheNextOne() {
+        ring("first")
+        decline(60_000)
+        context.startActivity(PhoneCallActivity.intent(context, answerCallId = "first")) // tapped just as the call ended
+        assertOneCallScreenInFront()
+        ring("second")
+        assertStillRings("second")
+        val page = checkNotNull(inFront())
+        onMain { page.recreate() }
+        waitUntil("the page is made again") { inFront().let { it is PhoneCallActivity && it !== page } }
+        assertStillRings("second")
+        context.startActivity(PhoneCallActivity.intent(context, answerCallId = "first"))
+        assertStillRings("second")
+        context.sendBroadcast(CallActionReceiver.decline(context, "first"))
+        assertStillRings("second")
+    }
+
+    /** The other side of the test above: the same intent with the right call does answer, or asks for the microphone first. */
+    @Test fun anAnswerForTheRingingCallTakesIt() {
+        ring("first")
+        context.startActivity(PhoneCallActivity.intent(context, answerCallId = "first"))
+        waitUntil("it is answered, or Android asks for the microphone") {
+            !PhoneCalls.state.value.rings("first") || (callScreens().isNotEmpty() && inFront() == null)
+        }
+        SystemClock.sleep(SETTLE_MS)
+        assertNotEquals("declined instead", PhoneEndReason.DECLINED, PhoneCalls.state.value.ended?.reason)
+        assertTrue("it still rings and nothing is asked", !PhoneCalls.state.value.rings("first") || inFront() == null)
+    }
+
+    private fun assertStillRings(id: String) {
+        SystemClock.sleep(SETTLE_MS)
+        assertTrue("$id does not ring any more", PhoneCalls.state.value.rings(id))
+        assertOneCallScreenInFront() // and no question for the microphone over it
     }
 
     // ---- what a person or a Portal does ----
