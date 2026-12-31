@@ -370,7 +370,9 @@ class Words(unittest.TestCase):
                 "  topResumedActivity=ActivityRecord{a1 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t9}\n")
         self.assertEqual(phone.in_front(dump), "com.portalinstaller/.ui.calls.PhoneCallActivity")
         self.assertEqual((phone.records(dump, phone.CALL_SCREEN), phone.records(dump, ".MainActivity")), (1, 1))
-        self.assertEqual(phone.records(dump + "ActivityRecord{c3 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t10}", phone.CALL_SCREEN), 2)
+        gone = "  mLastPausedActivity: ActivityRecord{d4 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t9 f}}\n"
+        self.assertEqual(phone.records(dump + gone, phone.CALL_SCREEN), 1)
+        self.assertEqual(phone.records(dump + "    * Hist  #0: ActivityRecord{c3 u0 com.portalinstaller/.ui.calls.PhoneCallActivity t10}", phone.CALL_SCREEN), 2)
         self.assertEqual(phone.in_front(""), "")
 
 

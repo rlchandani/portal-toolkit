@@ -338,7 +338,8 @@ class ConnectTest(RingTest):
         self.no_call_screen()
         self.phone.pause(1)
         if not self.phone.in_front().endswith("/.MainActivity") or self.phone.call_screens():
-            raise Fault(f"afterwards in front: {self.phone.in_front()}, call pages left: {self.phone.call_screens()}")
+            raise Fault(f"afterwards in front: {self.phone.in_front()}, call pages left: {self.phone.call_screens()}: "
+                        + " | ".join(line.strip() for line in self.phone.activities().splitlines() if "PhoneCallActivity" in line)[:600])
         return f"the same process goes on, no call page is left; {self.silent()}"
 
     def turned(self) -> str:

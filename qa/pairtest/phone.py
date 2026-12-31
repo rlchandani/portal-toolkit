@@ -36,7 +36,9 @@ def in_front(dump: str) -> str:
 
 
 def records(dump: str, activity: str) -> int:
-    """How many copies of this activity there are, in front or not."""
+    """How many copies of this activity there are, in front or not. Android also still names one that it has destroyed ("last paused ...");
+    those that exist stand in the lines "Hist #"."""
+    dump = "\n".join(line for line in dump.splitlines() if re.search(r"\bHist +#", line)) or dump
     return len(set(re.findall(rf"ActivityRecord\{{(\w+) \S+ {re.escape(PACKAGE)}/{re.escape(activity)}\b", dump)))
 
 
