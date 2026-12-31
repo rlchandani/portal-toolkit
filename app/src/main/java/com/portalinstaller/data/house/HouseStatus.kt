@@ -7,11 +7,13 @@
 package com.portalinstaller.data.house
 
 /** Every state the phone's Control Center can be in (the mock's States group, phone side). */
-enum class HouseStatus { LOADING, LIVE, CONNECTING, STALE, HA_UNREACHABLE, TOKEN_REFUSED, NOT_SET_UP, PORTAL_OFFLINE, NO_PORTAL, NEEDS_UPDATE }
+enum class HouseStatus {
+    LOADING, LIVE, CONNECTING, STALE, HA_UNREACHABLE, TOKEN_REFUSED, NOT_SET_UP, PORTAL_OFFLINE, NO_PORTAL, NEEDS_UPDATE, PAIRING_ENDED
+}
 
 /**
  * Which state to show (pure, unit tested). The phone's own reachability comes first (no paired
- * Portal, none answering, Hearthpane too old), then the Portal's Home Assistant connection, then
+ * Portal, none answering, Hearthpane too old, pairing ended), then the Portal's Home Assistant connection, then
  * staleness: values older than [STALE_MS] on the phone are "last known" even if the Portal said live.
  */
 object HouseStatusRules {
@@ -19,6 +21,7 @@ object HouseStatusRules {
 
     fun status(snapshot: HouseSnapshot?, reach: HouseReach, lastOkAt: Long, now: Long): HouseStatus = when {
         reach == HouseReach.NO_PORTAL -> HouseStatus.NO_PORTAL
+        reach == HouseReach.PAIRING_ENDED -> HouseStatus.PAIRING_ENDED
         reach == HouseReach.NEEDS_UPDATE -> HouseStatus.NEEDS_UPDATE
         reach == HouseReach.HA_NOT_SET_UP -> HouseStatus.NOT_SET_UP
         snapshot == null -> if (reach == HouseReach.OFFLINE) HouseStatus.PORTAL_OFFLINE else HouseStatus.LOADING
@@ -48,5 +51,5 @@ object HouseStatusRules {
     }
 }
 
-/** How the last poll went from the phone's side. */
-enum class HouseReach { OK, OFFLINE, NO_PORTAL, NEEDS_UPDATE, HA_NOT_SET_UP }
+/** How the last poll went from the phone's side. When no Portal shows the house, the last of these wins: the most the household can act on. */
+enum class HouseReach { OK, OFFLINE, NO_PORTAL, NEEDS_UPDATE, HA_NOT_SET_UP, PAIRING_ENDED }

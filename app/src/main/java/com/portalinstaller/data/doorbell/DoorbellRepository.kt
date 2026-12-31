@@ -9,6 +9,8 @@ package com.portalinstaller.data.doorbell
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSessionStore
+import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.data.companion.PortalTroubleBoard
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -19,12 +21,14 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Recent doorbell events from every paired Portal (`/remote/doorbell`). A Portal that is away,
- * offline or on an older Hearthpane (404) just contributes nothing. Read only while the app is in
+ * offline or on an older Hearthpane (404) just contributes nothing; one that ended this phone's
+ * pairing is noted on [troubles], because it will never ring here again. Read only while the app is in
  * the foreground ([com.portalinstaller.ui.doorbell.DoorbellBannerHost]); there is no background push.
  */
 class DoorbellRepository(
     private val client: CompanionClient,
     private val store: CompanionSessionStore,
+    private val troubles: PortalTroubleBoard = PortalTroubleBoard(),
     private val log: (String) -> Unit = {},
 ) {
     /** One list per Portal that answered; merge with [DoorbellBannerPolicy]. */
@@ -37,10 +41,12 @@ class DoorbellRepository(
             sessions.map { session ->
                 async {
                     try {
-                        withTimeout(ANSWER_MS) { DoorbellEvent.parseList(client.get(session, ROUTE).optJSONArray("events")) }
+                        val json = withTimeout(ANSWER_MS) { client.get(session, ROUTE) }
+                        troubles.answered(session.device.id)
+                        DoorbellEvent.parseList(json.optJSONArray("events"))
                     } catch (e: TimeoutCancellationException) { null }
                     catch (e: CancellationException) { throw e }
-                    catch (e: CompanionException) { null }
+                    catch (e: CompanionException) { troubles.report(session.device.id, PortalTrouble.of(e)); null }
                     catch (e: IOException) { null }
                 }
             }.awaitAll().filterNotNull()

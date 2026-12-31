@@ -10,10 +10,12 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.portalinstaller.data.companion.CompanionClient
+import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionSessionStore
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.PortalTrouble
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -43,6 +45,8 @@ data class HouseUiState(
     /** Alerts dismissed, snoozed or put off on this phone (the Portals keep their own). */
     val hidden: Set<String> = emptySet(),
     val notice: HouseNotice? = null,
+    /** [HouseReach.PAIRING_ENDED]: the Portal to pair again, the viewed one first. */
+    val pairAgain: CompanionDevice? = null,
 )
 
 /** How one control request ended. [Confirm] carries the Portal's one-time ticket for the resend. */
@@ -81,18 +85,22 @@ class HouseRepository(
         val sessions = try { store.load() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             log("could not read paired Portals: ${e.javaClass.simpleName}"); emptyList()
         }
-        if (sessions.isEmpty()) { mutable.update { it.copy(reach = HouseReach.NO_PORTAL) }; return@withLock }
+        if (sessions.isEmpty()) { mutable.update { it.copy(reach = HouseReach.NO_PORTAL, pairAgain = null) }; return@withLock }
         val active = runCatching { store.loadActiveId() }.getOrNull()
         var reach = HouseReach.OFFLINE
+        var ended: CompanionDevice? = null
         for (session in order(sessions, active)) {
             when (val r = read(session, want)) {
                 is Read.Ok -> { accepted(r, active); return@withLock }
                 Read.Busy -> return@withLock
-                is Read.Skip -> if (r.reach.ordinal > reach.ordinal) reach = r.reach
+                is Read.Skip -> {
+                    if (r.reach.ordinal > reach.ordinal) reach = r.reach
+                    if (r.reach == HouseReach.PAIRING_ENDED && ended == null) ended = session.device
+                }
             }
         }
         current = null
-        mutable.update { it.copy(reach = reach) }
+        mutable.update { it.copy(reach = reach, pairAgain = ended) }
     }
 
     private suspend fun accepted(r: Read.Ok, active: String?) {
@@ -100,7 +108,7 @@ class HouseRepository(
         current = r.session
         val merged = HouseCodec.merge(if (same) mutable.value.snapshot else null, r.json)
         mutable.update { it.copy(snapshot = merged, reach = HouseReach.OK, lastOkAt = clock(), via = r.session.device.name,
-            failover = active != null && r.session.device.id != active) }
+            failover = active != null && r.session.device.id != active, pairAgain = null) }
         if (merged.hasPlan && mutable.value.plan?.updatedAt != merged.planAt) loadPlan(r.session)
         if (!merged.hasPlan && mutable.value.plan != null) mutable.update { it.copy(plan = null) }
     }
@@ -114,7 +122,8 @@ class HouseRepository(
     catch (e: CompanionException) {
         when {
             e.error.code == "rate_limited" -> Read.Busy
-            e.error.status == NOT_FOUND && e.error.code == "not_found" -> Read.Skip(HouseReach.NEEDS_UPDATE)
+            PortalTrouble.of(e) == PortalTrouble.PAIRING_ENDED -> Read.Skip(HouseReach.PAIRING_ENDED)
+            PortalTrouble.of(e) == PortalTrouble.NEEDS_UPDATE -> Read.Skip(HouseReach.NEEDS_UPDATE)
             e.error.code == "ha_not_configured" -> Read.Skip(HouseReach.HA_NOT_SET_UP)
             else -> Read.Skip(HouseReach.OFFLINE)
         }
@@ -177,7 +186,6 @@ class HouseRepository(
         const val ACT_MS = 7_000L
         const val CAMERA_MS = 9_000L
         const val MAX_PICTURE = 1_600_000L
-        private const val NOT_FOUND = 404
         private const val TAG = "PortalHouse"
 
         fun create(context: Context) = HouseRepository(CompanionClient(),

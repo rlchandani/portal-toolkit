@@ -303,7 +303,7 @@ internal class CompanionGroupController(
             val detail = when (error) {
                 is CompanionException -> when {
                     unconfirmed -> error.error.message
-                    error.error.status == 401 || error.error.status == 403 -> "Pairing or permission rejected. Reconnect this Portal."
+                    PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED -> "This phone's pairing ended. Pair this Portal again."
                     error.error.status == 404 -> "Unsupported on this Portal. Update Hearthpane and retry."
                     else -> "Portal rejected the request (${error.error.code})."
                 }

@@ -12,6 +12,8 @@ import com.portalinstaller.data.companion.CompanionRequest
 import com.portalinstaller.data.companion.CompanionResponse
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionSessionStore
+import com.portalinstaller.data.companion.PortalTroubleBoard
+import com.portalinstaller.data.companion.PortalTroubles
 import com.portalinstaller.data.companion.CompanionTransport
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
@@ -45,6 +47,24 @@ class DoorbellRepositoryTest {
         assertEquals(2, reports.size)
         assertTrue(http.urls.all { it.endsWith("/remote/doorbell") })
         assertEquals(listOf("aaaaaaaa", "bbbbbbbb"), DoorbellBannerPolicy.merge(reports).map { it.id }.sorted())
+    }
+
+    @Test fun aPortalThatEndedThePairingIsNotedUntilItAnswersAgain() = runTest {
+        var kitchenKnowsUs = false
+        val http = Http { r ->
+            when {
+                r.url.startsWith("http://den") -> throw IOException("offline")
+                kitchenKnowsUs -> events("aaaaaaaa")
+                else -> CompanionResponse(401, JSONObject().put("ok", false).put("error", "unauthorized").toString())
+            }
+        }
+        val board = PortalTroubleBoard()
+        val repository = DoorbellRepository(CompanionClient(http), store, board)
+        assertTrue(repository.read().isEmpty())
+        assertEquals(PortalTroubles(ended = setOf("kitchen")), board.state.value)
+        kitchenKnowsUs = true
+        assertEquals(1, repository.read().size)
+        assertEquals(PortalTroubles(), board.state.value)
     }
 
     @Test fun olderOrOfflinePortalsAreSkipped() = runTest {

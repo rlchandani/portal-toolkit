@@ -1,0 +1,41 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+package com.portalinstaller.ui.controlcenter
+
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import com.portalinstaller.data.companion.CompanionDevice
+import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.data.companion.PortalTroubles
+
+/** Words and choices for "Pair again" (pure, JVM-tested). */
+internal object PairAgain {
+    private const val HOW = "On the Portal, open Settings › Phone Remote › Show pairing code, then pair again."
+
+    fun title(name: String) = "Pair $name again"
+
+    fun text(trouble: PortalTrouble): String = when (trouble) {
+        PortalTrouble.KEY_DIFFERS -> "This Portal doesn’t share your household key with this phone, so calls can’t work. $HOW"
+        else -> "This phone's pairing ended. It was removed on the Portal, or not used for a long time. $HOW"
+    }
+
+    /** Home: paired Portals besides the viewed one (it has its own card) whose pairing ended, e.g. noticed by the doorbell. */
+    fun others(devices: List<CompanionDevice>, activeId: String?, troubles: PortalTroubles): List<CompanionDevice> =
+        devices.filter { it.id != activeId && troubles.of(it.id) == PortalTrouble.PAIRING_ENDED }
+}
+
+/** A removed phone, one unused for 180 days, or one with another household key: offer the fix. */
+@Composable
+internal fun PairAgainCard(name: String, trouble: PortalTrouble, enabled: Boolean = true, onPair: () -> Unit) {
+    GroupCard {
+        Text(PairAgain.title(name), style = MaterialTheme.typography.titleMedium)
+        Text(PairAgain.text(trouble))
+        Button(onClick = onPair, enabled = enabled) { Text("Pair again") }
+    }
+}

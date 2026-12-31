@@ -65,6 +65,7 @@ private fun words(status: HouseStatus, portal: String, step: String): Triple<Str
         HouseStatus.TOKEN_REFUSED -> Triple("lock", "Home Assistant needs a new token", "The Portal's long-lived token was refused. Send a new one from Hearthpane Settings › Home Assistant on the Portal.")
         HouseStatus.NOT_SET_UP -> Triple("home", "Home Assistant isn't set up", "Connect Home Assistant on a Portal (Settings › Home Assistant) and the house appears here.")
         HouseStatus.NEEDS_UPDATE -> Triple("refresh", "Update Hearthpane", "Your Portals need the latest Hearthpane to show Control Center on the phone.")
-        HouseStatus.LIVE, HouseStatus.STALE -> Triple("home", "", "")
+        // The first two show the house; a pairing that ended has its own card ("Pair again").
+        HouseStatus.LIVE, HouseStatus.STALE, HouseStatus.PAIRING_ENDED -> Triple("home", "", "")
     }
 }

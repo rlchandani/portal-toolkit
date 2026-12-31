@@ -45,8 +45,10 @@ import com.portalinstaller.data.calls.CallContact
 import com.portalinstaller.data.calls.CallContacts
 import com.portalinstaller.data.calls.ContactPresence
 import com.portalinstaller.data.calls.PhoneCalls
+import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.ui.controlcenter.EmptyMessage
 import com.portalinstaller.ui.controlcenter.GroupCard
+import com.portalinstaller.ui.controlcenter.PairAgainCard
 import com.portalinstaller.ui.controlcenter.PageTitle
 import com.portalinstaller.ui.controlcenter.SectionTitle
 import kotlinx.coroutines.delay
@@ -57,10 +59,11 @@ import kotlinx.coroutines.delay
  * from Portals, and the opt-in "Ring when Portal Toolkit is closed", sit below.
  */
 @Composable
-fun CallsPageScreen(onBack: () -> Unit) {
+fun CallsPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val contacts by PhoneCalls.contacts.collectAsStateWithLifecycle()
     val ready by PhoneCalls.ready.collectAsStateWithLifecycle()
+    val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(PRESENCE_REDRAW_MS) } }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -72,6 +75,9 @@ fun CallsPageScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TextButton(onClick = onBack) { Text("‹ Back") } }
         item { PageTitle("Calls", "Video calls with the Portals in your home, on the home Wi-Fi.") }
+        items(contacts.filter { troubles.of(it.sessionId) != null }) { contact ->
+            troubles.of(contact.sessionId)?.let { PairAgainCard(contact.name, it) { onPairAgain(contact.sessionId) } }
+        }
         when {
             !ready -> item { EmptyMessage("Set up your household first", "Calls are locked with your household key. Open Settings and pair your Portals so they share it.") }
             contacts.isEmpty() -> item { EmptyMessage("No Portals yet", "Pair a Portal to call it from this phone.") }
@@ -97,8 +103,8 @@ private fun ContactRow(contact: CallContact, presence: ContactPresence, dial: (C
         }
         val context = LocalContext.current
         // A message can be left whenever the Portal answers polls (quiet hours included: it never rings).
-        CallButton("msg", "Message ${contact.name}", contact.ref() != null && presence != ContactPresence.OFFLINE &&
-            presence != ContactPresence.CHECKING, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface) {
+        CallButton("msg", "Message ${contact.name}", contact.ref() != null && presence.answers, MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurface) {
             contact.ref()?.let { PhoneMessageActivity.compose(context, it) }
         }
         CallButton("phone", "Audio call ${contact.name}", presence.callable, MaterialTheme.colorScheme.surfaceVariant,
