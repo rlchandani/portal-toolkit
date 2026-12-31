@@ -46,7 +46,8 @@ object ReminderLimits {
     const val HOME = "Home"
     /** An owner without a name, as the Portals say it. */
     const val SOMEONE = "Someone"
-    const val TITLE_MAX = 80
+    /** The Portal's own limit, in characters as people count them; it would cut a longer title without a word. */
+    const val TITLE_MAX = 60
     const val NAME_MAX = 40
     const val BY_MAX = 40
     const val ID_MAX = 64
@@ -72,6 +73,12 @@ data class ReminderDraft(
     val elsewhere: ReminderPerson? = null,
 ) {
     val valid: Boolean get() = cleanTitle != null
+
+    /** What the title field takes: it stops at the limit in view, never inside an emoji. */
+    fun typed(text: String): ReminderDraft = copy(title =
+        if (text.codePointCount(0, text.length) <= ReminderLimits.TITLE_MAX) text
+        else text.substring(0, text.offsetByCodePoints(0, ReminderLimits.TITLE_MAX)))
+
     val cleanTitle: String? get() = ChoreText.clean(title, ReminderLimits.TITLE_MAX)
 
     /**

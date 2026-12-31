@@ -57,7 +57,7 @@ internal fun ReminderEditorSheet(initial: ReminderDraft, board: ReminderBoard, n
         Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (initial.id == null) "Add reminder" else "Edit reminder", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(draft.title, { draft = draft.copy(title = it.take(ReminderLimits.TITLE_MAX)) },
+            OutlinedTextField(draft.title, { draft = draft.typed(it) },
                 Modifier.fillMaxWidth(), singleLine = true, label = { Text("Reminder") })
             Label("For")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

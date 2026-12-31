@@ -33,6 +33,15 @@ class ReminderCommandsTest {
         assertFalse(body.has("id"))
     }
 
+    @Test fun theTitleFieldStopsWhereThePortalWouldCut() {
+        assertEquals("the launcher's ReminderLimits.TITLE_MAX", 60, ReminderLimits.TITLE_MAX)
+        assertEquals("x".repeat(60), ReminderDraft().typed("x".repeat(61)).title)
+        val full = "🗑".repeat(60)
+        assertEquals("an emoji is one character", full, ReminderDraft().typed(full).title)
+        assertEquals(full, ReminderDraft().typed(full + "🗑").title)
+        assertEquals("what the field shows is what is sent", full, ReminderCommand.save(ReminderDraft().typed(full + "🗑")).body().getString("title"))
+    }
+
     @Test fun editCarriesIdBaseAndPrivate() {
         val draft = ReminderDraft(id = "r1", title = "Vet", person = "p_maya", due = 123L, private = false, base = 9)
         val body = ReminderCommand.save(draft).body()
