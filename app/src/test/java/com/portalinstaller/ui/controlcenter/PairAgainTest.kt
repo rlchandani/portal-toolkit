@@ -23,6 +23,13 @@ class PairAgainTest {
         assertTrue(PairAgain.others(devices, "a", PortalTroubles()).isEmpty())
     }
 
+    @Test fun pairingAgainKeepsThePageAndANewPortalDoesNot() {
+        for (page in CenterDetail.entries) {
+            assertEquals(page, detailAfterPairing(page, again = true))
+            assertEquals(CenterDetail.NONE, detailAfterPairing(page, again = false))
+        }
+    }
+
     @Test fun theTextNamesTheReasonAndTheWay() {
         assertEquals("Pair Kitchen again", PairAgain.title("Kitchen"))
         assertTrue(PairAgain.text(PortalTrouble.PAIRING_ENDED).startsWith("This phone's pairing ended."))

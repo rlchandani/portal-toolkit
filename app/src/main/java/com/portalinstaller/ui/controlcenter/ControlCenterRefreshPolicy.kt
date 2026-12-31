@@ -16,6 +16,9 @@ internal val navigationTabs: List<CenterTab> = CenterTab.entries.filter { it != 
 
 internal enum class CenterDetail { NONE, LAYOUT, SCENES, JARVIS, SNAPSHOTS, OPERATIONS, DINNER, ROUTINES, GUESTS, MUSIC, TIMERS, CHORES, REMINDERS, CALLS }
 
+/** "Pair again" keeps the page it was tapped on; a new Portal starts at the tab, like choosing another one. */
+internal fun detailAfterPairing(detail: CenterDetail, again: Boolean): CenterDetail = if (again) detail else CenterDetail.NONE
+
 internal enum class CenterRefresh { STATUS, LAYOUT, SCENES, JARVIS, OPERATIONS, SOURCES, PHOTOS, SETTINGS, APPS, CATALOG }
 
 internal fun visiblePageRefreshes(tab: CenterTab, detail: CenterDetail, showCatalog: Boolean): List<CenterRefresh> =

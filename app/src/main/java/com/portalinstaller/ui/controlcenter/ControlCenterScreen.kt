@@ -136,17 +136,22 @@ fun ControlCenterScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbars = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableStateOf(CenterTab.HOME) }
-    var detail by rememberSaveable(state.activeDeviceId) { mutableStateOf(CenterDetail.NONE) }
+    // Not tied to the viewed Portal: pairing it again clears that for a moment, and the page should stay. Whatever views
+    // another Portal (or none) goes back to the tab by itself.
+    var detail by rememberSaveable { mutableStateOf(CenterDetail.NONE) }
     var advancedTools by rememberSaveable { mutableStateOf(false) }
     // Their view models start with the first visit; their work may outlast it.
     var toolsVisited by rememberSaveable { mutableStateOf(false) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
+    var pairingAgain by rememberSaveable { mutableStateOf(false) }
     var pairAddress by rememberSaveable { mutableStateOf("") }
     val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
     val pairAgain: (String?) -> Unit = { id ->
         pairAddress = state.devices.firstOrNull { it.id == id }?.endpoint.orEmpty()
+        pairingAgain = true
         pairDialog = true
     }
+    val addPortal = { pairingAgain = false; pairDialog = true }
     var pendingRestore by remember { mutableStateOf<RestoreCandidate?>(null) }
     var exportDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var importDevice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -341,8 +346,8 @@ fun ControlCenterScreen() {
                 refreshing = toolbarRefresh?.isActive == true,
                 onSelectDevice = { detail = CenterDetail.NONE; vm.selectDevice(it) },
                 onSelectTargets = { vm.selectTargets(it) },
-                onAddPortal = { pairDialog = true },
-                onDisconnect = { vm.disconnect() },
+                onAddPortal = addPortal,
+                onDisconnect = { detail = CenterDetail.NONE; vm.disconnect() },
                 onForgetPortal = { forgetDevice = it },
                 onRefresh = {
                     if (toolbarRefresh?.isActive != true) {
@@ -502,7 +507,7 @@ fun ControlCenterScreen() {
                                         Text(if (state.devices.isEmpty()) "Connect your first Portal" else "Choose a Portal to reconnect",
                                             style = MaterialTheme.typography.titleMedium)
                                         Text("Enable Phone remote in Hearthpane, then use the address and six-digit PIN shown on your Portal.")
-                                        Button(onClick = { pairDialog = true }) { Text("Add a Portal") }
+                                        Button(onClick = addPortal) { Text("Add a Portal") }
                                         state.devices.forEach { saved ->
                                             ActionRow(saved.name, saved.endpoint, "home") { vm.selectDevice(saved.id) }
                                         }
@@ -670,7 +675,7 @@ fun ControlCenterScreen() {
                                         ?: EmptyMessage("Portal settings unavailable", "Connect to load its complete settings registry.")
                                 },
                                 phonePreferences = { PhonePreferences(); com.portalinstaller.ui.notices.NoticesOffRow(); com.portalinstaller.ui.update.AppUpdateSettingsRow() },
-                                onTools = { advancedTools = true }, onPair = { pairDialog = true })
+                                onTools = { advancedTools = true }, onPair = addPortal)
                         }
                     }
                 }
@@ -682,6 +687,7 @@ fun ControlCenterScreen() {
         onAddress = { pairAddress = it },
         onDismiss = { pairDialog = false },
         onPair = { endpoint, pin ->
+            detail = detailAfterPairing(detail, pairingAgain)
             vm.pairFromCode(endpoint, pin.takeIf { it.isNotBlank() })
             pairDialog = false
         })
@@ -708,7 +714,11 @@ fun ControlCenterScreen() {
         AlertDialog(onDismissRequest = { forgetDevice = null },
             title = { Text("Forget this Portal?") },
             text = { Text("Remove this phone's saved pairing. You can pair again using a fresh PIN.") },
-            confirmButton = { TextButton(onClick = { forgetDevice = null; vm.forgetDevice(id) }) { Text("Forget") } },
+            confirmButton = { TextButton(onClick = {
+                forgetDevice = null
+                if (id == state.activeDeviceId) detail = CenterDetail.NONE
+                vm.forgetDevice(id)
+            }) { Text("Forget") } },
             dismissButton = { TextButton(onClick = { forgetDevice = null }) { Text("Cancel") } })
     }
 }
