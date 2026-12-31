@@ -35,8 +35,8 @@ android {
         applicationId = "com.portalinstaller"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.8.23-household-preview"
+        versionCode = 47
+        versionName = "1.8.24-household-preview"
         testInstrumentationRunner = "com.portalinstaller.AwakeTestRunner"
     }
 
