@@ -41,15 +41,14 @@ object CallStandbyPolicy {
     data class Plan(val waitMs: Long, val delayMs: Long)
 
     /**
-     * In a call or with the app open, short polls: [PhoneCalls] runs those itself ([CallPollLoop], at
-     * [PhoneCallTimings.pollEveryMs]), so the parked loop ends. Listening in
+     * Null ends the parked loop: nothing to listen for, or a call or the open app, when [PhoneCalls]
+     * asks at its own pace ([CallPollLoop], [PhoneCallTimings.pollEveryMs]). Listening in
      * the background: park as long as the Portal allows and re-poll at once; if the Portal had no
      * parking space ([grantedMs] 0 after asking), fall back to a short poll every few seconds so
      * the ring still arrives inside the Portal's 4 s answer window.
      */
     fun plan(inCall: Boolean, foreground: Boolean, mode: Mode, askedMs: Long, grantedMs: Long): Plan? = when {
-        inCall -> Plan(0L, PhoneCallTimings.POLL_IN_CALL_MS)
-        foreground -> Plan(0L, PhoneCallTimings.POLL_IDLE_MS)
+        inCall || foreground -> null
         mode != Mode.LISTENING -> null
         askedMs > 0 && grantedMs == 0L -> Plan(0L, FALLBACK_POLL_MS)
         else -> Plan(CallWire.MAX_WAIT_MS, REPOLL_MS)

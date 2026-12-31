@@ -78,7 +78,21 @@ class CallPollLoopTest {
         poll(kitchen, pace)
         advanceTimeBy(8_001)
         assertEquals(listOf(0L, 2_000L, 4_000L, 6_000L, 8_000L), kitchen.asked)
-        assertEquals("with a rest after each failure", listOf(0L, 4_500L), off.asked)
+        assertEquals("a longer rest from the second failure on", listOf(0L, 3_250L, 7_750L), off.asked)
+    }
+
+    @Test fun oneLostRequestIsMadeUpForAtOnce() = runTest {
+        val asked = mutableListOf<Long>()
+        backgroundScope.launch {
+            CallPollLoop.run(MutableStateFlow(idle), { currentTime }) {
+                asked += currentTime
+                val lost = asked.size == 2 || asked.size == 4 // each one alone, with an answer in between
+                if (lost) delay(CallClient.POLL_TIMEOUT_MS)
+                !lost
+            }
+        }
+        advanceTimeBy(13_000)
+        assertEquals(listOf(0L, 2_000L, 6_250L, 8_250L, 12_500L), asked)
     }
 
     @Test fun openingTheCallsPageCountsAtOnceInTheMiddleOfAWait() = runTest {

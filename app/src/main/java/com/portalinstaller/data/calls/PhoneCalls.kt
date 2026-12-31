@@ -268,8 +268,7 @@ object PhoneCalls : DefaultLifecycleObserver {
                 var asked = 0L
                 var granted = 0L
                 while (isActive) {
-                    val plan = CallStandbyPolicy.plan(state.value.call != null, foreground, standby.value, asked, granted)
-                    if (plan == null || plan.waitMs == 0L && (foreground || state.value.call != null)) break
+                    val plan = CallStandbyPolicy.plan(state.value.call != null, foreground, standby.value, asked, granted) ?: break
                     val result = pollOne(endpoint, plan.waitMs)
                     asked = plan.waitMs
                     granted = result?.waitMs ?: 0L
