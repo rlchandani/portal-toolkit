@@ -131,6 +131,7 @@ def main() -> int:
     except Exception as error:              # noqa: BLE001 - whatever it is, the results must be written
         why = f"{type(error).__name__}: {error}"
         print(f"ended early: {why}", flush=True)
+        print(f"last seen: {results.picture('ended early')}", flush=True)
     finally:
         for log in logs.values():
             log.stop()

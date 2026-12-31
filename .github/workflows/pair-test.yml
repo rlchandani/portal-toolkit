@@ -17,9 +17,9 @@ on:
         required: true
         default: '1.397'
       jobs:
-        description: What to run
+        description: What to run (both = pair and updates, without the device tests)
         type: choice
-        options: [ all, pair, updates, device ]
+        options: [ all, both, pair, updates, device ]
         default: all
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
           fi
           [[ $LAUNCHER =~ $full ]] || { echo "::error::launcher: no such release, and not a full commit"; exit 1; }
           case $JOBS in
-            all) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
+            all | both) parts='["pair","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
             *) parts='["pair"]' ;;
           esac
