@@ -96,12 +96,12 @@ class Phone(App):
         self.wait(f"field {number + 1}", lambda s: len(fields(s)) > number, 12)
         self.tap(fields(self.look())[number].box)
         self.wait(f"the focus in field {number + 1}", lambda s: len(fields(s)) > number and fields(s)[number].focused, 8)
-        if self.eyes:
-            self.set_text(text)
-        else:
-            self.device.shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * 60)
-            self.device.shell("input text '" + text.replace(" ", "%s") + "'")
-            self.pause(1)
+        # by keys: Android 14 refuses to have the text of a Compose field set from outside
+        if had := fields(self.look())[number].text:
+            self.device.shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * (len(had) + 1))
+            self.pause(0.5)
+        self.device.shell("input text '" + text.replace(" ", "%s") + "'")
+        self.pause(0.5)
         self.wait(f"{text!r} in field {number + 1}", lambda s: len(fields(s)) > number and fields(s)[number].text == text, 8)
 
     def switch(self, title: str):

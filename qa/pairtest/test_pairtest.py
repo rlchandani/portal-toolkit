@@ -319,7 +319,13 @@ class Hands(unittest.TestCase):
         text = {"now": ""}
         self.phone.look = lambda: screen(node("http", (40, 900, 1000, 1000), True, "android.widget.EditText"),
                                          node(text["now"], (40, 1100, 1000, 1200), True, "android.widget.EditText", focused=True))
-        self.phone.eyes, self.phone.set_text = True, lambda t: text.update(now=t)
+
+        def types(command, **_):
+            if command.startswith("input text"):
+                text["now"] = command.split("'")[1].replace("%s", " ")
+            elif "KEYCODE_DEL" in command:
+                text["now"] = ""
+        self.phone.device.shell.side_effect = types
         self.phone.write(1, "123456")
         self.assertEqual((self.taps, text["now"]), ([(40, 1100, 1000, 1200)], "123456"))
 
