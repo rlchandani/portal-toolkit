@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +68,8 @@ internal fun HouseConfirmSheet(confirm: HouseConfirm, repository: HouseRepositor
         onDispose { signal?.cancel() }
     }
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet, shape = HouseShapes.sheet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        // On its side a phone is lower than the PIN pad: without scrolling its last row could not be reached.
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(confirm.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             if (confirm.body.isNotBlank()) Text(confirm.body, color = MaterialTheme.colorScheme.onSurfaceVariant)

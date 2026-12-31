@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -23,7 +20,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,41 +41,38 @@ import com.portalinstaller.data.reminders.ReminderCopy
 import com.portalinstaller.data.reminders.ReminderDraft
 import com.portalinstaller.data.reminders.ReminderDue
 import com.portalinstaller.data.reminders.ReminderLimits
+import com.portalinstaller.ui.common.FormSheet
 import java.time.LocalTime
 import java.time.ZoneId
 
 /** Add or edit a reminder: title, who it's for, an optional time, and (for grown-ups) Private. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReminderEditorSheet(initial: ReminderDraft, board: ReminderBoard, nowMs: Long, zone: ZoneId, use24: Boolean,
                                  sending: Boolean, onDismiss: () -> Unit, onSave: (ReminderDraft) -> Unit) {
     var draft by remember { mutableStateOf(initial) }
     var picking by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (initial.id == null) "Add reminder" else "Edit reminder", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(draft.title, { draft = draft.typed(it) },
-                Modifier.fillMaxWidth(), singleLine = true, label = { Text("Reminder") })
-            Label("For")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(draft.person.isEmpty(), { draft = draft.forPerson(null) }, label = { Text(ReminderLimits.HOME) })
-                draft.choices(board).forEach { p ->
-                    FilterChip(draft.person == p.id, { draft = draft.forPerson(p) }, label = { Text(p.name) })
-                }
+    FormSheet(onDismiss, buttons = {
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onDismiss) { Text("Cancel") }
+        Button(onClick = { onSave(draft) }, enabled = draft.valid && !sending) { Text("Save") }
+    }) {
+        Text(if (initial.id == null) "Add reminder" else "Edit reminder", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(draft.title, { draft = draft.typed(it) },
+            Modifier.fillMaxWidth(), singleLine = true, label = { Text("Reminder") })
+        Label("For")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(draft.person.isEmpty(), { draft = draft.forPerson(null) }, label = { Text(ReminderLimits.HOME) })
+            draft.choices(board).forEach { p ->
+                FilterChip(draft.person == p.id, { draft = draft.forPerson(p) }, label = { Text(p.name) })
             }
-            Label("When")
-            DueChips(draft.due, nowMs, zone, use24, onPick = { picking = true }) { draft = draft.copy(due = it) }
-            if (draft.due > 0) Text(ReminderCopy.due(draft.due, nowMs, zone, use24), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (draft.showsPrivate(board)) PrivateSwitch(draft.private ?: false, draft.target(board)?.name.orEmpty()) {
-                draft = draft.copy(private = it)
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = { onSave(draft) }, enabled = draft.valid && !sending) { Text("Save") }
-            }
+        }
+        Label("When")
+        DueChips(draft.due, nowMs, zone, use24, onPick = { picking = true }) { draft = draft.copy(due = it) }
+        if (draft.due > 0) Text(ReminderCopy.due(draft.due, nowMs, zone, use24), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (draft.showsPrivate(board)) PrivateSwitch(draft.private ?: false, draft.target(board)?.name.orEmpty()) {
+            draft = draft.copy(private = it)
         }
     }
     if (picking) DueTimePicker(draft.due.takeIf { it > 0 } ?: ReminderDue.tomorrowMorning(nowMs, zone), zone, use24,
