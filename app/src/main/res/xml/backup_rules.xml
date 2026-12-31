@@ -5,10 +5,12 @@
        current key and push it to the Portals. It gets the key by pairing instead.
      - adbkey and adbkey.pub: shell access to every Portal that approved this phone. A new phone
        makes its own pair and the Portal asks for approval once.
+     - shell_history, the commands typed in the device tools: one may hold a password.
      Pairing tokens and video messages are in noBackupFilesDir, which Android never backs up. The
-     rest (settings, saved addresses, lists, histories) is backed up; list a new secret here. -->
+     rest (settings, saved addresses, app profiles, lists, the activity log) is backed up; list a new secret here. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="household.xml" />
     <exclude domain="file" path="adbkey" />
     <exclude domain="file" path="adbkey.pub" />
+    <exclude domain="file" path="datastore/shell_history.preferences_pb" />
 </full-backup-content>

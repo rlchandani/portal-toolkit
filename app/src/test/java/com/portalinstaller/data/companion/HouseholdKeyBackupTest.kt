@@ -9,6 +9,7 @@ package com.portalinstaller.data.companion
 import android.content.Context
 import android.content.SharedPreferences
 import com.portalinstaller.data.AdbKeyPairProvider
+import com.portalinstaller.data.store.PortalDataStores
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertArrayEquals
@@ -18,13 +19,15 @@ import org.junit.Test
 import org.mockito.Mockito
 import org.w3c.dom.Element
 
-/** The household key and the ADB key pair stay out of backups and transfers, and an app update still finds the key. */
+/** The household key, the ADB key pair and the shell history stay out of backups and transfers, and an app update still finds the key. */
 class HouseholdKeyBackupTest {
     /** Every one of these, in every section. */
     private val secrets = setOf(
         "sharedpref" to "${PrefsHouseholdKeySource.FILE}.xml",
         "file" to AdbKeyPairProvider.PRIVATE_FILE,
         "file" to AdbKeyPairProvider.PUBLIC_FILE,
+        // Where preferencesDataStore keeps a store of that name, below filesDir.
+        "file" to "datastore/${PortalDataStores.SHELL_HISTORY}.preferences_pb",
     )
 
     private fun xml(path: String): Element {
