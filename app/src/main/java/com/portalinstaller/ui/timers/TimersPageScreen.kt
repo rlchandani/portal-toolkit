@@ -48,6 +48,7 @@ import com.portalinstaller.data.timers.TimerMerge
 import com.portalinstaller.data.timers.TimersRepository
 import com.portalinstaller.data.timers.timersRepository
 import com.portalinstaller.ui.controlcenter.EmptyMessage
+import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.ui.music.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -64,7 +65,7 @@ private const val TICK_MS = 1_000L
  * visible; a phone notification says when a timer ends ([TimerAlerts]).
  */
 @Composable
-fun TimersPageScreen(onBack: () -> Unit) {
+fun TimersPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { timersRepository(context) }
     val state by repository.state.collectAsStateWithLifecycle()
@@ -107,6 +108,7 @@ fun TimersPageScreen(onBack: () -> Unit) {
             when {
                 !state.loaded -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 state.portals == 0 -> item(key = "none") { EmptyMessage("No Portals yet", "Pair a Portal to start timers in every room.") }
+                state.pairAgain.isNotEmpty() -> pairAgainItems(state.pairAgain, onPairAgain)
                 state.notOnHomeWifi -> item(key = "away") { EmptyMessage("Can’t reach your Portals", TimersRepository.OFFLINE) }
                 state.needsUpdate -> item(key = "update") {
                     EmptyMessage("Update Hearthpane", "Your Portals need the latest Hearthpane for shared timers.")

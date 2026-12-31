@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.list
 
+import com.portalinstaller.data.companion.CompanionDevice
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ class HouseholdListController(
     private var waited = emptySet<String>()
     private var reached = emptyList<String>()
     private var unreached = emptyList<String>()
+    private var ended = emptyList<CompanionDevice>()
     private var undo: UndoPlan? = null
     private var syncing = false
     private var syncAgain = false
@@ -124,6 +126,7 @@ class HouseholdListController(
         outcome.snapshot?.let { fresh -> snapshot = fresh; withContext(dispatcher) { store.saveSnapshot(fresh) } }
         reached = outcome.reached
         unreached = outcome.unreached
+        ended = outcome.ended
         val sentAfterWaiting = outcome.acked.count { it in waited }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
         if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
@@ -147,7 +150,8 @@ class HouseholdListController(
         val open = view.open.map { HouseholdListIds.norm(it.text) }.toSet()
         mutable.update { s ->
             s.copy(loaded = loaded ?: s.loaded, view = view, pending = queue.size, syncing = syncing,
-                status = HouseholdListStatus.line(reached, unreached, queue.size, network()),
+                status = HouseholdListStatus.line(reached, unreached, queue.size, network(), ended.map { it.name }),
+                pairAgain = if (reached.isEmpty()) ended else emptyList(),
                 usedBefore = snapshot?.usedBefore.orEmpty().filterNot { HouseholdListIds.norm(it) in open })
         }
     }

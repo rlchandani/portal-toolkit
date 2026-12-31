@@ -49,6 +49,19 @@ class HouseholdListControllerTest {
         assertEquals("Added Milk.", c.state.value.snack!!.text)
     }
 
+    @Test fun anEndedPairingOffersPairingAgainAndThenSendsWhatWaited() = runTest {
+        fa.ended = true; la.ended = true
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Milk"); advanceUntilIdle()
+        assertEquals(listOf("Family Area", "Living Area"), c.state.value.pairAgain.map { it.name })
+        assertEquals(1, store.queue.size)
+        fa.ended = false
+        c.sync(); advanceUntilIdle()
+        assertTrue("the list works again through one Portal", c.state.value.pairAgain.isEmpty())
+        assertTrue(store.queue.isEmpty())
+        assertEquals("Up to date with Family Area. Living Area needs pairing again.", c.state.value.status.text)
+    }
+
     @Test fun awayFromHomeQueuesThenSendsWithASnackbar() = runTest {
         fa.reachable = false; la.reachable = false; network = NetworkKind.OTHER
         val c = controller(); c.start(); advanceUntilIdle()

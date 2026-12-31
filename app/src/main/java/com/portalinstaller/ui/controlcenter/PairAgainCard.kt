@@ -6,6 +6,8 @@
  */
 package com.portalinstaller.ui.controlcenter
 
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,5 +39,12 @@ internal fun PairAgainCard(name: String, trouble: PortalTrouble, enabled: Boolea
         Text(PairAgain.title(name), style = MaterialTheme.typography.titleMedium)
         Text(PairAgain.text(trouble))
         Button(onClick = onPair, enabled = enabled) { Text("Pair again") }
+    }
+}
+
+/** On a page that no Portal can fill: one card for each Portal in [ended], instead of "Can't reach your Portals". */
+internal fun LazyListScope.pairAgainItems(ended: List<CompanionDevice>, onPairAgain: (String) -> Unit) {
+    items(ended, key = { "pair-${it.id}" }) { device ->
+        PairAgainCard(device.name, PortalTrouble.PAIRING_ENDED) { onPairAgain(device.id) }
     }
 }

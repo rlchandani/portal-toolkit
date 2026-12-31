@@ -9,9 +9,11 @@ package com.portalinstaller.data.chores
 import android.content.Context
 import android.util.Log
 import com.portalinstaller.data.companion.CompanionClient
+import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionSessionStore
+import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import java.io.IOException
 import java.util.TimeZone
@@ -38,6 +40,8 @@ data class ChoresUiState(
     val sending: Boolean = false,
     val portals: Int = 0,
     val notOnHomeWifi: Boolean = false,
+    /** No Portal gave an answer to show, and these ended this phone's pairing: pair again instead of "can't reach". */
+    val pairAgain: List<CompanionDevice> = emptyList(),
     /** Portals answered but none has chores yet (older Hearthpane). */
     val needsUpdate: Boolean = false,
     val notice: ChoreNotice? = null,
@@ -57,6 +61,7 @@ class ChoresRepository(
         data class Ok(val session: CompanionSession, val state: ChoreState) : Read
         object Missing : Read
         object Offline : Read
+        data class Ended(val device: CompanionDevice) : Read
     }
 
     private val mutable = MutableStateFlow(ChoresUiState())
@@ -78,7 +83,8 @@ class ChoresRepository(
         if (ok.isNotEmpty() && relay !in ok.map { it.session.device.id }) relay = ok.first().session.device.id
         mutable.update { s ->
             s.copy(board = ok.fold(s.board) { acc, r -> ChoreMerge.merge(acc, r.state) }, loaded = true, loading = false,
-                portals = saved.size, notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline },
+                portals = saved.size, notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline || it is Read.Ended },
+                pairAgain = if (ok.isEmpty()) reads.filterIsInstance<Read.Ended>().map { it.device } else emptyList(),
                 needsUpdate = ok.isEmpty() && reads.any { it is Read.Missing })
         }
     }
@@ -127,7 +133,13 @@ class ChoresRepository(
         parse(json)?.let { Read.Ok(session, it) } ?: Read.Missing
     } catch (e: TimeoutCancellationException) { Read.Offline }
     catch (e: CancellationException) { throw e }
-    catch (e: CompanionException) { if (e.error.status == NOT_FOUND) Read.Missing else Read.Offline }
+    catch (e: CompanionException) {
+        when {
+            PortalTrouble.of(e) == PortalTrouble.PAIRING_ENDED -> Read.Ended(session.device)
+            e.error.status == NOT_FOUND -> Read.Missing
+            else -> Read.Offline
+        }
+    }
     catch (_: IOException) { Read.Offline }
 
     /** The last Portal that answered, then the rest. */

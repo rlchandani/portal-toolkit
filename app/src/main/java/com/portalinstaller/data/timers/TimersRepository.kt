@@ -7,9 +7,11 @@
 package com.portalinstaller.data.timers
 
 import com.portalinstaller.data.companion.CompanionClient
+import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionSessionStore
+import com.portalinstaller.data.companion.PortalTrouble
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -35,6 +37,8 @@ data class TimersState(
     val portals: Int = 0,
     /** No paired Portal answered: the phone is away from home Wi-Fi or offline. */
     val notOnHomeWifi: Boolean = false,
+    /** No Portal gave an answer to show, and these ended this phone's pairing: pair again instead of "can't reach". */
+    val pairAgain: List<CompanionDevice> = emptyList(),
     /** Portals answered but none has shared timers yet (older Hearthpane). */
     val needsUpdate: Boolean = false,
     val notice: TimerNotice? = null,
@@ -59,6 +63,7 @@ class TimersRepository(
         data class Ok(val session: CompanionSession, val timers: List<PhoneTimer>) : Read
         object Missing : Read
         object Offline : Read
+        data class Ended(val device: CompanionDevice) : Read
     }
 
     private val mutable = MutableStateFlow(TimersState())
@@ -82,7 +87,8 @@ class TimersRepository(
         if (ok.isNotEmpty() && relay !in ok.map { it.session.device.id }) relay = ok.first().session.device.id
         mutable.update { s ->
             s.copy(timers = TimerMerge.merge(ok.map { it.timers }), loaded = true, loading = false, portals = saved.size,
-                notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline },
+                notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline || it is Read.Ended },
+                pairAgain = if (ok.isEmpty()) reads.filterIsInstance<Read.Ended>().map { it.device } else emptyList(),
                 needsUpdate = ok.isEmpty() && reads.any { it is Read.Missing })
         }
     }
@@ -135,7 +141,13 @@ class TimersRepository(
         Read.Ok(session, PhoneTimer.parseList(json.optJSONArray("timers"), clock()))
     } catch (e: TimeoutCancellationException) { Read.Offline }
     catch (e: CancellationException) { throw e }
-    catch (e: CompanionException) { if (e.error.status == NOT_FOUND) Read.Missing else Read.Offline }
+    catch (e: CompanionException) {
+        when {
+            PortalTrouble.of(e) == PortalTrouble.PAIRING_ENDED -> Read.Ended(session.device)
+            e.error.status == NOT_FOUND -> Read.Missing
+            else -> Read.Offline
+        }
+    }
     catch (_: IOException) { Read.Offline }
 
     /** Which Portal reported the newest version of each timer (commands go there first). */

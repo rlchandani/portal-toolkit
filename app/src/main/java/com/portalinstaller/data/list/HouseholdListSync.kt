@@ -7,6 +7,8 @@
 package com.portalinstaller.data.list
 
 import com.portalinstaller.data.companion.CompanionClient
+import com.portalinstaller.data.companion.CompanionDevice
+import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSession
 import java.io.IOException
@@ -16,14 +18,15 @@ import org.json.JSONObject
 
 /** One paired Portal's /remote/list endpoint. */
 interface ListPortal {
-    val name: String
+    val device: CompanionDevice
+    val name: String get() = device.name
     suspend fun get(): JSONObject
     suspend fun post(body: JSONObject): JSONObject
 }
 
 /** The real endpoint over the paired companion session. */
 class CompanionListPortal(private val client: CompanionClient, private val session: CompanionSession) : ListPortal {
-    override val name: String get() = session.device.name
+    override val device: CompanionDevice get() = session.device
     override suspend fun get(): JSONObject = client.get(session, ROUTE)
     override suspend fun post(body: JSONObject): JSONObject = client.post(session, ROUTE, body)
 
@@ -38,6 +41,8 @@ data class SyncOutcome(
     val dropped: Set<String>,
     val reached: List<String>,
     val unreached: List<String>,
+    /** Portals that ended this phone's pairing: they won't catch up by themselves. */
+    val ended: List<CompanionDevice> = emptyList(),
 )
 
 /**
@@ -50,6 +55,7 @@ object HouseholdListSync {
         var snapshot: ListSnapshot? = null
         val acked = HashSet<String>(); val dropped = HashSet<String>()
         val reached = mutableListOf<String>(); val unreached = mutableListOf<String>()
+        val ended = mutableListOf<CompanionDevice>()
         for (portal in portals) {
             try {
                 val last = send(portal, queue, device, expectedRevision, acked, dropped) ?: portal.get()
@@ -57,11 +63,11 @@ object HouseholdListSync {
                 reached += portal.name
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: IOException) {
-                unreached += portal.name
+            } catch (error: IOException) {
+                if (PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED) ended += portal.device else unreached += portal.name
             }
         }
-        return SyncOutcome(snapshot, acked, dropped - acked, reached, unreached)
+        return SyncOutcome(snapshot, acked, dropped - acked, reached, unreached, ended)
     }
 
     private suspend fun send(portal: ListPortal, queue: List<PendingAction>, device: String, expected: String?,

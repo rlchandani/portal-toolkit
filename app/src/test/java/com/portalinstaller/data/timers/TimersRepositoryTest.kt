@@ -99,6 +99,22 @@ class TimersRepositoryTest {
         assertEquals("That timer already changed in another room.", repository.state.value.notice?.text)
     }
 
+    @Test fun anEndedPairingIsOfferedAgainOnlyWhenNoPortalAnswers() = runTest {
+        val ended = CompanionResponse(401, """{"ok":false,"error":"unauthorized"}""")
+        var den: () -> CompanionResponse = { throw IOException("off") }
+        val repository = repo(Http { r -> if (r.url.startsWith("http://kitchen")) ended else den() })
+        repository.refresh()
+        assertEquals(listOf("kitchen"), repository.state.value.pairAgain.map { it.id })
+        assertTrue("the done check still reminds on its own", repository.state.value.notOnHomeWifi)
+        den = { CompanionResponse(403, """{"ok":false,"error":"refused"}""") }
+        repository.refresh()
+        assertEquals("a refusal is no lost pairing", listOf("kitchen"), repository.state.value.pairAgain.map { it.id })
+        den = { list() }
+        repository.refresh()
+        assertTrue(repository.state.value.pairAgain.isEmpty())
+        assertFalse(repository.state.value.notOnHomeWifi)
+    }
+
     @Test fun noAnswerAnywhereMeansAwayFromHomeAndOlderPortalsNeedAnUpdate() = runTest {
         val away = repo(Http { throw IOException("no route") })
         away.refresh()

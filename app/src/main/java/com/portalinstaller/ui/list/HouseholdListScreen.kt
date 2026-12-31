@@ -51,20 +51,25 @@ import com.portalinstaller.data.list.HouseholdListController
 import com.portalinstaller.data.list.HouseholdListRowText
 import com.portalinstaller.data.list.HouseholdListUiState
 import com.portalinstaller.data.list.StatusKind
+import com.portalinstaller.ui.controlcenter.pairAgainItems
 import com.portalinstaller.viewmodel.HouseholdListViewModel
 
 /** Toolkit's List tab (README Q2): the shared household list, editable offline. */
 @Composable
-fun HouseholdListScreen(modifier: Modifier = Modifier, viewModel: HouseholdListViewModel = viewModel()) {
+fun HouseholdListScreen(modifier: Modifier = Modifier, connected: Boolean = false, onPairAgain: (String) -> Unit = {},
+                        viewModel: HouseholdListViewModel = viewModel()) {
     val controller = viewModel.controller
     val state by controller.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(controller) { controller.sync(); onPauseOrDispose { } }
-    HouseholdListContent(state, controller, modifier)
+    // Nothing polls here: once pairing again has worked, send what waited.
+    LaunchedEffect(connected) { if (connected && controller.state.value.pairAgain.isNotEmpty()) controller.sync() }
+    HouseholdListContent(state, controller, modifier, onPairAgain)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HouseholdListContent(state: HouseholdListUiState, controller: HouseholdListController, modifier: Modifier = Modifier) {
+internal fun HouseholdListContent(state: HouseholdListUiState, controller: HouseholdListController, modifier: Modifier = Modifier,
+                                  onPairAgain: (String) -> Unit = {}) {
     val snackbar = remember { SnackbarHostState() }
     val rowText = remember { HouseholdListRowText() }
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -83,6 +88,7 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { StatusLineRow(state) }
                     statusBanner(state.status.kind)?.let { text -> item { Banner(text) } }
+                    pairAgainItems(state.pairAgain, onPairAgain)
                     val open = state.view.open; val done = state.view.done
                     when {
                         open.isEmpty() && done.isEmpty() -> item { EmptyState("Nothing on the list", "Add something and it shows up on both Portals.") }
@@ -143,7 +149,7 @@ private fun StatusLineRow(state: HouseholdListUiState) {
     val warn = state.status.warning
     val tint = if (warn) WaitAmber else TickGreen
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ListGlyph(if (warn) "wifioff" else "check", tint, Modifier.size(20.dp))
+        ListGlyph(if (state.status.kind == StatusKind.PAIRING_ENDED) "info" else if (warn) "wifioff" else "check", tint, Modifier.size(20.dp))
         Spacer(Modifier.size(10.dp))
         Text(if (state.syncing && !warn) "Syncing…" else state.status.text, style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

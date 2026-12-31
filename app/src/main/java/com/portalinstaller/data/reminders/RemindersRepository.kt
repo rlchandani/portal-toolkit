@@ -9,9 +9,11 @@ package com.portalinstaller.data.reminders
 import android.content.Context
 import android.util.Log
 import com.portalinstaller.data.companion.CompanionClient
+import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.CompanionException
 import com.portalinstaller.data.companion.CompanionSession
 import com.portalinstaller.data.companion.CompanionSessionStore
+import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.FileCompanionSessionStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -37,6 +39,8 @@ data class RemindersUiState(
     val sending: Boolean = false,
     val portals: Int = 0,
     val notOnHomeWifi: Boolean = false,
+    /** No Portal gave an answer to show, and these ended this phone's pairing: pair again instead of "can't reach". */
+    val pairAgain: List<CompanionDevice> = emptyList(),
     /** Portals answered but none has reminders yet (older Hearthpane). */
     val needsUpdate: Boolean = false,
     val notice: ReminderNotice? = null,
@@ -60,6 +64,7 @@ class RemindersRepository(
         data class Ok(val session: CompanionSession, val board: ReminderBoard) : Read
         object Missing : Read
         object Offline : Read
+        data class Ended(val device: CompanionDevice) : Read
     }
 
     private sealed interface Answer {
@@ -88,7 +93,8 @@ class RemindersRepository(
         if (chosen != null) relay = chosen.session.device.id
         mutable.update { s ->
             s.copy(board = chosen?.board ?: s.board, loaded = true, loading = false,
-                portals = saved.size, notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline },
+                portals = saved.size, notOnHomeWifi = saved.isNotEmpty() && reads.all { it is Read.Offline || it is Read.Ended },
+                pairAgain = if (ok.isEmpty()) reads.filterIsInstance<Read.Ended>().map { it.device } else emptyList(),
                 needsUpdate = ok.isEmpty() && reads.any { it is Read.Missing })
         }
     }
@@ -132,7 +138,13 @@ class RemindersRepository(
         parse(json)?.let { Read.Ok(session, it) } ?: Read.Missing
     } catch (e: TimeoutCancellationException) { Read.Offline }
     catch (e: CancellationException) { throw e }
-    catch (e: CompanionException) { if (e.error.status == NOT_FOUND) Read.Missing else Read.Offline }
+    catch (e: CompanionException) {
+        when {
+            PortalTrouble.of(e) == PortalTrouble.PAIRING_ENDED -> Read.Ended(session.device)
+            e.error.status == NOT_FOUND -> Read.Missing
+            else -> Read.Offline
+        }
+    }
     catch (_: IOException) { Read.Offline }
 
     /** The Portal on screen, then the rest. */

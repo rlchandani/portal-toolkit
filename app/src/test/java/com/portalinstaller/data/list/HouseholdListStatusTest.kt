@@ -37,6 +37,16 @@ class HouseholdListStatusTest {
         assertEquals(StatusKind.OFFLINE, none.kind)
     }
 
+    @Test fun anEndedPairingIsNotAwayFromHome() {
+        val lost = HouseholdListStatus.line(emptyList(), listOf("Den"), 2, NetworkKind.WIFI, ended = listOf("Kitchen"))
+        assertEquals(StatusKind.PAIRING_ENDED, lost.kind)
+        assertEquals("Pairing ended. 2 changes waiting to send.", lost.text)
+        assertEquals("Up to date with Den. Kitchen needs pairing again.",
+            HouseholdListStatus.line(listOf("Den"), emptyList(), 0, NetworkKind.WIFI, ended = listOf("Kitchen")).text)
+        assertEquals("Up to date with Den. Hall is offline and will catch up. Kitchen needs pairing again.",
+            HouseholdListStatus.line(listOf("Den"), listOf("Hall"), 0, NetworkKind.WIFI, ended = listOf("Kitchen")).text)
+    }
+
     @Test fun noPortalsPaired() {
         assertEquals("Pair a Portal to share the list", line(emptyList()).text)
     }

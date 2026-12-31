@@ -374,16 +374,16 @@ fun ControlCenterScreen() {
                 key(state.activeDeviceId, state.sessionGeneration) {
                 // These screens scroll themselves; nesting them in the page LazyColumn crashes
                 // (infinite max height), so they render in place of it.
-                if (shown == CenterTab.LIST.name) HouseholdListScreen(Modifier.fillMaxSize())
+                if (shown == CenterTab.LIST.name) HouseholdListScreen(Modifier.fillMaxSize(), connected, pairAgain)
                 else if (shown == CenterTab.HOUSE.name) com.portalinstaller.ui.house.HouseScreen(Modifier.fillMaxSize(), onPairAgain = pairAgain)
                 else if (shown == CenterDetail.MUSIC.name)
                     com.portalinstaller.ui.music.MusicPageScreen { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.TIMERS.name)
-                    com.portalinstaller.ui.timers.TimersPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.timers.TimersPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.CHORES.name)
-                    com.portalinstaller.ui.chores.ChoresPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.chores.ChoresPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.REMINDERS.name)
-                    com.portalinstaller.ui.reminders.RemindersPageScreen { detail = CenterDetail.NONE }
+                    com.portalinstaller.ui.reminders.RemindersPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.CALLS.name)
                     com.portalinstaller.ui.calls.CallsPageScreen(onPairAgain = pairAgain) { detail = CenterDetail.NONE }
                 else if (shown == CenterDetail.ROUTINES.name)
