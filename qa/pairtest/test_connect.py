@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 
 import between              # noqa: E402
 import connect              # noqa: E402
+import device               # noqa: E402
 from connect import PHONE, PORTAL                           # noqa: E402
 from portal import NAME     # noqa: E402
 from results import Results                                 # noqa: E402
@@ -58,6 +59,19 @@ class Packets(unittest.TestCase):
         self.assertEqual(between.offered("Portal", "v=0"), "Portal no address")
 
 
+class Shades(unittest.TestCase):
+    def test_plain_and_not(self):
+        def raw(pixel, head=16):
+            return ((100).to_bytes(4, "little") + (200).to_bytes(4, "little") + bytes(head - 8) +
+                    b"".join(bytes([pixel(x, y)] * 3 + [255]) for y in range(200) for x in range(100)))
+        everywhere = (0, 0, 1, 1)
+        self.assertEqual(device.shades(raw(lambda x, y: 0), everywhere), 1)
+        self.assertEqual(device.shades(raw(lambda x, y: x // 25 * 60, 12), everywhere), 4)
+        bright_above = raw(lambda x, y: 255 if y < 50 else 0)
+        self.assertEqual((device.shades(bright_above, everywhere), device.shades(bright_above, (0, 0.3, 1, 1))), (2, 1))
+        self.assertRaises(connect.Unproven, device.shades, b"x" * 50, everywhere)
+
+
 class Connected(World):
     """The model of test_ring.py, with a line."""
     addresses = []
@@ -65,6 +79,7 @@ class Connected(World):
     def __init__(self, *wrong):
         super().__init__(*wrong)
         self.app, self.sent, self.sending, self.quiet_ones, self.moving = self, [], False, set(), False
+        self.dark, self.lost = set(), False             # cameras that are off; the phone's page has lost its picture
 
     def tick(self):
         super().tick()
@@ -83,7 +98,7 @@ class Connected(World):
 
     def calling(self, *_):
         moving = self.moving and self.phase == "LIVE" and "no-picture" not in self.wrong
-        return {**super().calling(), "stats": {"x": {"recvFps": 24 if moving else 0, "recvKbps": 900 if moving else 30}}}
+        return {**super().calling(), "stats": {"x": {"send": "960x540@24.0", "recvFps": 24 if moving else 0, "recvKbps": 900 if moving else 30}}}
 
     def sound(self):
         return ""
@@ -94,14 +109,22 @@ class Connected(World):
     def accept(self):
         self.own, self.front, self.phase = self.id, "call", "CONNECTING"
 
+    def camera(self, on):
+        (self.dark.discard if on else self.dark.add)("portal")
+        self.lost = "loses-after-camera" in self.wrong
+
     def microphone(self, on):
         (self.quiet_ones.discard if on else self.quiet_ones.add)("portal")
 
     def photo(self, _):
         return "x"
 
+    def shades(self, _):
+        return 5
+
     def wait(self, what, wanted, *_, **__):
         words = "01:00 · Phone is muted" if "phone" in self.quiet_ones and "deaf-portal" not in self.wrong else "01:00 · Portal in this home"
+        words = "Phone’s camera is off" if "phone" in self.dark else words
         found = wanted(screen(node(words)))
         if not found:
             raise connect.Fault(what)
@@ -113,18 +136,39 @@ class Hand(Handset):
         super().__init__(world)
         self.out = Path(folder)
 
+    def shades(self, _):
+        return 1 if "black-phone" in self.world.wrong or self.world.lost else 5
+
+    def loses(self, when):
+        self.world.lost = f"loses-{when}" in self.world.wrong
+
+    def turn(self, side):
+        self.loses("turned" if side else "upright")
+
+    def screen(self, on):
+        self.loses("after-dark")
+
+    def leave(self):
+        super().leave()
+        self.loses("covered")
+
     def look(self):
         w = self.world
         if w.phase not in ("LIVE", "CONNECTING"):
             return super().look()
         words = ["End", "Connecting securely…" if w.phase == "CONNECTING" else "00:10 · " + (
             f"{NAME} is muted" if "portal" in w.quiet_ones and "deaf-phone" not in w.wrong else "Portal in your home")]
+        if "portal" in w.dark:
+            words.append(f"{NAME}’s camera is off")
         return screen(*(node(t, (10, 500 + 90 * i, 900, 560 + 90 * i), True) for i, t in enumerate(words)))
 
     def press(self, label, find=None):
         w = self.world
         if label in ("Mute", "Unmute"):
             (w.quiet_ones.add if label == "Mute" else w.quiet_ones.discard)("phone")
+        elif label == "Camera":
+            (w.dark.discard if "phone" in w.dark else w.dark.add)("phone")
+            w.lost = "loses-after-own-camera" in w.wrong
         elif label.startswith("Audio call"):
             w.id += 1
             w.moving, w.ended, w.phase = False, None, "" if "portal-deaf" in w.wrong else "RINGING"
@@ -157,7 +201,10 @@ FAULTS = {
     "no-way": ["connect/connected", "connect/from-the-phone", "connect/picture"], f"no-sound-from-{PHONE}": ["connect/sound"],
     f"no-sound-from-{PORTAL}": ["connect/sound", "connect/from-the-phone"], "deaf-portal": ["connect/muted-on-the-phone"],
     "deaf-phone": ["connect/muted-on-the-portal"], "keeps-sending": ["connect/ended-on-the-portal", "connect/ended-on-the-phone"],
-    "portal-deaf": ["connect/from-the-phone"], "end-dead": ["connect/ended-on-the-phone"], "no-picture": ["connect/picture"]}
+    "portal-deaf": ["connect/from-the-phone"], "end-dead": ["connect/ended-on-the-phone"], "no-picture": ["connect/picture"], "black-phone": ["connect/picture"],
+    "loses-turned": ["connect/picture-turned"], "loses-upright": ["connect/picture-turned"],
+    "loses-after-dark": ["connect/picture-after-screen-off"], "loses-covered": ["connect/picture-after-another-page"],
+    "loses-after-camera": ["connect/portal-camera-off-and-on"], "loses-after-own-camera": ["connect/phone-camera-off-and-on"]}
 
 
 class Flow(unittest.TestCase):

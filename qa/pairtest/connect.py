@@ -15,10 +15,14 @@ from results import Fault, Unproven
 from ring import RingTest
 
 NAMES = {"connect": ("connect/line", "connect/connected", "connect/sound", "connect/muted-on-the-phone", "connect/muted-on-the-portal",
-                     "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture")}
+                     "connect/ended-on-the-portal", "connect/from-the-phone", "connect/ended-on-the-phone", "connect/picture", "connect/picture-turned",
+                     "connect/picture-after-screen-off", "connect/picture-after-another-page", "connect/portal-camera-off-and-on",
+                     "connect/phone-camera-off-and-on")}
 SOON = 6.0                  # seconds from "Answer" to a connected call
 LISTEN = 5.0
 PHONE, PORTAL = PHONE_WIFI, SOUND_ADDRESS
+BIG = (0.05, 0.3, 0.95, 0.8)        # of the screen: between the names above and the buttons below
+WIDE = (0.05, 0.4, 0.7, 0.65)       # the same with the phone on its side
 SOUND_EACH_SECOND = 20      # there are 50 at the usual 20 ms
 
 
@@ -80,7 +84,7 @@ class ConnectTest(RingTest):
         self.contact()
         print(f"the Portal's addresses: {self.portal.sound()}", flush=True)
         works = (self.way, self.connected, self.sound, self.muted_phone, self.muted_portal, self.portal_ends, self.from_phone, self.phone_ends,
-                 self.picture)
+                 self.picture, self.turned, self.screen_off, self.covered, self.portal_camera, self.phone_camera)
         for name, work in zip(NAMES["connect"], works):
             with self.results.check(name, go_on=True) as seen:
                 told = work()
@@ -231,13 +235,11 @@ class ConnectTest(RingTest):
         self.no_call_screen()
         return f"{said}; {self.silent()}"
 
+    # ---- a video call ----
+
     def picture(self) -> str:
         """The Portal sends a drawn pattern, the phone what the emulator's own camera makes up."""
-        self.portal.frames(True)
-        self.rings(video=True)
-        wall = self.wall()
-        self.phone.press("Answer")
-        took = self.live(self.clock(), wall)
+        took = self.video_call()
         self.phone.pause(6)
         stats = next(iter(self.portal.calling().get("stats", {}).values()), {})
         kinds = {source: dict(Counter(p[5] for p in self.line.media(self.wall() - 5, source))) for source in (PHONE, PORTAL)}
@@ -245,8 +247,87 @@ class ConnectTest(RingTest):
         told = f"connected after {took:.1f} s; the Portal: {stats}; packets by kind in 5 s: {kinds}"
         if not stats.get("recvFps") or not stats.get("recvKbps"):
             raise Fault(f"no picture from the phone arrives at the Portal: {told}")
-        if len(kinds[PORTAL]) < 2 and sum(kinds[PORTAL].values()) < 5 * 60:
+        if not kinds[PORTAL] or str(stats.get("send", "")).startswith("0x0"):
             raise Fault(f"no picture leaves the Portal: {told}")
-        self.phone.press("End")
-        self.over()
-        return told
+        seen = self.shown("the picture arrives", told)
+        self.showed = True
+        return f"different shades where the other one's picture belongs: {seen}; {told}"
+
+    showed = False
+
+    def video_call(self) -> float:
+        self.portal.frames(True)
+        self.rings(video=True)
+        wall = self.wall()
+        self.phone.press("Answer")
+        return self.live(self.clock(), wall)
+
+    def shown(self, when: str, more: str = "", box: tuple = BIG) -> dict:
+        """Each one's big picture is more than one plain area."""
+        seen = {}
+        for name, look in (("phone", lambda: self.phone.shades(box)), ("Portal", lambda: self.portal.app.shades(BIG))):
+            self.until(lambda: look() > 1, 10)
+            seen[name] = look()
+        blank = [name for name, number in seen.items() if number < 2]
+        if blank:
+            raise Fault(f"{when}, but the {' and the '.join(blank)} shows none: {seen}" + (f"; {more}" if more else ""))
+        return seen
+
+    def has_picture(self) -> None:
+        """Every check below begins with a call that shows both pictures."""
+        if not self.showed:
+            raise Unproven("the picture was not there before either")
+        if self.phase() != "LIVE":
+            self.video_call()
+        self.shown("a new video call is connected")
+
+    def afterwards(self, when: str) -> str:
+        if self.phase() != "LIVE":
+            raise Fault(f"{when}, the call is over: {self.portal.calling().get('ended')}")
+        return f"{when}: {self.shown(when)}"
+
+    def turned(self) -> str:
+        self.has_picture()
+        try:
+            self.phone.turn(True)
+            wide = self.shown("the phone lies on its side", box=WIDE)
+            self.results.note("LOOK", "connect/picture-turned", self.phone.evidence("on its side"))
+        finally:
+            self.phone.turn(False)
+        return f"on its side: {wide}; {self.afterwards('upright again')}"
+
+    def screen_off(self) -> str:
+        self.has_picture()
+        self.phone.screen(False)
+        self.phone.pause(4)
+        self.phone.screen(True)
+        if not self.until(self.phone.calling, 6):
+            raise Fault(f"after the screen was off, the call page is not in front: {self.phone.in_front()}")
+        return self.afterwards("after the phone's screen was off")
+
+    def covered(self) -> str:
+        self.has_picture()
+        self.phone.leave()
+        self.phone.pause(4)
+        self.phone.bring()
+        if not self.until(self.phone.calling, 6):
+            raise Fault(f"back in the app, the call page is not in front: {self.phone.in_front()}")
+        return self.afterwards("after another page covered the call")
+
+    def camera(self, who: str, screen_of, off, on) -> str:
+        """The other side says that the camera is off, and shows the picture again afterwards."""
+        self.has_picture()
+
+        def says(screen):
+            return next((t for t in screen.texts if t.endswith("camera is off")), None)
+        off()
+        words = screen_of.wait(f"“… camera is off” about the {who}", says, 8, fault=True)
+        on()
+        screen_of.wait(f"no “camera is off” about the {who} any more", lambda s: not says(s), 8, fault=True)
+        return f"“{words}”; {self.afterwards('with the camera on again')}"
+
+    def portal_camera(self) -> str:
+        return self.camera("Portal", self.phone, lambda: self.portal.camera(False), lambda: self.portal.camera(True))
+
+    def phone_camera(self) -> str:
+        return self.camera("phone", self.portal.app, lambda: self.phone.press("Camera"), lambda: self.phone.press("Camera"))
