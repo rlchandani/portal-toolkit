@@ -122,12 +122,12 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Thumb(hub, job, item)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(if (job.kind == ShareKind.PHOTOS) item.name else job.text ?: job.link?.title ?: job.link?.url.orEmpty(),
+            Text(if (job.kind == ShareKind.PHOTOS) item.label else job.text ?: job.link?.title ?: job.link?.url.orEmpty(),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1)
             Text(ShareCopy.row(job, room, item), style = MaterialTheme.typography.bodyMedium, color = when (s.status) {
                 ItemStatus.CONFIRMED -> ConfirmedGreen
                 ItemStatus.UNCONFIRMED -> UnconfirmedAmber
-                ItemStatus.FAILED -> FailedRed
+                ItemStatus.FAILED, ItemStatus.UNSENDABLE -> FailedRed
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             })
             if (s.status == ItemStatus.SENDING) LinearProgressIndicator(progress = { ShareCopy.percent(s, item) / 100f },
@@ -135,13 +135,13 @@ private fun FileRow(hub: ShareHub, job: ShareJob, room: ShareRoom, item: ShareIt
         }
         Text(when (s.status) {
             ItemStatus.CONFIRMED -> "✓"
-            ItemStatus.FAILED -> "!"
+            ItemStatus.FAILED, ItemStatus.UNSENDABLE -> "!"
             ItemStatus.UNCONFIRMED -> "i"
             ItemStatus.HELD -> "…"
             else -> ""
         }, style = MaterialTheme.typography.titleLarge, color = when (s.status) {
             ItemStatus.CONFIRMED -> ConfirmedGreen
-            ItemStatus.FAILED -> FailedRed
+            ItemStatus.FAILED, ItemStatus.UNSENDABLE -> FailedRed
             else -> UnconfirmedAmber
         })
         if (s.status == ItemStatus.SENDING || s.status == ItemStatus.CONFIRMING) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)

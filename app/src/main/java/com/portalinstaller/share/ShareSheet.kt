@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import com.portalinstaller.ui.notices.rememberNoticeQuestion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,7 +65,11 @@ fun ShareSheetHost(hub: ShareHub, payload: SharePayload?, openJobId: String?, on
             val job = runCatching { withContext(Dispatchers.IO) { buildJob(context, hub, id, from, option.rooms, edited) } }
             preparing = false
             job.onSuccess { hub.runner.start(it); jobId = it.id }
-                .onFailure { problem = ShareFailures.readProblem(it) }
+                .onFailure {
+                    // Also when the sheet was closed meanwhile: nobody will send these copies.
+                    withContext(NonCancellable + Dispatchers.IO) { hub.store.forget(id) }
+                    problem = ShareFailures.readProblem(it)
+                }
         }
     }
 
@@ -80,8 +85,9 @@ fun ShareSheetHost(hub: ShareHub, payload: SharePayload?, openJobId: String?, on
 
 private fun buildJob(context: android.content.Context, hub: ShareHub, id: String, from: String,
     rooms: List<ShareRoom>, payload: SharePayload): ShareJob = when (payload) {
-    is SharePayload.Images -> ShareJob(id, ShareKind.PHOTOS, from, System.currentTimeMillis(), rooms,
-        ShareStaging.stage(context, payload.uris.map(Uri::parse), hub.store, id))
+    is SharePayload.Images -> ShareStaging.stage(context, payload.uris.map(Uri::parse), hub.store, id).let { staged ->
+        ShareJob(id, ShareKind.PHOTOS, from, System.currentTimeMillis(), rooms, staged.items).withUnsendable(staged.refused)
+    }
     is SharePayload.Note -> ShareJob(id, ShareKind.NOTE, from, System.currentTimeMillis(), rooms,
         listOf(ShareItem("note", "Note", payload.text.length.toLong())), text = payload.text)
     is SharePayload.Link -> ShareJob(id, ShareKind.LINK, from, System.currentTimeMillis(), rooms,

@@ -33,6 +33,8 @@ class CompanionUpload(
     val contentType: String,
     val length: Long,
     val dispose: () -> Unit = {},
+    /** [name] is made from this photo's content ([HeicPhotos.fixedName]), so it may be on the Portal already. */
+    val fixedName: Boolean = false,
     val open: () -> InputStream,
 ) {
     override fun toString() = "CompanionUpload(length=$length, metadata=redacted)"
@@ -40,6 +42,7 @@ class CompanionUpload(
 
 object CompanionPhotos {
     const val DEFAULT_FOLDER = "/sdcard/Pictures/Immortal"
+    internal const val TEMP_PREFIX = "companion-image-"
     const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
     private val mimeTypes = mapOf("jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "gif" to "image/gif")
     fun safeName(name: String): String {
@@ -82,7 +85,17 @@ object CompanionPhotos {
         }.distinctBy { it.path }
     }
 
-    fun uriSources(context: Context, uris: List<Uri>): List<PhotoUploadSource> {
+    /** The upload limit counts for the JPEG that is sent, not for the HEIC it came from. */
+    private fun heicUpload(name: String, cacheDir: File, converter: HeicConverter, open: () -> InputStream): CompanionUpload {
+        val jpeg = File.createTempFile(TEMP_PREFIX, ".tmp", cacheDir)
+        val mark = try {
+            open().use { HeicPhotos.toJpeg(it, cacheDir, jpeg, converter) }
+        } catch (error: Exception) { jpeg.delete(); throw error }
+        return CompanionUpload(HeicPhotos.fixedName(name, mark), "image/jpeg", jpeg.length(), dispose = { jpeg.delete(); Unit },
+            fixedName = true, open = { jpeg.inputStream() })
+    }
+
+    fun uriSources(context: Context, uris: List<Uri>, converter: HeicConverter = AndroidHeicConverter): List<PhotoUploadSource> {
         val app = context.applicationContext
         return uris.mapIndexed { index, uri ->
             // Display names and sizes are resolved on IO when prepare() is called.
@@ -100,7 +113,12 @@ object CompanionPhotos {
                 }
                 val mime = resolver.getType(uri)
                 val extension = mimeTypes.entries.firstOrNull { it.value == mime }?.key ?: "jpg"
-                val safe = safeName(name ?: "image-${index + 1}.$extension")
+                val header = (resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read."))
+                    .use { PhotoFormat.header(it) }
+                val safe = safeName(PhotoFormat.nameFor(name ?: "image-${index + 1}.$extension", header))
+                if (PhotoFormat.isHeic(header)) return@PhotoUploadSource heicUpload(safe, app.cacheDir, converter) {
+                    resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read.")
+                }
                 val contentType = mimeTypes.getValue(safe.substringAfterLast('.').lowercase())
                 val knownSize = size
                 if (knownSize != null) {
@@ -110,7 +128,7 @@ object CompanionPhotos {
                     }
                 } else {
                     // Providers with unknown sizes are spooled to private disk so the Portal receives Content-Length.
-                    val staged = File.createTempFile("companion-image-", ".tmp", app.cacheDir)
+                    val staged = File.createTempFile(TEMP_PREFIX, ".tmp", app.cacheDir)
                     try {
                         var bytes = 0L
                         (resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read.")).use { input ->

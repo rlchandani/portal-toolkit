@@ -40,6 +40,29 @@ class ShareJobCodecTest {
         assertEquals("image-1.jpg", ShareStaging.safeName(null, 0, null))
     }
 
+    @Test fun aShareBeingPreparedKeepsItsCopiesWhileAnotherOneSaves() {
+        val dir = Files.createTempDirectory("share").toFile()
+        val store = ShareJobStore(dir)
+        fun copyFor(id: String) = store.itemFile(id, "p1").apply { parentFile!!.mkdirs(); writeText("x") }
+        store.prepare("new")
+        val copy = copyFor("new")
+        val stale = copyFor("stale")
+        store.save(listOf(job))
+        assertTrue(copy.exists())
+        assertFalse(stale.exists())
+        // Once it was in the list, the list alone decides.
+        store.save(listOf(job, job.copy(id = "new")))
+        assertTrue(copy.exists())
+        store.save(listOf(job))
+        assertFalse(copy.exists())
+        // Given up before it was sent.
+        store.prepare("dropped")
+        val dropped = copyFor("dropped")
+        store.forget("dropped")
+        assertFalse(dropped.exists())
+        dir.deleteRecursively()
+    }
+
     @Test fun storeKeepsJobsInItsOwnPrivateDirectory() {
         val dir = Files.createTempDirectory("share").toFile()
         val store = ShareJobStore(dir)

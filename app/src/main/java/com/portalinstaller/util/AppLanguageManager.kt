@@ -1,10 +1,12 @@
 package com.portalinstaller.util
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.portalinstaller.R
+import java.util.Locale
 
 enum class AppLanguage(
     val tag: String,
@@ -45,5 +47,28 @@ object AppLanguageManager {
             LocaleListCompat.forLanguageTags(language.tag)
         }
         AppCompatDelegate.setApplicationLocales(locales)
+    }
+
+    /**
+     * From Android 13 the system keeps the choice and takes it only from a page that is already open. After an
+     * Android upgrade or on a new phone it knows nothing of the language saved here, so it is told once more.
+     */
+    fun restoreSavedLanguage(context: Context) {
+        val saved = getSavedLanguage(context)
+        if (needsRestoring(saved, AppCompatDelegate.getApplicationLocales().toLanguageTags())) {
+            applyLanguage(context, saved, persist = false)
+        }
+    }
+
+    internal fun needsRestoring(saved: AppLanguage, current: String): Boolean =
+        saved != AppLanguage.SYSTEM && current != saved.tag
+
+    /** For texts made outside a page: before Android 13 only pages follow the language chosen in the app. */
+    fun localized(context: Context): Context {
+        val language = getSavedLanguage(context)
+        if (language == AppLanguage.SYSTEM) return context
+        val configuration = Configuration(context.resources.configuration)
+        configuration.setLocale(Locale.forLanguageTag(language.tag))
+        return context.createConfigurationContext(configuration)
     }
 }

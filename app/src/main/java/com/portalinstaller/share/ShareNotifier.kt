@@ -29,7 +29,7 @@ class ShareNotifier(private val context: Context) : ShareEvents {
 
     override fun held(job: ShareJob) {
         ShareRetryJobService.schedule(context)
-        val n = job.items.size
+        val n = job.items.size - job.unsendable().size
         val what = if (job.kind == ShareKind.PHOTOS) (if (n == 1) "1 photo" else "$n photos") else job.kind.name.lowercase()
         val text = if (job.summary().confirmed == 0) "For ${ShareRooms.destination(job.rooms)}. Nothing sent yet." else ShareCopy.line(job)
         post(job.id, waitingId(job.id), "Waiting to send $what", text, ongoing = true, cancelAction = true)

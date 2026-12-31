@@ -26,6 +26,7 @@ import com.portalinstaller.data.screensaver.DedupeKey
 import com.portalinstaller.data.screensaver.ImageFolder
 import com.portalinstaller.data.store.HistoryEntry
 import com.portalinstaller.data.transfer.TransferProgress
+import com.portalinstaller.util.AppLanguageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -725,7 +726,7 @@ class ScreensaverViewModel(app: Application) : AndroidViewModel(app) {
             folder = _state.value.folder ?: defaultFolder(),
             authorize = { photosAuth.authorize() },
             onFailure = {
-                _uploadState.value = UploadSummaryState.Failed(appContext.getString(R.string.google_photos_error, it))
+                _uploadState.value = UploadSummaryState.Failed(AppLanguageManager.localized(appContext).getString(R.string.google_photos_error, it))
             },
             onCancelled = { _uploadState.value = UploadSummaryState.Idle },
         )
@@ -758,7 +759,7 @@ class ScreensaverViewModel(app: Application) : AndroidViewModel(app) {
                     historyStore.add(
                         HistoryEntry(
                             timestamp = System.currentTimeMillis(),
-                            description = appContext.getString(
+                            description = AppLanguageManager.localized(appContext).getString(
                                 R.string.history_photo_upload, result.uploaded, result.uploaded + result.failed
                             ),
                             success = result.failed == 0,

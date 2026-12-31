@@ -23,7 +23,7 @@ object ShareJobCodec {
         .put("text", j.text ?: JSONObject.NULL)
         .put("link", j.link?.let { JSONObject().put("url", it.url).put("title", it.title ?: JSONObject.NULL) } ?: JSONObject.NULL)
         .put("rooms", JSONArray(j.rooms.map { JSONObject().put("id", it.id).put("name", it.name) }))
-        .put("items", JSONArray(j.items.map { JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes) }))
+        .put("items", JSONArray(j.items.map { JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes).put("fixedName", it.fixedName) }))
         .put("states", JSONObject().apply { j.states.forEach { (k, s) -> put(k, state(s)) } })
 
     private fun state(s: ItemState) = JSONObject().put("status", s.status.name).put("sent", s.sentBytes)
@@ -43,7 +43,7 @@ object ShareJobCodec {
         val id = o.getString("id"); require(id.matches(ID))
         val rooms = o.getJSONArray("rooms").let { a -> (0 until a.length()).map { a.getJSONObject(it).let { r -> ShareRoom(r.getString("id"), r.getString("name")) } } }
         val items = o.getJSONArray("items").let { a -> (0 until a.length()).map { a.getJSONObject(it).let { r ->
-            ShareItem(r.getString("id").also { v -> require(v.matches(ID)) }, r.getString("name"), r.getLong("bytes")) } } }
+            ShareItem(r.getString("id").also { v -> require(v.matches(ID)) }, r.getString("name"), r.getLong("bytes"), r.optBoolean("fixedName")) } } }
         val states = o.optJSONObject("states") ?: JSONObject()
         val decoded = states.keys().asSequence().associateWith { key ->
             val s = states.getJSONObject(key)
@@ -59,6 +59,11 @@ object ShareJobCodec {
 class ShareJobStore(private val directory: File) {
     private val file get() = File(directory, "share-jobs.json")
     private val files get() = File(directory, "files")
+    /** Shares whose photos are being copied; they join the job list only when all copies are there. */
+    private val preparing = mutableSetOf<String>()
+
+    /** Keeps the copies of [jobId] through the saves of other shares, until it is saved itself or forgotten. */
+    @Synchronized fun prepare(jobId: String) { preparing += jobId }
 
     @Synchronized fun load(): List<ShareJob> = if (file.exists()) ShareJobCodec.decode(file.readText()) else emptyList()
 
@@ -70,11 +75,16 @@ class ShareJobStore(private val directory: File) {
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { temp.delete() }
         // Staged bytes of jobs that are gone are never needed again.
-        val keep = jobs.map { it.id }.toSet()
+        val saved = jobs.map { it.id }.toSet()
+        preparing -= saved
+        val keep = saved + preparing
         files.listFiles()?.filter { it.name !in keep }?.forEach { it.deleteRecursively() }
     }
 
     fun itemFile(jobId: String, itemId: String): File = File(File(files, jobId), itemId)
 
-    @Synchronized fun forget(jobId: String) { File(files, jobId).deleteRecursively() }
+    @Synchronized fun forget(jobId: String) {
+        preparing -= jobId
+        File(files, jobId).deleteRecursively()
+    }
 }

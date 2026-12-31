@@ -39,6 +39,7 @@ object ShareCopy {
             ItemStatus.UNCONFIRMED -> "Sent, not confirmed. ${room.name} hasn’t said it saved this."
             ItemStatus.FAILED -> "Didn’t arrive. ${s.reason ?: "${room.name} didn’t accept it."}"
             ItemStatus.STOPPED -> s.reason ?: "Not sent. You stopped sending."
+            ItemStatus.UNSENDABLE -> "Not sent. ${s.reason.orEmpty()}".trim()
         }
     }
 
@@ -59,6 +60,15 @@ object ShareCopy {
         return "${sm.confirmed} of ${what(job)} on $dest"
     }
 
+    /** "2 photos weren’t sent. a.heic: why. b.jpg: why." Names two; every photo has its own row. */
+    private fun notSent(job: ShareJob): String {
+        val unsendable = job.unsendable()
+        if (unsendable.isEmpty()) return ""
+        val named = unsendable.take(2).joinToString(" ") { (item, reason) -> "${item.name}: $reason".trim() }
+        val more = if (unsendable.size > 2) " The others are named in the list." else ""
+        return "${plural(unsendable.size, "photo")} ${if (unsendable.size == 1) "wasn’t" else "weren’t"} sent. $named$more"
+    }
+
     fun headline(job: ShareJob): ShareHeadline {
         val sm = job.summary()
         val dest = ShareRooms.destination(job.rooms)
@@ -77,10 +87,18 @@ object ShareCopy {
             ShareKind.NOTE -> "It’s on Home now."
             ShareKind.LINK -> "Delivered."
         })
+        val notSent = notSent(job)
+        val outcome = outcome(job, sm) ?: return ShareHeadline(resultTitle(job), notSent)
+        return outcome.copy(body = "${outcome.body} $notSent".trim())
+    }
+
+    /** What became of the photos that were sent; null when every one of them arrived. */
+    private fun outcome(job: ShareJob, sm: ShareSummary): ShareHeadline? {
         val named = job.cells().filter { it.third.status in setOf(ItemStatus.FAILED, ItemStatus.UNCONFIRMED, ItemStatus.STOPPED) }
+        if (named.isEmpty()) return null
         if (named.size == 1) {
             val (room, item, s) = named.single()
-            val label = if (job.kind == ShareKind.PHOTOS) item.name else "The ${job.kind.name.lowercase()}"
+            val label = if (job.kind == ShareKind.PHOTOS) item.label else "The ${job.kind.name.lowercase()}"
             return when (s.status) {
                 ItemStatus.UNCONFIRMED -> ShareHeadline("Sent, not confirmed",
                     "$label reached ${room.name}, but it hasn’t confirmed saving it. It may still show up.")
@@ -106,7 +124,8 @@ object ShareCopy {
             sm.held && !sm.active -> if (sm.confirmed == 0) "Waiting to send. Nothing sent yet." else "Waiting to send the rest · ${sm.confirmed} of ${sm.total} confirmed"
             sm.active -> "Sending · ${sm.confirmed} of ${sm.total} confirmed"
             sm.allConfirmed -> "Confirmed by the Portal"
-            else -> "${sm.confirmed} of ${sm.total} confirmed"
+            else -> "${sm.confirmed} of ${sm.total} confirmed" +
+                job.unsendable().size.let { if (it == 0) "" else " · $it can’t be sent" }
         }
     }
 }

@@ -57,6 +57,23 @@ class ShareJobTest {
         assertEquals(ItemStatus.UNCONFIRMED, retried.state("f", "3").status)
     }
 
+    @Test fun aPhotoThatCannotBeSentStaysOutOfEverySendAndRetry() {
+        val j = job(listOf(family, living)).withUnsendable(mapOf("2" to "Too large."))
+        assertEquals(listOf("1", "3"), j.pending("f").map { it.id })
+        assertEquals(listOf("b.jpg" to "Too large."), j.unsendable().map { it.first.name to it.second })
+        for (later in listOf(j.hold("f", "away").release("f"), j.stop().retryFailed(), j.recoverAfterRestart(), j.cancelWaiting())) {
+            assertEquals(ItemStatus.UNSENDABLE, later.state("f", "2").status)
+            assertEquals(ItemStatus.UNSENDABLE, later.state("l", "2").status)
+        }
+        val finished = j.with("f", "1", ItemState(ItemStatus.CONFIRMED)).with("f", "3", ItemState(ItemStatus.CONFIRMED))
+            .with("l", "1", ItemState(ItemStatus.CONFIRMED)).with("l", "3", ItemState(ItemStatus.CONFIRMED))
+        assertTrue(finished.summary().done)
+        assertFalse(finished.summary().allConfirmed)
+        assertEquals(0, finished.retryCount())
+        val saved = finished.copy(items = finished.items.map { it.copy(fixedName = it.id == "1") })
+        assertEquals(listOf(saved), ShareJobCodec.decode(ShareJobCodec.encode(listOf(saved))))
+    }
+
     @Test fun holdingARoomNeverTouchesTheOtherRoom() {
         val j = job(listOf(family, living)).with("f", "1", ItemState(ItemStatus.CONFIRMED)).hold("l", "Living Area isn't responding.")
         assertEquals(ItemStatus.CONFIRMED, j.state("f", "1").status)

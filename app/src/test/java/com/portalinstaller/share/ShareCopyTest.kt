@@ -48,6 +48,29 @@ class ShareCopyTest {
         assertEquals("Retry 1 photo", ShareCopy.retryLabel(j))
     }
 
+    private fun ShareJob.sent(status: ItemStatus) = rooms.fold(this) { acc, r ->
+        items.fold(acc) { a, i -> if (a.state(r.id, i.id).status == ItemStatus.UNSENDABLE) a else a.with(r.id, i.id, ItemState(status)) } }
+
+    @Test fun theResultSaysHowManyWereNotSentAndWhy() {
+        val one = job().withUnsendable(mapOf("2" to "Too large."))
+        assertEquals("Not sent. Too large.", ShareCopy.row(one, family, items[1]))
+        assertEquals("Sending to Family Area", ShareCopy.headline(one).title)
+        assertEquals(ShareHeadline("2 of 3 photos on Family Area", "1 photo wasn’t sent. b.jpg: Too large."),
+            ShareCopy.headline(one.sent(ItemStatus.CONFIRMED)))
+        assertEquals("2 of 3 confirmed · 1 can’t be sent", ShareCopy.line(one.sent(ItemStatus.CONFIRMED)))
+
+        // Two rooms are still two photos, not four.
+        val two = job(listOf(family, living)).withUnsendable(mapOf("1" to "Damaged.", "2" to "Too large.")).sent(ItemStatus.CONFIRMED)
+        assertEquals("2 photos weren’t sent. a.jpg: Damaged. b.jpg: Too large.", ShareCopy.headline(two).body)
+    }
+
+    @Test fun aFailureOnTheWayAndAPhotoThatCannotBeSentAreBothNamed() {
+        val j = job().withUnsendable(mapOf("2" to "Too large.")).sent(ItemStatus.CONFIRMED)
+            .with("f", "3", ItemState(ItemStatus.FAILED, reason = "Nope."))
+        assertEquals("c.jpg didn’t arrive on Family Area. Nope. 1 photo wasn’t sent. b.jpg: Too large.", ShareCopy.headline(j).body)
+        assertEquals("Retry 1 photo", ShareCopy.retryLabel(j))
+    }
+
     @Test fun aSingleUnconfirmedFileIsNeverCalledSent() {
         val j = job().all(ItemStatus.CONFIRMED).with("f", "2", ItemState(ItemStatus.UNCONFIRMED))
         val head = ShareCopy.headline(j)

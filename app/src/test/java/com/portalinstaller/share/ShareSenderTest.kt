@@ -69,6 +69,87 @@ class ShareSenderTest {
         assertTrue(state.portalPath!!.endsWith(".jpg"))
     }
 
+    private val converted = ShareItem("1", "IMG_1-${"1a2b3c4d".repeat(4)}.jpg", 10, fixedName = true)
+    private fun entry(name: String, size: Long) = """{"name":"$name","path":"$folder/$name","size":$size,"modified":1}"""
+    private fun uploads() = requests.count { it.url.contains("photo-upload") }
+
+    /** A Portal that lists [files], never overwrites one, and remembers what it was sent. */
+    private fun portal(files: MutableMap<String, Long>, listed: (Map<String, Long>) -> CompanionResponse = { all ->
+        ok("""{"ok":true,"files":[${all.entries.joinToString(",") { (name, size) -> entry(name, size) }}],"truncated":false}""")
+    }) = sender {
+        val name = it.url.substringAfter("name=", "").substringBefore('&')
+        when {
+            it.url.contains("/photos?") -> listed(files)
+            it.url.contains("photo-upload") && name in files -> CompanionResponse(409, """{"ok":false,"error":"collision"}""")
+            it.url.contains("photo-upload") -> { files[name] = 10; uploaded(it) }
+            else -> ok("""{"ok":true,"id":"j1-1"}""")
+        }
+    }
+
+    @Test fun theSameConvertedPhotoAgainMakesNoSecondCopy() = runTest {
+        val files = mutableMapOf<String, Long>()
+        val portal = portal(files)
+        repeat(2) {
+            val state = portal.photo("f", job, converted) {}
+            assertEquals(ItemStatus.CONFIRMED, state.status)
+            assertEquals("$folder/${converted.name}", state.portalPath)
+        }
+        assertEquals(1, uploads())
+        assertEquals(mapOf(converted.name to 10L), files)
+    }
+
+    @Test fun anotherFileUnderThatNameIsNeverTakenForThePhoto() = runTest {
+        for (size in listOf(0L, 4L, 11L)) {
+            requests.clear()
+            val files = mutableMapOf(converted.name to size)
+            val state = portal(files).photo("f", job, converted) {}
+            assertEquals(ItemState(ItemStatus.FAILED, 0, "Family Area already has a file with this photo’s name."), state)
+            assertEquals("a normal upload, once", 1, uploads())
+            assertEquals("nothing replaced or added", mapOf(converted.name to size), files)
+        }
+    }
+
+    @Test fun aListingCutAtFiveHundredLeavesTheDecisionToThePortal() = runTest {
+        val cut = List(500) { entry("a$it.jpg", 10) }.joinToString(",")
+        val listed = { _: Map<String, Long> -> ok("""{"ok":true,"files":[$cut],"truncated":true}""") }
+        assertEquals(ItemStatus.CONFIRMED, portal(mutableMapOf(), listed).photo("f", job, converted) {}.status)
+        assertEquals(1, uploads())
+        // It is there, but beyond the 500: the Portal says so, and there is still only one copy.
+        val files = mutableMapOf(converted.name to 10L)
+        assertEquals(ItemStatus.FAILED, portal(files, listed).photo("f", job, converted) {}.status)
+        assertEquals(2, uploads())
+        assertEquals(1, files.size)
+    }
+
+    @Test fun aListingThatCannotBeReadDoesNotStopTheUpload() = runTest {
+        for (answer in listOf(CompanionResponse(404, """{"ok":false,"error":"folder_not_found"}"""), CompanionResponse(200, "not json"))) {
+            requests.clear()
+            assertEquals(ItemStatus.CONFIRMED, portal(mutableMapOf(), { answer }).photo("f", job, converted) {}.status)
+            assertEquals(1, uploads())
+        }
+    }
+
+    @Test fun aCollisionCountsAsArrivedOnlyWhenThePortalReportsTheSameSize() = runTest {
+        for ((size, expected) in listOf(10L to ItemStatus.CONFIRMED, 9L to ItemStatus.FAILED)) {
+            requests.clear()
+            var looks = 0
+            // The look before the upload fails; the one after the collision works.
+            val portal = portal(mutableMapOf(converted.name to size), {
+                if (looks++ == 0) throw IOException("timeout")
+                ok("""{"ok":true,"files":[${entry(converted.name, size)}]}""")
+            })
+            assertEquals(expected, portal.photo("f", job, converted) {}.status)
+            assertEquals(1, uploads())
+            assertEquals(2, looks)
+        }
+    }
+
+    @Test fun thePersonSeesTheNameWithoutItsMark() {
+        assertEquals("IMG_1.jpg", converted.label)
+        assertEquals("a.jpg", item.label)
+        assertEquals(converted.name, converted.copy(fixedName = false).label)
+    }
+
     @Test fun aDropMidUploadIsAFailureNamedWithItsProgress() = runTest {
         val state = sender {
             it.onUploadProgress?.invoke(5)

@@ -24,6 +24,21 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CompanionClientTest {
+    @Test fun aPhotoAlreadyThereIsReportedWithThePortalsOwnEntry() = runTest {
+        val name = "a-${"0f".repeat(16)}.jpg"
+        val path = "${CompanionPhotos.DEFAULT_FOLDER}/$name"
+        val client = CompanionClient(CompanionTransport { request ->
+            assertEquals("only the listing is asked for", "GET", request.method)
+            CompanionResponse(200, """{"ok":true,"files":[{"name":"$name","path":"$path","size":7,"modified":1}]}""")
+        })
+        val upload = CompanionUpload(name, "image/jpeg", 7, fixedName = true, open = { throw AssertionError("not read") })
+        val sent = mutableListOf<Long>()
+        val reply = client.uploadPhoto(CompanionSession(CompanionDevice("a", "A", "http://a:8723"), "private"), CompanionPhotos.DEFAULT_FOLDER, upload) { sent += it }
+        assertEquals(path, reply.getString("path"))
+        assertEquals(7L, reply.getLong("bytes"))
+        assertEquals(listOf(7L), sent)
+    }
+
     @Test fun inactiveSchemaReaderEncodesDomainAndPreservesAuthenticatedJsonChecks() = runTest {
         val calls = mutableListOf<CompanionRequest>()
         val client = CompanionClient(CompanionTransport {
