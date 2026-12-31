@@ -290,7 +290,8 @@ object PhoneCalls : DefaultLifecycleObserver {
         // Paired again (or forgotten) meanwhile: that answer was about the old pairing.
         if (endpoints[endpoint.sessionId]?.token != endpoint.token) return
         mutableContacts.update { CallContacts.failed(it, endpoint.sessionId, trouble) }
-        PortalTroubleBoard.shared.report(endpoint.sessionId, trouble)
+        if (trouble == null) PortalTroubleBoard.shared.clear(endpoint.sessionId)
+        else PortalTroubleBoard.shared.report(endpoint.sessionId, trouble)
     }
 
     /** Our id on each paired Portal whose id we know: Portals name us to each other with it. */

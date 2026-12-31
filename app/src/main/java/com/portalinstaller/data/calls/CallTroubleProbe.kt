@@ -23,10 +23,11 @@ import kotlinx.coroutines.withTimeout
  * key do you hold?", at most every [AGAIN_MS] per pairing.
  */
 class CallTroubleProbe(private val client: CompanionClient, private val clock: () -> Long = System::currentTimeMillis) {
-    private class Asked(val token: String, val atMs: Long, val trouble: PortalTrouble)
+    private class Asked(val token: String, val atMs: Long, val trouble: PortalTrouble?)
     private val asked = ConcurrentHashMap<String, Asked>()
 
-    suspend fun of(endpoint: CallEndpoint, key: ByteArray, error: Exception): PortalTrouble {
+    /** Null: the pairing and the key are both right, and it still refused (clocks far apart, say): pairing again wouldn't help. */
+    suspend fun of(endpoint: CallEndpoint, key: ByteArray, error: Exception): PortalTrouble? {
         val refused = error as? CallClientException
         val trouble = PortalTrouble.of(refused?.status, refused?.message) ?: PortalTrouble.AWAY
         if (trouble != PortalTrouble.PAIRING_ENDED) return trouble
@@ -35,11 +36,10 @@ class CallTroubleProbe(private val client: CompanionClient, private val clock: (
         return ask(endpoint, key).also { asked[endpoint.sessionId] = Asked(endpoint.token, now, it) }
     }
 
-    private suspend fun ask(endpoint: CallEndpoint, key: ByteArray): PortalTrouble = try {
+    private suspend fun ask(endpoint: CallEndpoint, key: ByteArray): PortalTrouble? = try {
         val session = CompanionSession(CompanionDevice(endpoint.sessionId, "", endpoint.baseUrl), endpoint.token)
         val held = withTimeout(ANSWER_MS) { client.get(session, CompanionHousehold.ROUTE) }
-        // Same key and still refused (the clocks are far apart, say): pairing again wouldn't help.
-        if (CompanionHousehold.needsProvision(held, key)) PortalTrouble.KEY_DIFFERS else PortalTrouble.AWAY
+        if (CompanionHousehold.needsProvision(held, key)) PortalTrouble.KEY_DIFFERS else null
     } catch (e: TimeoutCancellationException) { PortalTrouble.AWAY }
     catch (e: CancellationException) { throw e }
     catch (e: IOException) { PortalTrouble.of(e) ?: PortalTrouble.AWAY }

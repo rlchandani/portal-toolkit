@@ -46,10 +46,10 @@ object CallContacts {
     fun polled(list: List<CallContact>, sessionId: String, portal: PortalInfo, nowMs: Long): List<CallContact> =
         list.map { if (it.sessionId == sessionId) it.copy(portal = portal, lastOkMs = nowMs, trouble = null) else it }
 
-    /** A Portal that then goes away still needs what it said it needs. */
-    fun failed(list: List<CallContact>, sessionId: String, trouble: PortalTrouble): List<CallContact> = list.map {
+    /** A Portal that then goes away still needs what it said it needs; [trouble] null = it needs nothing, yet calls don't get through. */
+    fun failed(list: List<CallContact>, sessionId: String, trouble: PortalTrouble?): List<CallContact> = list.map {
         val known = it.trouble != null && it.trouble != PortalTrouble.AWAY
-        if (it.sessionId != sessionId || known && trouble == PortalTrouble.AWAY) it else it.copy(trouble = trouble)
+        if (it.sessionId != sessionId || known && trouble == PortalTrouble.AWAY) it else it.copy(trouble = trouble ?: PortalTrouble.AWAY)
     }
 
     fun presence(c: CallContact, nowMs: Long): ContactPresence {

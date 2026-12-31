@@ -46,7 +46,7 @@ class CallTroubleProbeTest {
     }
 
     @Test fun withTheSameKeyPairingAgainIsNotOffered() = runTest {
-        assertEquals(PortalTrouble.AWAY, probe { holds(CompanionHousehold.fingerprint(key)) }.of(endpoint, key, refused))
+        assertEquals(null, probe { holds(CompanionHousehold.fingerprint(key)) }.of(endpoint, key, refused))
         assertEquals(PortalTrouble.AWAY, probe { throw IOException("gone") }.of(endpoint, key, refused))
     }
 

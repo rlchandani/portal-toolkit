@@ -30,7 +30,7 @@ class CallContactsTest {
 
     @Test fun aFailedPollSaysWhyInsteadOfCheckingForEver() {
         val list = CallContacts.sync(emptyList(), listOf("s1" to "Kitchen", "s2" to "Den"))
-        fun after(l: List<CallContact>, trouble: PortalTrouble) = CallContacts.failed(l, "s1", trouble)
+        fun after(l: List<CallContact>, trouble: PortalTrouble?) = CallContacts.failed(l, "s1", trouble)
         fun shown(l: List<CallContact>, at: Long = t) = CallContacts.presence(l.first(), at)
         assertEquals(ContactPresence.OFFLINE, shown(after(list, PortalTrouble.AWAY)))
         assertEquals(ContactPresence.KEY_DIFFERS, shown(after(list, PortalTrouble.KEY_DIFFERS)))
@@ -41,6 +41,8 @@ class CallContactsTest {
         val ended = after(live, PortalTrouble.PAIRING_ENDED)
         assertEquals("at once, not after six seconds", ContactPresence.PAIRING_ENDED, shown(ended, t + 1))
         assertEquals("still true when it goes away", ContactPresence.PAIRING_ENDED, shown(after(ended, PortalTrouble.AWAY), t + 1))
+        val repaired = after(after(list, PortalTrouble.KEY_DIFFERS), null)
+        assertEquals("the key was put right, calls still fail", ContactPresence.OFFLINE, shown(repaired))
         assertEquals("paired again", ContactPresence.AVAILABLE, shown(CallContacts.polled(ended, "s1", info(), t)))
     }
 
