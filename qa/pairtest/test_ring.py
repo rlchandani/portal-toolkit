@@ -232,6 +232,8 @@ class Handset:
 
     def press_in_shade(self, title):
         self.press(title)
+        if title == "Answer" and self.world.buried:
+            raise Unproven("“Answer” among the notices does nothing")
 
     def press(self, label, find=None):
         w = self.world

@@ -30,6 +30,7 @@ LATEST = 3.0                # a second less than the Portal waits: slower Wi-Fi 
 GIVES_UP = 6.0              # the Portal says it after 4 s and a little
 WATCH = 8.0
 KEPT = 31.0                 # so long the Portal keeps a message that the phone did not fetch
+PARKED = 26.0               # and so long it holds a question of an app in the background open
 HELD = 5.0
 SOON = (0.3, 1.0, 1.8)      # "within 2 s"
 SWITCH = "Ring when Portal Toolkit is closed"
@@ -109,6 +110,7 @@ class RingTest(PairTest):
         self.phone.pause(1)
         if not self.until(lambda: not self.phone.calling(), 10) or self.phone.call_screens():
             self.phone.again()
+            self.phone.pause(PARKED)        # the Portal may still answer the killed app's last question, and a ring would go there
 
     def no_call_screen(self) -> None:
         if not self.until(lambda: not self.phone.calling(), 20):
@@ -405,7 +407,10 @@ class RingTest(PairTest):
             return f"{after}; the next call: {ring}"
         picture = phone.evidence("no call screen")
         phone.shade(True)
-        phone.press_in_shade("Answer")
+        try:
+            phone.press_in_shade("Answer")
+        except Unproven:
+            pass                                    # it stays there however often it is tapped: the Portal tells below what came of it
         works = self.until(lambda: portal.calling().get("call", {}).get("phase") in UP, 6)
         raise Fault(f"{after}; the next call rings without a screen ({picture}); “Answer” in its notice "
                     f"{'answers it' if works else 'does nothing'}, in front {phone.in_front()}; {self.way_out()}")
