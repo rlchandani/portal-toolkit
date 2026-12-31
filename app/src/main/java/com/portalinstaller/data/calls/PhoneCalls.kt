@@ -139,7 +139,7 @@ object PhoneCalls : DefaultLifecycleObserver {
         }
         scope.launch {
             step.effects.forEach { e -> runCatching { perform(e) }.onFailure { Log.w(TAG, "effect ${e.javaClass.simpleName} failed", it) } }
-            step.state.call?.let { c -> mutableMedia.value?.let { m -> m.groupSize(c.people); m.primary(c.portal.sessionId) } }
+            step.state.call?.let { c -> mutableMedia.value?.let { m -> m.groupSize(c.people) } }
             syncTimers()
         }
     }
@@ -196,7 +196,6 @@ object PhoneCalls : DefaultLifecycleObserver {
         m.camera(call.cameraOn)
         m.mic(call.micOn)
         m.speaker(call.speakerOn)
-        m.primary(call.portal.sessionId)
         m.groupSize(call.people)
         offer(call.id, call.portal, m, tries = 1)
     }

@@ -7,6 +7,7 @@
 package com.portalinstaller.ui.calls
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.portalinstaller.data.calls.PhoneCallMedia
@@ -14,27 +15,29 @@ import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 
 /**
- * A WebRTC renderer bound to one of the call's sinks for as long as it is composed. [overlay]: the
- * self view, stacked above the remote SurfaceView and mirrored like a mirror.
+ * The picture of one Portal ([peer]), or this phone's own (null) for as long as it is composed. The own picture is stacked above
+ * the Portal's SurfaceView and mirrored like a mirror. Another peer or another call gets a new renderer, so the last picture of
+ * the one before never stands under a new name.
  */
 @Composable
-internal fun CallVideo(media: PhoneCallMedia, local: Boolean, modifier: Modifier = Modifier, peer: String? = null) {
-    // Group tiles show one Portal each ([peer]); 1:1 shows the first Portal.
-    val sink = if (local) media.local else peer?.let(media::remote) ?: media.remote
-    AndroidView(
-        factory = { ctx ->
-            SurfaceViewRenderer(ctx).apply {
-                init(media.egl.eglBaseContext, null)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                setEnableHardwareScaler(true)
-                if (local) { setMirror(true); setZOrderMediaOverlay(true) }
-                sink.target = this
-            }
-        },
-        modifier = modifier,
-        onRelease = { view ->
-            if (sink.target === view) sink.target = null
-            view.release()
-        },
-    )
+internal fun CallVideo(media: PhoneCallMedia, peer: String?, modifier: Modifier = Modifier) {
+    val sink = if (peer == null) media.local else media.remote(peer)
+    key(sink) {
+        AndroidView(
+            factory = { ctx ->
+                SurfaceViewRenderer(ctx).apply {
+                    init(media.egl.eglBaseContext, null)
+                    setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                    setEnableHardwareScaler(true)
+                    if (peer == null) { setMirror(true); setZOrderMediaOverlay(true) }
+                    sink.target = this
+                }
+            },
+            modifier = modifier,
+            onRelease = { view ->
+                if (sink.target === view) sink.target = null
+                view.release()
+            },
+        )
+    }
 }

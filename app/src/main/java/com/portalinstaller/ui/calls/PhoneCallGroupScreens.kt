@@ -95,8 +95,7 @@ private fun tileState(phase: LegPhase): String? = when (phase) {
 @Composable
 private fun TileView(tile: Tile, media: PhoneCallMedia?, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF1B1D22))) {
-        if (media != null && tile.cameraOn && tile.state == null) CallVideo(media, local = false, modifier = Modifier.fillMaxSize(),
-            peer = tile.portal.sessionId)
+        if (media != null && tile.cameraOn && tile.state == null) CallVideo(media, tile.portal.sessionId, modifier = Modifier.fillMaxSize())
         else Box(Modifier.align(Alignment.Center)) { RoomAvatar(tile.portal.name, 84.dp) }
         Text(PhoneCallCopy.tile(tile.portal), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).background(CallColors.Bar, RoundedCornerShape(50))

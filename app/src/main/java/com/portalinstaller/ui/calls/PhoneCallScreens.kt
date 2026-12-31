@@ -88,7 +88,7 @@ internal fun InCallScreen(call: PhoneCall, media: PhoneCallMedia?) {
     var picking by remember(call.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(CallColors.VideoBg)) {
         if (call.group) GroupTiles(call, media, Modifier.fillMaxSize())
-        else if (media != null && call.remoteCameraOn) CallVideo(media, local = false, modifier = Modifier.fillMaxSize())
+        else if (media != null && call.remoteCameraOn) CallVideo(media, call.portal.sessionId, modifier = Modifier.fillMaxSize())
         else RemoteCameraOff(call)
         Column(Modifier.safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             LiveBar(call.cameraOn, call.micOn)
@@ -97,7 +97,7 @@ internal fun InCallScreen(call: PhoneCall, media: PhoneCallMedia?) {
         }
         CallNotices(call, Modifier.align(Alignment.Center).padding(top = 140.dp))
         if (media != null && call.cameraOn) Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(14.dp)
-            .size(PIP_WIDTH, PIP_HEIGHT).clip(RoundedCornerShape(18.dp))) { CallVideo(media, local = true, modifier = Modifier.fillMaxSize()) }
+            .size(PIP_WIDTH, PIP_HEIGHT).clip(RoundedCornerShape(18.dp))) { CallVideo(media, peer = null, modifier = Modifier.fillMaxSize()) }
         if (call.phase != PhonePhase.LIVE) GlassChip(if (call.phase == PhonePhase.RECONNECTING) "Reconnecting… the Wi-Fi dropped" else "Connecting securely…",
             modifier = Modifier.align(Alignment.Center))
         Controls(call, Modifier.align(Alignment.BottomCenter)) { picking = true }

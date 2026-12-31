@@ -25,7 +25,6 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpTransceiver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
-import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 
@@ -49,18 +48,12 @@ class PhoneCallMedia(context: Context, private val events: Events) {
     private val app = context.applicationContext
     private val thread = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "toolkit-call-media") }
     val egl: EglBase = EglBase.create()
-    /** The UI points these at its renderers (null target = not shown). */
+    /** This phone's own picture and each Portal's; the call screen points them at its renderers. */
     val local = ForwardingSink()
-    /** The first Portal's picture (1:1 screens); group tiles use [remote] per peer. */
-    val remote = ForwardingSink()
-    private val remotes = java.util.concurrent.ConcurrentHashMap<String, ForwardingSink>()
-    @Volatile private var first: String? = null
+    private val pictures = PeerPictures()
 
-    /** The sink for [peer]'s picture (stable for the call; frames flow once its track arrives). */
-    fun remote(peer: String): ForwardingSink = remotes.getOrPut(peer) { ForwardingSink() }
-
-    /** Which peer [remote] shows (the call's first Portal; it changes when the first one leaves). */
-    fun primary(peer: String) { first = peer; remote.target = null }
+    /** [peer]'s picture, the same sink for the whole call; frames flow once its track arrives. */
+    fun remote(peer: String): ForwardingSink = pictures.of(peer)
 
     private var adm: JavaAudioDeviceModule? = null
     private var factory: PeerConnectionFactory? = null
@@ -110,7 +103,6 @@ class PhoneCallMedia(context: Context, private val events: Events) {
     fun close(key: String) = post {
         gathered.remove(key)
         pcs.remove(key)?.let { runCatching { it.dispose() } }
-        remotes.remove(key)?.target = null
     }
 
     /** People in the call (this phone included): 3+ sends half resolution at a lower bitrate. */
@@ -134,12 +126,11 @@ class PhoneCallMedia(context: Context, private val events: Events) {
         if (released) return
         released = true
         local.target = null
-        remote.target = null
+        pictures.clear()
         thread.execute {
             runCatching { stopCamera() }
             pcs.values.forEach { runCatching { it.dispose() } }
             pcs.clear()
-            remotes.values.forEach { it.target = null }
             runCatching { videoTrack?.dispose(); audioTrack?.dispose() }
             runCatching { videoSource?.dispose(); audioSource?.dispose() }
             runCatching { factory?.dispose() }
@@ -224,15 +215,7 @@ class PhoneCallMedia(context: Context, private val events: Events) {
             }
         }
         override fun onTrack(transceiver: RtpTransceiver?) {
-            (transceiver?.receiver?.track() as? VideoTrack)?.addSink(PeerSink(key))
-        }
-    }
-
-    /** Frames from one peer: to its own tile, and to [remote] while it is the call's first Portal. */
-    private inner class PeerSink(private val key: String) : VideoSink {
-        override fun onFrame(frame: org.webrtc.VideoFrame) {
-            remote(key).onFrame(frame)
-            if (first == key) remote.onFrame(frame)
+            (transceiver?.receiver?.track() as? VideoTrack)?.addSink(remote(key))
         }
     }
 
@@ -252,12 +235,6 @@ class PhoneCallMedia(context: Context, private val events: Events) {
             am.mode = mode
             @Suppress("DEPRECATION") am.isSpeakerphoneOn = false
         }
-    }
-
-    /** Hands frames to whichever renderer is showing now (or drops them). */
-    class ForwardingSink : VideoSink {
-        @Volatile var target: VideoSink? = null
-        override fun onFrame(frame: org.webrtc.VideoFrame) { target?.onFrame(frame) }
     }
 
     companion object {
