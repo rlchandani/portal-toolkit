@@ -82,7 +82,16 @@ object CompanionPhotos {
         }.distinctBy { it.path }
     }
 
-    fun uriSources(context: Context, uris: List<Uri>): List<PhotoUploadSource> {
+    /** The upload limit counts for the JPEG that is sent, not for the HEIC it came from. */
+    private fun heicUpload(name: String, cacheDir: File, converter: HeicConverter, open: () -> InputStream): CompanionUpload {
+        val jpeg = File.createTempFile("companion-image-", ".tmp", cacheDir)
+        try {
+            open().use { HeicPhotos.toJpeg(it, cacheDir, jpeg, converter) }
+        } catch (error: Exception) { jpeg.delete(); throw error }
+        return CompanionUpload(name, "image/jpeg", jpeg.length(), dispose = { jpeg.delete(); Unit }, open = { jpeg.inputStream() })
+    }
+
+    fun uriSources(context: Context, uris: List<Uri>, converter: HeicConverter = AndroidHeicConverter): List<PhotoUploadSource> {
         val app = context.applicationContext
         return uris.mapIndexed { index, uri ->
             // Display names and sizes are resolved on IO when prepare() is called.
@@ -100,7 +109,12 @@ object CompanionPhotos {
                 }
                 val mime = resolver.getType(uri)
                 val extension = mimeTypes.entries.firstOrNull { it.value == mime }?.key ?: "jpg"
-                val safe = safeName(name ?: "image-${index + 1}.$extension")
+                val header = (resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read."))
+                    .use { PhotoFormat.header(it) }
+                val safe = safeName(PhotoFormat.nameFor(name ?: "image-${index + 1}.$extension", header))
+                if (PhotoFormat.isHeic(header)) return@PhotoUploadSource heicUpload(safe, app.cacheDir, converter) {
+                    resolver.openInputStream(uri) ?: throw java.io.IOException("The selected image cannot be read.")
+                }
                 val contentType = mimeTypes.getValue(safe.substringAfterLast('.').lowercase())
                 val knownSize = size
                 if (knownSize != null) {
