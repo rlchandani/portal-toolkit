@@ -98,7 +98,7 @@ class ConnectTest(RingTest):
             raise Unproven(f"no way between the emulators: {answers}; {routes[:1500]}")
         begun = self.wall() - 1
         for one, here, there in ((self.phone, PHONE, PORTAL), (self.portal.app, PORTAL, PHONE)):
-            print("a packet by hand:", one.device.shell(f"echo kit | nc -u -w 1 -s {here} {there} 9999; echo done", must=False)[-200:], flush=True)
+            print("a packet by hand:", one.device.shell(f"echo kit | timeout 2 nc -u -s {here} {there} 9999; echo ended", must=False)[-200:], flush=True)
         self.phone.pause(2)
         size = self.line.path.stat().st_size if self.line.path.is_file() else "no file"
         print(f"seen on the line: {self.line.told(begun)}; the file has {size} bytes", flush=True)
@@ -124,10 +124,10 @@ class ConnectTest(RingTest):
 
     def live(self, begun: float, wall: float) -> float:
         """Seconds until both say that the call is connected."""
-        if not self.reached:
-            raise Unproven("no way between the emulators, so this says nothing about the app")
-        if not self.until(lambda: self.phase() == "LIVE", 8) and self.phase():
+        if not self.until(lambda: self.phase() == "LIVE", 6) and self.phase():
             self.where_packets_go()
+        if not self.reached and self.phase() != "LIVE":
+            raise Unproven(f"no proven way between the emulators, so this says nothing about the app; on the line: {self.line.told(wall)}")
         if not self.until(lambda: self.phase() in ("LIVE", ""), 12) or self.phase() != "LIVE":
             raise Fault(f"not connected: {self.portal.calling()}; offered: {self.between.addresses}; on the line: {self.line.told(wall)}")
         took = self.clock() - begun
