@@ -87,6 +87,26 @@ class LateRingsTest {
         rings(hears(ringing, answer(true, ring(second)), askedAt = t0 + 5_000), second)
     }
 
+    @Test fun askedIntoTheGroupCallAgainThePhoneSaysThatItRings() {
+        val ringing = hears(PhoneCallState(), answer(true, ring(first))).state
+        val again = hears(ringing, answer(true, ring(first)), askedAt = t0 + 6_000)
+        assertEquals(listOf(Fx.SendReply(first, ringing.call!!.portal, PortalReply.RINGING), Fx.ShowIncoming(again.state.call!!)), again.effects)
+        val fullTime = PhoneCallTimings.RING_MS + PhoneCallTimings.RING_GRACE_MS
+        assertEquals("rings its full time from now on", PhonePhase.RINGING_IN,
+            PhoneCallMachine.reduce(again.state, Ev.Tick(t0 + 6_000 + fullTime)).state.call?.phase)
+        val answered = PhoneCallMachine.reduce(again.state, Ev.Answer(audioOnly = false, now = t0 + 7_000)).state
+        assertEquals("a repeat after Answer changes nothing", PhoneCallStep(answered),
+            hears(answered, answer(true, ring(first)), askedAt = t0 + 8_000))
+    }
+
+    @Test fun settingThePhonesClockBackDoesNotStopARing() {
+        val ring = LateRings.sort(answer(true, ring(first))).messages.single()
+        val ringing = PhoneCallMachine.reduce(PhoneCallState(),
+            Ev.FromPortal("s1", PortalSide.PORTAL_ID, ring, now = t0 - 3_600_000, heardAt = 5_000)).state
+        assertEquals(ringing, PhoneCallMachine.reduce(ringing, Ev.PortalIdle("s1", askedAt = 4_900, now = t0 - 3_599_000)).state)
+        assertNull(PhoneCallMachine.reduce(ringing, Ev.PortalIdle("s1", askedAt = 5_100, now = t0 - 3_599_000)).state.call)
+    }
+
     @Test fun ringingStopsWhenThePortalGivesUpMeanwhile() {
         val ringing = hears(PhoneCallState(), answer(true, ring(first))).state
         val step = hears(ringing, answer(false), askedAt = t0 + 1_000)

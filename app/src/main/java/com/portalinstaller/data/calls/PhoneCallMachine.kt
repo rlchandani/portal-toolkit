@@ -35,7 +35,7 @@ object PhoneCallMachine {
         is Ev.RingSent -> ringSent(state, call, event)
         // It gave up while the phone was ringing and doesn't say so by itself. An answer asked for before the ring may be older
         // than the call, so it proves nothing.
-        is Ev.PortalIdle -> if (call.phase == PhonePhase.RINGING_IN && call.portal.sessionId == event.sessionId && event.askedAt > call.phaseSinceMs)
+        is Ev.PortalIdle -> if (call.phase == PhonePhase.RINGING_IN && call.portal.sessionId == event.sessionId && event.askedAt > call.ringHeardAt)
             end(state, call, PhoneEndReason.MISSED, event.now) else PhoneCallStep(state)
         is Ev.Answer -> answer(state, call, event.audioOnly, event.now)
         is Ev.Decline -> if (call.phase == PhonePhase.RINGING_IN)
@@ -105,7 +105,7 @@ object PhoneCallMachine {
 
     private fun fromPortal(state: PhoneCallState, e: Ev.FromPortal): PhoneCallStep {
         val msg = e.message
-        if (msg is PortalMessage.Ring) return incoming(state, PortalRef(e.sessionId, e.portalId, msg.name), msg, e.directory, e.now)
+        if (msg is PortalMessage.Ring) return incoming(state, PortalRef(e.sessionId, e.portalId, msg.name), msg, e)
         val call = state.call
         if (call == null || call.id != msg.callId) return PhoneCallStep(state)
         // Messages from Portals beyond the first, from the move target, or from where the call came from.
@@ -123,13 +123,20 @@ object PhoneCallMachine {
         }
     }
 
-    private fun incoming(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, directory: Map<String, PortalRef>,
-                         now: Long): PhoneCallStep {
-        val current = state.call ?: return ringIn(state, portal, ring, directory, now)
-        // The same ring again: stay idempotent. Another Portal while we're in a call: say busy.
-        if (current.id == ring.callId) return PhoneCallStep(state)
+    private fun incoming(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, e: Ev.FromPortal): PhoneCallStep {
+        val current = state.call ?: return ringIn(state, portal, ring, e)
+        val ringingFromThere = current.phase == PhonePhase.RINGING_IN && current.portal.sessionId == portal.sessionId
+        // The same ring again: it asked this phone into its group call once more, after 4 s without an answer, and drops it again
+        // unless it hears that it rings. Once answered it is only a repeat.
+        if (current.id == ring.callId) {
+            if (!ringingFromThere) return PhoneCallStep(state)
+            val again = current.copy(phaseSinceMs = e.now, ringHeardAt = e.heardAt, invited = invited(portal, ring, e.directory))
+            // The incoming notice goes away by itself after one ring's time, so it is shown anew.
+            return PhoneCallStep(state.copy(call = again), listOf(Fx.SendReply(again.id, portal, PortalReply.RINGING), Fx.ShowIncoming(again)))
+        }
         // It called again: a Portal has one call at a time, so the one still ringing here is over. "Busy" would lose the real one.
-        if (current.phase == PhonePhase.RINGING_IN && current.portal.sessionId == portal.sessionId) return ringIn(state, portal, ring, directory, now)
+        if (ringingFromThere) return ringIn(state, portal, ring, e)
+        // Another Portal while we're in a call.
         return PhoneCallStep(state, listOf(Fx.SendReply(ring.callId, portal, PortalReply.BUSY)))
     }
 
@@ -141,13 +148,15 @@ object PhoneCallMachine {
             EndedPhoneCall(e.ring.callId, portal, CallDirection.INCOMING, PhoneEndReason.MISSED, connectedMs = null, endedMs = e.now))))
     }
 
-    private fun ringIn(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, directory: Map<String, PortalRef>,
-                       now: Long): PhoneCallStep {
-        // Members we have no session with can't be reached; the Portal only adds phones paired with all of them.
-        val invited = ring.members.mapNotNull { directory[it.portalId] }.filter { it.sessionId != portal.sessionId }
+    /** Members we have no session with can't be reached; the Portal only adds phones paired with all of them. */
+    private fun invited(portal: PortalRef, ring: PortalMessage.Ring, directory: Map<String, PortalRef>): List<PortalRef> =
+        ring.members.mapNotNull { directory[it.portalId] }.filter { it.sessionId != portal.sessionId }
             .distinctBy { it.sessionId }.take(PhoneGroup.MAX_LEGS)
+
+    private fun ringIn(state: PhoneCallState, portal: PortalRef, ring: PortalMessage.Ring, e: Ev.FromPortal): PhoneCallStep {
+        val now = e.now
         val call = PhoneCall(ring.callId, portal, CallDirection.INCOMING, ring.video, PhonePhase.RINGING_IN, now, cameraOn = ring.video,
-            invited = invited, inviter = portal.name.takeIf { ring.members.isNotEmpty() },
+            invited = invited(portal, ring, e.directory), inviter = portal.name.takeIf { ring.members.isNotEmpty() }, ringHeardAt = e.heardAt,
             move = if (ring.move) PhoneMove(from = portal.sessionId, sinceMs = now) else null)
         val pull = state.pull
         // "Move it back here" on this phone: the Portal's move ring is the answer to our own tap.

@@ -91,6 +91,8 @@ data class PhoneCall(
     /** The other side answered by itself (Grandma mode): no adding, no moving. */
     val remoteAutoAnswered: Boolean = false,
     val notice: PhoneNotice? = null,
+    /** Incoming: when its ring came, on the clock that nobody can set ([PhoneCallEvent.PortalIdle]). */
+    val ringHeardAt: Long = 0L,
 ) {
     val people: Int get() = 2 + legs.size
     val group: Boolean get() = legs.isNotEmpty()
@@ -130,12 +132,13 @@ sealed interface PhoneCallEvent {
     /**
      * [portalId]: that session's Portal id from its poll (a ring names only the room).
      * [directory]: every paired Portal by its id, so a group ring's members map to our sessions.
+     * [heardAt]: when it came, on the clock that nobody can set.
      */
     data class FromPortal(val sessionId: String, val portalId: String, val message: PortalMessage, val now: Long,
-                          val directory: Map<String, PortalRef> = emptyMap()) : PhoneCallEvent
+                          val directory: Map<String, PortalRef> = emptyMap(), val heardAt: Long = now) : PhoneCallEvent
     /** A ring that was over before it came ([LateRings]). */
     data class RingMissed(val sessionId: String, val portalId: String, val ring: PortalMessage.Ring, val now: Long) : PhoneCallEvent
-    /** That Portal says it is in no call. [askedAt]: when this phone asked, on its own clock. */
+    /** That Portal says it is in no call. [askedAt]: when this phone asked, on the same clock as [FromPortal.heardAt]. */
     data class PortalIdle(val sessionId: String, val askedAt: Long, val now: Long) : PhoneCallEvent
     data class Answer(val audioOnly: Boolean, val now: Long) : PhoneCallEvent
     data class Decline(val now: Long) : PhoneCallEvent
