@@ -291,11 +291,25 @@ class Phone(App):
               f"ip route add {'224.0.0.0/4'} dev {card[4]} table main", must=False)
         # Android searches for names only on the Wi-Fi it runs itself. So this one kind of packet, UDP port 5353, goes from there to the line
         # as well, and what comes from the line arrives on the Wi-Fi: as if both were one network. Nothing in it is changed.
+        self.card = card[4]
+        shell(f"ip link set {self.card} promisc on", must=False)
+        self.join_names()
+        return " ".join(f"{shell('ip -o -4 addr show', must=False)}; names pass between both networks".split())
+
+    card = ""
+
+    def join_names(self) -> bool:
+        """True if it had to be done (again): Android takes it away when it makes its Wi-Fi anew, and then the phone asks nobody."""
+        shell, done = self.device.shell, False
         names = "protocol ip prio 99 u32 match ip protocol 17 0xff match ip dport 5353 0xffff"
-        said = shell(f"for c in wlan0 {card[4]}; do tc qdisc add dev $c clsact; done; ip link set {card[4]} promisc on; "
-                     f"tc filter add dev wlan0 egress {names} action mirred egress mirror dev {card[4]} && "
-                     f"tc filter add dev {card[4]} ingress {names} action mirred ingress redirect dev wlan0 && echo joined", must=False)
-        return " ".join(f"{shell('ip -o -4 addr show', must=False)}; names on both networks: {said}".split())
+        for here, way, action in (("wlan0", "egress", f"egress mirror dev {self.card}"), (self.card, "ingress", "ingress redirect dev wlan0")):
+            if "mirred" not in shell(f"tc filter show dev {here} {way}", must=False):
+                done = True
+                shell(f"tc qdisc add dev {here} clsact", must=False)
+                shell(f"tc filter add dev {here} {way} {names} action mirred {action}", must=False)
+                if "mirred" not in shell(f"tc filter show dev {here} {way}", must=False):
+                    raise Unproven(f"names cannot pass between the phone's Wi-Fi and the line ({here}, {way})")
+        return done
 
     def sound(self) -> str:
         """The Portal's Wi-Fi address (portal.py) is reached over the card of run.sh."""

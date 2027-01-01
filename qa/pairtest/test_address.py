@@ -95,6 +95,7 @@ class Model(address.AddressTest):
         phone.connected.side_effect = connected
         super().__init__(phone, mock.Mock(), mock.Mock(), results, folder, "launcher")
         self.live, self.gave = True, []
+        phone.join_names.return_value = False
         phone.stop.side_effect = lambda: setattr(self, "live", False)
         self.portal.has.side_effect = lambda _: {} if "deaf" in wrong else {"items": [{"text": "Plums"}]}
         self.add_to_list = self.who_speaks = lambda *_: None

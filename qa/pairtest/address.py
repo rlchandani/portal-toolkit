@@ -255,7 +255,8 @@ class AddressTest(PairTest):
             self.phone.pause(away)
         app.device.shell(f"ip addr add {to}/24 dev {card[4]}")
         self.were.add(to)
-        self.phone.device.shell("ip neigh flush all", must=False)       # the line is a new one for the phone too
+        # the line is a new one for the phone too; only there: without its router's entry Android would make its Wi-Fi anew
+        self.phone.device.shell(f"ip neigh flush dev {self.phone.card}", must=False)
         self.here = to
         self.portal.answers_names()                 # the way to the phone went with the old address
         if restart:
@@ -266,6 +267,7 @@ class AddressTest(PairTest):
     def opened(self) -> float:
         """The app is ended and started: it searches once, at its start."""
         self.phone.stop()
+        self.phone.join_names()
         begun = self.wall()
         self.phone.open()
         return begun
@@ -396,6 +398,8 @@ class AddressTest(PairTest):
             if self.wall() - begun > OPEN:
                 self.who_speaks("at the end", begun)
                 raise Fault(f"the open app did not find the Portal within {OPEN:.0f} s: {self.saved()}")
+            if self.phone.join_names():
+                print(f"   {self.wall() - begun:.0f} s after the new address the phone's names did not reach the line; now they do again", flush=True)
             self.phone.pause(2)
         took = self.wall() - begun
         self.phone.connected()
