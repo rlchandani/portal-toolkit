@@ -16,6 +16,7 @@ export ANDROID_AVD_HOME=$WORK/avd ANDROID_SDK_ROOT=$ANDROID_HOME
 PIDS=()
 MORE=()         # further words for the next emulator
 FRONT=none      # its front camera
+SOUND=()        # how it hears and speaks; without words: not at all
 
 finish() {
     local pid
@@ -37,7 +38,7 @@ AvdId=$1
 PlayStore.enabled=false
 abi.type=x86_64
 disk.dataPartition.size=3G
-hw.audioInput=no
+hw.audioInput=$([ -z "${SOUND[*]-}" ] && echo no || echo yes)
 hw.camera.back=none
 hw.camera.front=$FRONT
 hw.cpu.arch=x86_64
@@ -57,7 +58,9 @@ showDeviceFrame=no
 tag.id=default
 vm.heapSize=384
 INI
-    "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on \
+    local quiet=-no-audio
+    [ -z "${SOUND[*]-}" ] || quiet=-allow-host-audio
+    env ${SOUND[@]+"${SOUND[@]}"} "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window "$quiet" -no-boot-anim -no-snapshot -no-metrics -accel on \
         -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front "$FRONT" ${MORE[@]+"${MORE[@]}"} > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
     PIDS+=($!)
 }
@@ -88,6 +91,23 @@ wire() {
     fi
 }
 
+# A sound server of its own, with a mouth and an ear for each emulator; nothing is played aloud and nothing is kept (mute.py).
+sound() {
+    command -v pulseaudio pacat > /dev/null || sudo -n apt-get install -y -q pulseaudio pulseaudio-utils > "$OUT/sound.txt" 2>&1
+    export KIT_SOUND=unix:$WORK/sound PULSE_RUNTIME_PATH=$WORK/pulse
+    mkdir -p "$PULSE_RUNTIME_PATH"
+    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no -L "module-native-protocol-unix auth-anonymous=1 socket=$WORK/sound" \
+        -L "module-null-sink sink_name=talk_a" -L "module-null-sink sink_name=ear_a" \
+        -L "module-null-sink sink_name=talk_b" -L "module-null-sink sink_name=ear_b" >> "$OUT/sound.txt" 2>&1 < /dev/null &
+    PIDS+=($!)
+    for _ in $(seq 20); do [ ! -S "$WORK/sound" ] || break; sleep 0.5; done
+    pactl --server="$KIT_SOUND" list short sinks
+}
+
+hears() { # a or b: the next emulator
+    SOUND=(PULSE_SERVER="$KIT_SOUND" PULSE_SINK="ear_$1" PULSE_SOURCE="talk_$1.monitor" QEMU_AUDIO_DRV=pa QEMU_PA_SERVER="$KIT_SOUND" QEMU_PA_SINK="ear_$1" QEMU_PA_SOURCE="talk_$1.monitor")
+}
+
 card() { # NUMBER: the next emulator's second card
     MORE=()
     [ -z "${LINE:-}" ] || MORE=(-qemu -netdev "tap,id=kit,ifname=kit$1,script=no,downscript=no" -device "virtio-net-pci,netdev=kit,mac=02:15:b2:77:00:0$(($1 + 2))")
@@ -112,9 +132,11 @@ case $what in
         mkdir -p "$OUT"
         adb start-server
         case $part in ring* | connect | nearby | whereis | address* | duo*) wire ;; esac
+        [ "$part" != duo-mute ] || { sound; hears a; FRONT=emulated; }
         card 0
         start portal 29 5554 2160 1440 160 4096 2
         card 1
+        [ "$part" != duo-mute ] || hears b
         FRONT=${FRONT_OF_PHONE:-none}
         if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; [ "$part" != duo-phone ] || { MORE=(); start phone 34 5558 1080 2400 420 3072 2; }; else start phone 34 5556 1080 2400 420 3072 3; fi
         up 5554 5556 $([ "$part" != duo-phone ] || echo 5558)

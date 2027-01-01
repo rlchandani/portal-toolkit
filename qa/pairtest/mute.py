@@ -1,0 +1,321 @@
+# Copyright (c) 2026 Starbright Lab.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Whether a call is heard, and muted, in the other room. Packets do not tell: they go on while a call is muted. So speech-like tones are
+played into A's microphone, and what comes out of B's loudspeaker is recorded and measured on the runner (the sound server of run.sh).
+The camera is the emulator's own and really opens. No sound is kept."""
+import array
+import math
+import os
+import random
+import re
+import subprocess
+import threading
+import time
+from contextlib import contextmanager
+
+from longer import LongerTest
+from results import Fault, Unproven
+
+NAMES = {"duo-mute": ("duo-mute/is-heard", "duo-mute/mute-and-back", "duo-mute/again-after-hanging-up", "duo-mute/again-after-hanging-up-muted",
+                      "duo-mute/muted-while-it-rings", "duo-mute/mute-while-the-camera-opens", "duo-mute/mute-and-back-while-the-camera-opens",
+                      "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
+RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
+LOUD = 200                  # of 32767: what counts as heard
+LIMIT = 1.0                 # s after Mute, without the way of the sound; 0.5 s is wanted, and measured with about 0.3 s of doubt
+STILL = 4.0                 # s: so long nothing may be heard
+TRIES = 8
+STUCK = 6.0                 # s: so long the camera service stands still
+
+
+def speech(seconds: float = 3.0) -> list:
+    """Syllables of changing pitch with short gaps; an even tone would be taken for noise and removed. In steps of 16-bit samples."""
+    rnd, out, size = random.Random(7), array.array("h"), int(RATE * STEP)
+    while len(out) < RATE * seconds:
+        pitch, length = rnd.uniform(140, 260), int(RATE * rnd.uniform(0.10, 0.18))
+        out.extend(int(9000 * math.sin(math.pi * i / length) * sum(math.sin(2 * math.pi * pitch * k * i / RATE) / k for k in (1, 2, 3, 5, 8)) / 2)
+                   for i in range(length))
+        out.extend([0] * int(RATE * rnd.uniform(0.03, 0.08)))
+    return [out[i:i + size].tobytes() for i in range(0, len(out) - size, size)]
+
+
+def loudness(sound: bytes) -> float:
+    samples = array.array("h", sound[:len(sound) // 2 * 2])
+    return math.sqrt(sum(s * s for s in samples) / max(1, len(samples)))
+
+
+class Sound:
+    """Speaks into one room, and hears the other one."""
+    clock = staticmethod(time.monotonic)
+
+    def __init__(self, server: str, into: str, out_of: str):
+        words = ["--raw", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=20", f"--server={server}"]
+        self.mouth = subprocess.Popen(["pacat", "--playback", *words, f"--device={into}"], stdin=subprocess.PIPE)
+        self.ear = subprocess.Popen(["pacat", "--record", *words, f"--device={out_of}.monitor"], stdout=subprocess.PIPE)
+        self.speaks, self.heard = False, []           # heard: (moment, loudness)
+        for work in (self.speak, self.listen):
+            threading.Thread(target=work, daemon=True).start()
+
+    def speak(self) -> None:
+        words, quiet, number, due = speech(), bytes(int(RATE * STEP) * 2), 0, self.clock()
+        while self.mouth.poll() is None:
+            try:
+                self.mouth.stdin.write(words[number % len(words)] if self.speaks else quiet)
+                self.mouth.stdin.flush()
+            except OSError:
+                return
+            number, due = number + 1, due + STEP
+            time.sleep(max(0.0, due - self.clock()))
+
+    def listen(self) -> None:
+        while sound := self.ear.stdout.read(int(RATE * STEP) * 2):
+            self.heard.append((self.clock(), loudness(sound)))
+
+    def since(self, moment: float) -> list:
+        return [one for one in self.heard[:] if one[0] >= moment]
+
+    def close(self) -> None:
+        for one in (self.mouth, self.ear):
+            one.kill()
+            one.wait()
+
+
+def opening(log: str) -> list:
+    """(from, until) of every time the camera opened, in "logcat -v epoch"."""
+    begun = [float(at) for at in re.findall(r"(?m)^\s*(\d+\.\d+) .*HearthpaneCallMedia: camera \S+ opening", log)]
+    there = [float(at) for at in re.findall(r"(?m)^\s*(\d+\.\d+) .*HearthpaneCallMedia: camera first frame", log)]
+    return [(at, next((then for then in there if then > at), float("inf"))) for at in begun]
+
+
+def within(log: str) -> bool:
+    """Whether the time between the kit's two marks touches one in which the camera was opening."""
+    marks = [float(at) for at in re.findall(r"(?m)^\s*(\d+\.\d+) .*KitMute ?: ", log)]
+    return len(marks) >= 2 and any(begun <= marks[-1] and marks[-2] <= there < float("inf") for begun, there in opening(log))
+
+
+class MuteTest(LongerTest):
+    sound = None
+    way = 0.0               # s from A's microphone to B's loudspeaker
+
+    def run(self, part: str) -> None:
+        works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
+                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.stuck_mute, self.stuck_hang_up)
+        self.hear()
+        self.sound = self.sound or Sound(os.environ["KIT_SOUND"], "talk_a", "ear_b")
+        try:
+            self.results.group(f"{part}/", lambda: self.each(NAMES[part], works))
+        finally:
+            self.sound.close()
+            self.line.path.unlink(missing_ok=True)
+
+    def each(self, names: tuple, works: tuple) -> None:
+        for number, (name, work) in enumerate(zip(names, works)):       # without the first one nothing is measured
+            with self.results.check(name, go_on=number > 0) as seen:
+                seen.append(work())
+
+    # ---- steps ----
+
+    def begins(self) -> None:
+        self.sound.speaks = False
+        for room in (self.a, self.b):
+            room.end_call()
+        self.quiet()
+
+    def mic(self, on: bool) -> float:
+        """The same as the button. The moment before it."""
+        at = self.clock()
+        self.a.tell(f"mic&on={int(on)}")
+        return at
+
+    def loud(self, moment: float) -> list:
+        return [at for at, how in self.sound.since(moment) if how >= LOUD]
+
+    def comes(self, moment: float, seconds: float = 5.0):
+        """The first sound after this moment that is followed by more."""
+        found = self.until(lambda: len(self.loud(moment)) >= 10 and self.loud(moment), seconds)
+        return found[0] if found else None
+
+    def must_be_heard(self, when: str, moment: float = None, seconds: float = 5.0) -> float:
+        self.sound.speaks = True
+        moment = self.clock() if moment is None else moment
+        first = self.comes(moment, seconds)
+        if first is None:
+            raise Fault(f"{when}: {self.a.name} speaks and is not heard in {self.b.name}; loudest {self.loudest(moment):.0f}; {self.states()} [{self.seen(when)}]")
+        return first - moment
+
+    def loudest(self, moment: float) -> float:
+        return max((how for _, how in self.sound.since(moment)), default=-1.0)
+
+    def states(self) -> dict:
+        return {room.name: (room.phase(), room.calling().get("call", {}).get("micOn")) for room in (self.a, self.b)}
+
+    def seen(self, name: str) -> str:
+        return f"launcher/{self.a.app.photo(name)}, launcher-b/{self.b.app.photo(name)}"
+
+    def measure_way(self) -> None:
+        """From a silence on: how long the first sound needs."""
+        self.sound.speaks = False
+        self.a.app.pause(1.5)
+        if self.loud(self.clock() - 0.5):
+            raise Unproven(f"nobody speaks, and {self.b.name} is not silent: {self.loudest(self.clock() - 0.5):.0f}")
+        self.way = self.must_be_heard("after a silence")
+        self.a.app.pause(1)
+
+    def silent_after(self, when: str, moment: float) -> float:
+        """How long after this moment the last sound was heard, without the way of the sound."""
+        self.a.app.pause(LIMIT + self.way + STILL)
+        loud = self.loud(moment)
+        last = max((loud[-1] - moment - self.way) if loud else 0.0, 0.0)
+        if last > LIMIT:
+            until = "until the end" if self.clock() - loud[-1] < 1 else f"for {last:.1f} s"
+            raise Fault(f"{when}: {self.a.name} is still heard in {self.b.name} {until}; {self.states()} [{self.seen(when)}]")
+        return last
+
+    def live(self) -> None:
+        if not self.until(lambda: self.a.phase() == self.b.phase() == "LIVE", 20):
+            raise Unproven(f"not connected: {self.states()}")
+
+    # ---- checks ----
+
+    def is_heard(self) -> str:
+        """Shows that speech and silence are told apart, and that it lasts."""
+        self.begins()
+        self.answered(self.a, self.b)
+        self.a.app.pause(2)
+        self.sound.speaks = True
+        if self.comes(self.clock(), 8) is None:
+            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker; loudest {self.loudest(0):.0f}")
+        self.measure_way()
+        begun = self.clock()
+        self.a.app.pause(5)
+        part = len(self.loud(begun)) / max(1, len(self.sound.since(begun)))
+        if part < 0.2:
+            raise Unproven(f"speech is heard in {part:.0%} of the time only")
+        return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks"
+
+    def mute_and_back(self) -> str:
+        self.begins()
+        self.answered(self.a, self.b)
+        self.measure_way()
+        silent = self.silent_after("after Mute", self.mic(False))
+        back = self.must_be_heard("after Mute is taken back", self.mic(True))
+        return f"silent {silent:.1f} s after Mute, heard again {back:.1f} s after it is taken back (the sound needs {self.way:.2f} s)"
+
+    def again(self, muted: bool) -> str:
+        """Hangs up, and the two call each other again at once: that call is not muted."""
+        self.begins()
+        self.answered(self.a, self.b)
+        self.measure_way()
+        if muted:
+            self.silent_after("after Mute", self.mic(False))
+        self.a.tell("hangup")
+        self.until(lambda: not self.b.phase(), 5)
+        told = self.answered(self.a, self.b)
+        came = self.must_be_heard("in the second call", seconds=8)
+        return f"{'muted, ' if muted else ''}hung up and called again ({told}): heard after {came:.1f} s"
+
+    def while_it_rings(self) -> str:
+        """B calls A; A is muted while it rings, and then answers."""
+        self.begins()
+        self.b.ring(self.a)
+        if not self.until(lambda: self.a.phase() == "RINGING", 8):
+            raise Unproven(f"{self.a.name} does not ring: {self.states()}")
+        self.mic(False)
+        self.a.accept()
+        self.live()
+        return self.stays_silent("muted while it rang, then answered")
+
+    def stays_silent(self, when: str) -> str:
+        if self.a.calling().get("call", {}).get("micOn") is not False:
+            raise Fault(f"{when}: {self.a.name} is not muted any more: {self.states()} [{self.seen(when)}]")
+        self.sound.speaks = True
+        self.way = 0.0
+        self.silent_after(when, self.clock())
+        back = self.must_be_heard(f"{when}; Mute is taken back", self.mic(True))
+        return f"{when}: silent, and heard {back:.1f} s after Mute is taken back"
+
+    def video(self) -> None:
+        """A video call that is heard, and A's camera is off again."""
+        self.begins()
+        self.answered(self.a, self.b, video=True)
+        if not self.until(lambda: opening(self.log())[-1:] and opening(self.log())[-1][1] < float("inf"), 10):
+            raise Unproven(f"{self.a.name}'s camera gives no picture: {opening(self.log())[-1:]}")
+        self.a.tell("camera&on=0")
+        self.a.app.pause(2)
+        self.measure_way()
+
+    def camera_opens(self, back: bool) -> str:
+        """Mute right after the camera is turned on; only tries count in which it was just opening."""
+        told, shell = [], self.a.app.device.shell
+        when = f"Mute{' and back' if back else ''} while the camera opens"
+        for number in range(1, TRIES + 1):
+            self.video()
+            self.a.tell("camera&on=1")
+            shell("log -t KitMute before")
+            muted = self.mic(False)
+            if back:
+                self.mic(True)
+            shell("log -t KitMute after")
+            words = (f"heard after {self.must_be_heard(when, self.clock() + 1, 8):.1f} s" if back else
+                     f"silent after {self.silent_after(when, muted):.1f} s, {self.stays_silent(when)}")
+            log = self.log()
+            took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
+            told.append(f"{number}: the camera took {took} s, {'in time' if within(log) else 'missed'}; {words}")
+            if within(log):
+                return "; ".join(told)
+        raise Unproven(f"no try met the moment in which the camera opens: {told}")
+
+    @contextmanager
+    def stands_still(self):
+        """Android's camera service answers nothing for a while: an opening that takes long, as on a busy Portal."""
+        shell = self.a.app.device.shell
+        number = shell("pidof cameraserver", must=False).strip()
+        if not number.isdigit():
+            raise Unproven(f"no camera service: {number[:60]}")
+        shell(f"kill -STOP {number}")
+        try:
+            if " T " not in shell(f"cat /proc/{number}/stat", must=False):
+                raise Unproven("the camera service does not stand still")
+            yield
+        finally:
+            shell(f"kill -CONT {number}")
+
+    def stuck_mute(self) -> str:
+        """Camera on, off again at once, then Mute. The room must not be heard for as long as the camera needs."""
+        self.video()
+        when = "Mute while the camera stands still"
+        with self.stands_still():
+            self.a.tell("camera&on=1")
+            self.a.tell("camera&on=0")
+            muted = self.mic(False)
+            self.a.app.pause(STUCK)
+            loud = self.loud(muted)
+            last = max(loud[-1] - muted - self.way, 0.0) if loud else 0.0
+        if last > LIMIT:
+            raise Fault(f"{when}: the page says muted, and {self.a.name} is heard for {last:.1f} of {STUCK:.0f} s; {self.states()} [{self.seen(when)}]")
+        return f"silent after {last:.1f} s, the camera stood still for {STUCK:.0f} s; {self.stays_silent(when)}"
+
+    def stuck_hang_up(self) -> str:
+        """B stops playing by itself, so this looks at what A still sends over the line."""
+        self.video()
+        with self.stands_still():
+            self.a.tell("camera&on=1")
+            self.a.tell("camera&on=0")
+            before = self.wall()
+            self.a.app.pause(1)
+            flowed = len(self.line.media(before, self.a.wifi))
+            self.a.tell("hangup")
+            self.a.app.pause(LIMIT)
+            begun = self.wall()
+            self.a.app.pause(STUCK - 2)
+            sent = len(self.line.media(begun, self.a.wifi))
+        if flowed < 20:
+            raise Unproven(f"only {flowed} packets in the second before hanging up")
+        if sent > 5:
+            raise Fault(f"hung up while the camera stands still, and {self.a.name} goes on sending: {sent} packets in {STUCK - 2:.0f} s, {flowed} in the second before")
+        return f"{flowed} packets in the second before hanging up, {sent} in the {STUCK - 2:.0f} s after"
+
+    def log(self) -> str:
+        return self.a.app.device.shell("logcat -d -b main -v epoch -s HearthpaneCallMedia KitMute", must=False, seconds=60)
