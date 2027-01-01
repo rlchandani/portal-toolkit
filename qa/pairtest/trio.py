@@ -17,6 +17,12 @@ SECOND = ADDRESS.replace("8723", "8725")        # the phone's own port for the o
 RINGS = 20.0
 
 
+def viewed(screen, name: str):
+    """The Portal to look at, in the open menu. Further down the same names stand once more, for who gets changes."""
+    ends = [node.box.top for node in screen.nodes if node.text == "Send changes to"]
+    return next((box for box in screen.buttons(name) if ends and box.top < ends[0]), None)
+
+
 class TrioTest:
     clock = staticmethod(time.monotonic)
 
@@ -70,7 +76,8 @@ class TrioTest:
     def shows(self, room) -> None:
         phone = self.phone
         phone.press("Active Portal")
-        phone.press(room.name)
+        phone.press(room.name, lambda s: viewed(s, room.name))
+        phone.wait("the menu closes", lambda s: not s.has("View Portal"), 5, fault=True)
         phone.wait(f"{room.name} in the header", lambda s: s.has(room.name), 15, fault=True)
         phone.connected()
 
