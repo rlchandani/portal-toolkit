@@ -128,11 +128,11 @@ class HouseholdListController(
         }
         inFlight = emptySet()
         val gone = outcome.acked + outcome.dropped
-        outcome.snapshot?.let { snapshot = it }
+        // The list first, then what leaves the queue: if the app ends in between, something is sent twice, which does no harm.
+        outcome.snapshot?.let { fresh -> snapshot = fresh; save { store.saveSnapshot(fresh) } }
         queue = queue.filterNot { it.aid in gone }
         if (outcome.refused.isNotEmpty()) keepRefused(sending, outcome.refused) // before the queue without them is written
         if (gone.isNotEmpty()) persistQueue()
-        outcome.snapshot?.let { withContext(writer) { store.saveSnapshot(it) } }
         reached = outcome.reached
         unreached = outcome.unreached
         ended = outcome.ended
