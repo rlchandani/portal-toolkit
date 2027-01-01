@@ -37,6 +37,8 @@ class HouseholdListController(
     private val mutable = MutableStateFlow(HouseholdListUiState())
     val state: StateFlow<HouseholdListUiState> = mutable.asStateFlow()
 
+    /** One write after the other, in the order they were asked for: a name is on disk in its new place before it leaves the old one. */
+    private val writer = dispatcher.limitedParallelism(1)
     private var snapshot: ListSnapshot? = null
     private var queue = emptyList<PendingAction>()
     private var ghosts = emptyList<ListItem>()
@@ -124,15 +126,17 @@ class HouseholdListController(
         }
         inFlight = emptySet()
         val gone = outcome.acked + outcome.dropped
-        if (gone.isNotEmpty()) { queue = queue.filterNot { it.aid in gone }; persistQueue() }
-        outcome.snapshot?.let { fresh -> snapshot = fresh; withContext(dispatcher) { store.saveSnapshot(fresh) } }
+        outcome.snapshot?.let { snapshot = it }
+        queue = queue.filterNot { it.aid in gone }
+        if (outcome.refused.isNotEmpty()) keepRefused(sending, outcome.refused) // before the queue without them is written
+        if (gone.isNotEmpty()) persistQueue()
+        outcome.snapshot?.let { withContext(writer) { store.saveSnapshot(it) } }
         reached = outcome.reached
         unreached = outcome.unreached
         ended = outcome.ended
         val sentAfterWaiting = outcome.acked.count { it in waited && it !in outcome.refused }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
         if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
-        if (outcome.refused.isNotEmpty()) keepRefused(sending, outcome.refused)
         publish()
     }
 
@@ -153,7 +157,7 @@ class HouseholdListController(
 
     private fun setNoRoom(next: NoRoom?) {
         noRoom = next
-        scope.launch { withContext(dispatcher) { store.saveNoRoom(next) } }
+        scope.launch { withContext(writer) { store.saveNoRoom(next) } }
         publish()
     }
 
@@ -161,13 +165,13 @@ class HouseholdListController(
 
     fun addNoRoomAgain() {
         val names = noRoom?.names ?: return
+        perform(edits.addAgain(currentView(), names)) // in the queue first, then gone from here: twice does no harm
         setNoRoom(null)
-        perform(edits.addAgain(currentView(), names))
     }
 
     private fun persistQueue() {
         val copy = queue
-        scope.launch { withContext(dispatcher) { store.saveQueue(copy) } }
+        scope.launch { withContext(writer) { store.saveQueue(copy) } }
     }
 
     private fun currentView(): ListView = HouseholdListApply.view(snapshot?.items.orEmpty(), queue, ghosts, device())

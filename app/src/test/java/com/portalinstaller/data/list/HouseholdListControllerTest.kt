@@ -22,12 +22,15 @@ class HouseholdListControllerTest {
         var queue = emptyList<PendingAction>()
         var snapshot: ListSnapshot? = null
         override fun loadQueue() = queue
-        override fun saveQueue(actions: List<PendingAction>) { queue = actions }
+        /** Every state that was on disk, as (names in the queue, names that found no room). */
+        val onDisk = mutableListOf<Pair<List<String>, List<String>>>()
+        private fun note() { onDisk += queue.mapNotNull { it.text } to noRoom?.names.orEmpty() }
+        override fun saveQueue(actions: List<PendingAction>) { queue = actions; note() }
         override fun loadSnapshot() = snapshot
         override fun saveSnapshot(snapshot: ListSnapshot) { this.snapshot = snapshot }
         var noRoom: NoRoom? = null
         override fun loadNoRoom() = noRoom
-        override fun saveNoRoom(noRoom: NoRoom?) { this.noRoom = noRoom }
+        override fun saveNoRoom(noRoom: NoRoom?) { this.noRoom = noRoom; note() }
     }
 
     private val fa = FakeListPortal("Family Area")
@@ -116,6 +119,18 @@ class HouseholdListControllerTest {
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Milk"); advanceUntilIdle()
         assertEquals(NoRoom(listOf("Milk"), false, 0), c.state.value.noRoom)
+    }
+
+    @Test fun aNameThatFoundNoRoomIsOnDiskAtEveryMoment() = runTest {
+        fa.refuseAdds = "full"; la.refuseAdds = "full"
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Milk"); advanceUntilIdle()
+        c.addNoRoomAgain(); advanceUntilIdle()
+        fa.refuseAdds = null; la.refuseAdds = null
+        val beforeItWasTaken = store.onDisk.toList()
+        assertTrue(beforeItWasTaken.size >= 4)
+        beforeItWasTaken.forEach { (queued, kept) -> assertTrue("$beforeItWasTaken", "Milk" in queued || "Milk" in kept) }
+        assertEquals(listOf("Milk"), c.state.value.noRoom!!.names)
     }
 
     @Test fun aRefusalLeavesTheUndoOfANewerChange() = runTest {

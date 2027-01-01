@@ -9,12 +9,16 @@ package com.portalinstaller.ui.list
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,6 +36,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,6 +47,8 @@ import com.portalinstaller.data.list.ListItem
 import com.portalinstaller.data.list.ListView
 import com.portalinstaller.data.list.NoRoom
 import com.portalinstaller.data.list.PrefsHouseholdListStore
+import com.portalinstaller.data.list.RowMeta
+import com.portalinstaller.data.list.RowMetaKind
 import com.portalinstaller.data.list.StatusKind
 import com.portalinstaller.data.list.StatusLine
 import com.portalinstaller.ui.theme.PortalTheme
@@ -120,6 +127,48 @@ class HouseholdListUiTest {
         // something new at the top of the list doesn't push it away either
         compose.runOnIdle { state = list(listOf(all[0].copy(id = "new", text = "New thing")) + all.filter { it.id != "h300" }) }
         compose.onNodeWithContentDescription("Tick Thing 301").assertIsDisplayed()
+    }
+
+    @Test fun aRowDraggedByHandLandsWhereItIsLeftAndThePageStays() = assertEquals(200, topAfterDragging(keep = true))
+
+    /** Why the page is told to stay: by itself the list goes after the row at its top. */
+    @Test fun withoutThatThePageWouldJump() = assertEquals(202, topAfterDragging(keep = false))
+
+    private fun topAfterDragging(keep: Boolean): Int {
+        var items by mutableStateOf(items(600))
+        val moves = mutableListOf<Pair<String, String?>>()
+        val actions = RowActions({}, {}, {}, { id, before ->
+            moves += id to before
+            val row = items.first { it.id == id }; val rest = items.filter { it.id != id }
+            val at = rest.indexOfFirst { it.id == before }.takeIf { it >= 0 } ?: rest.size
+            items = rest.take(at) + row + rest.drop(at)
+        })
+        val place = LazyListState(200)
+        compose.setContent {
+            PortalTheme(darkTheme = false) {
+                val drag = remember { RowDrag() }
+                LazyColumn(Modifier.fillMaxSize(), place) {
+                    openRows(items, { RowMeta(RowMetaKind.WHO, "Kitchen") }, actions, drag) {
+                        if (keep) place.requestScrollToItem(place.firstVisibleItemIndex, place.firstVisibleItemScrollOffset)
+                    }
+                }
+            }
+        }
+        // the row at the very top of the page, two rows down: Thing 201 behind Thing 203
+        compose.onNodeWithText("Thing 201").performTouchInput {
+            down(center); advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(10) { moveBy(Offset(0f, 2f * rowHeight() / 10)) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("h201" to "h204"), moves)
+        if (keep) assertEquals(listOf("Thing 202", "Thing 203", "Thing 201", "Thing 204"), rows().take(4))
+        return place.firstVisibleItemIndex
+    }
+
+    private fun rowHeight(): Float {
+        fun top(n: Int) = compose.onNodeWithContentDescription("Tick Thing $n").fetchSemanticsNode().boundsInRoot.top
+        return top(203) - top(202)
     }
 
     @Test fun theFieldKeepsFocusAndWordsWhileTheListChanges() {

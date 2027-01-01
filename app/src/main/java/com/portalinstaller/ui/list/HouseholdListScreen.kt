@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -89,6 +90,9 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
     val now = remember(state) { System.currentTimeMillis() }
     SnackEffect(state, controller, snackbar)
     val drag = remember { RowDrag() }
+    val place = rememberLazyListState()
+    // The list follows the row at its top. When that row is moved by hand, the page stays where it is.
+    val keepPlace = { place.requestScrollToItem(place.firstVisibleItemIndex, place.firstVisibleItemScrollOffset) }
     val rows = RowActions(controller::toggle, { sheetId = it }, controller::remove, controller::move)
     val meta = { item: com.portalinstaller.data.list.ListItem ->
         rowText.meta(item, item.id in state.view.waiting, item.id in state.dismissedNotes, now)
@@ -96,8 +100,9 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(onRefresh = controller::sync)
+            // The message is in the list's own box, so it never covers what is below.
             PullToRefreshBox(isRefreshing = state.syncing, onRefresh = controller::sync, modifier = Modifier.weight(1f)) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), place, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
                     part { StatusLineRow(state) }
                     statusBanner(state.status.kind)?.let { text -> part { Banner(text) } }
                     pairAgainItems(state.pairAgain, onPairAgain, Modifier.padding(bottom = ListGap))
@@ -105,7 +110,7 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
                     when {
                         open.isEmpty() && done.isEmpty() -> part { EmptyState("Nothing on the list", "Add something and it shows up on both Portals.") }
                         open.isEmpty() -> part { EmptyState("Everything’s ticked off", null) }
-                        else -> openRows(open, meta, rows, drag)
+                        else -> openRows(open, meta, rows, drag, keepPlace)
                     }
                     if (done.isNotEmpty()) {
                         part {
@@ -122,17 +127,17 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
                         }
                     }
                 }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
             state.noRoom?.let { NoRoomCard(it, state, controller::addNoRoomAgain, controller::dismissNoRoom) }
             ListAddBar(state.usedBefore, controller::add)
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
     }
     sheetId?.let { id ->
         val item = state.view.find(id)
         val close = { sheetId = null }
         ItemSheet(item, item?.let { rowText.sheetLines(it, id in state.view.waiting, now) }.orEmpty(), id in state.dismissedNotes,
-            SheetActions(onRename = controller::rename, onMoveTop = { controller.moveToTop(it); close() },
+            SheetActions(onRename = controller::rename, onMoveTop = { keepPlace(); controller.moveToTop(it); close() },
                 onRemove = { controller.remove(it); close() }, onUseAlt = { controller.useAlt(it); close() },
                 onDismissNote = controller::dismissNote, onClose = close))
     }

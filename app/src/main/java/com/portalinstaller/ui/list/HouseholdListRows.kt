@@ -75,7 +75,8 @@ internal class RowDrag {
  * The open things as one card of lazy rows: swipe a row left to remove, long-press and drag to reorder. A ticked row gets
  * another key under Done, so that the list doesn't jump there after it.
  */
-internal fun LazyListScope.openRows(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions, drag: RowDrag) {
+internal fun LazyListScope.openRows(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions, drag: RowDrag,
+                                    keepPlace: () -> Unit) {
     itemsIndexed(items, key = { _, it -> "open-${it.id}" }, contentType = { _, _ -> "row" }) { index, item ->
         var height by remember { mutableFloatStateOf(1f) }
         val dragging = drag.id == item.id
@@ -86,7 +87,7 @@ internal fun LazyListScope.openRows(items: List<ListItem>, meta: (ListItem) -> R
                 onDragEnd = {
                     val target = (index + (drag.y / height).roundToInt()).coerceIn(0, items.lastIndex)
                     val rest = items.filter { it.id != item.id }
-                    if (target != index) actions.onMove(item.id, rest.getOrNull(target)?.id)
+                    if (target != index) { keepPlace(); actions.onMove(item.id, rest.getOrNull(target)?.id) }
                     drag.end()
                 },
                 onDrag = { change, amount -> change.consume(); drag.y += amount.y },
