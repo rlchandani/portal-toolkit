@@ -30,7 +30,8 @@ class Model(looks.LooksTest):
         b.app.size, b.app.scale, b.app.display = "plus", 1.0, Box(0, 0, 1280, 1280)
         b.app.photo.return_value = "x.png"
         b.app.set_size.side_effect = lambda size, scale: (setattr(b.app, "size", size), setattr(b.app, "scale", scale))
-        b.app.stop.side_effect = lambda: setattr(self, "runs", False)
+        for room in (a, b):             # a launcher that was stopped answers nothing until it is started again
+            room.app.stop.side_effect = lambda: setattr(self, "runs", False)
         b.app.look.side_effect = lambda: self.screen(b)
         b.app.press.side_effect = lambda _: setattr(self, "adding", wrong != "no list")
         b.app.wait.side_effect = lambda what, wanted, *_, **__: self.assert_(wanted(self.screen(b)), what)

@@ -34,13 +34,15 @@ class LooksTest(LongerTest):
             with self.results.check(name, go_on=True) as seen:
                 seen.append(work())
 
-    def begins(self, size: str, scale: float) -> None:
-        """B is of this size before its launcher starts."""
+    def begins(self, size: str, scale: float, name: str = "") -> None:
+        """B is of this size, and A has this name, before the launchers start. One that is stopped cannot end its call any more."""
         for room in (self.a, self.b):
             room.end_call()
         if (self.b.app.size, self.b.app.scale) != (size, scale):
             self.b.app.stop()
             self.b.app.set_size(size, scale)
+        if name:
+            self.called(name)
         self.quiet()
 
     def apart(self, where: str) -> str:
@@ -84,8 +86,7 @@ class LooksTest(LongerTest):
 
     def drop_in(self, length: int) -> str:
         """The big Portal with large letters, and the long name of the room that drops in."""
-        self.called(ROOMS[length])
-        self.begins("plus", 1.3)
+        self.begins("plus", 1.3, ROOMS[length])
         self.drops_in(self.b)
         self.b.app.pause(3)
         return self.whole(f"drop-in-from-{length}", ("Keep going", "End"))
