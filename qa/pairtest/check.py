@@ -119,7 +119,7 @@ def two_portals(given) -> int:
     folders = [given.out / name for name in ("launcher", "launcher-b")]
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
-    builds = (given.launcher, given.second)
+    builds = (given.second, given.second) if given.part == "duo-mix-update" else (given.launcher, given.second)
     apps = [App(Device(["adb", "-s", serial]), build, folder) for serial, build, folder in zip((given.portal, given.phone), builds, folders)]
     results = Results([*NAMES[given.part], *LOG], given.out,
                       lambda name: ", ".join(f"{folder.name}/{app.photo(name)}" for app, folder in zip(apps, folders)))
@@ -138,7 +138,9 @@ def two_portals(given) -> int:
                                              (busy.BusyTest, busy.NAMES), (longer.LongerTest, longer.NAMES),
                                              (alarm.AlarmTest, alarm.NAMES), (mixed.MixedTest, mixed.NAMES),
                                              (duo.DuoTest, duo.NAMES)) if given.part in names)
-        test(*rooms, results, given.out).run(given.part)
+        running = test(*rooms, results, given.out)
+        running.newer = given.launcher          # mixed.py updates to it
+        running.run(given.part)
         judge(results, logs, given.out)
     except Stopped as error:
         why = str(error)

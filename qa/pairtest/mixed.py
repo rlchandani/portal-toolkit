@@ -20,7 +20,9 @@ NAMES = {"duo-mix-listen": ("duo-mix-listen/allowed", "duo-mix-listen/stop-at-th
          "duo-mix-lists": ("duo-mix-lists/list", "duo-mix-lists/reminders", "duo-mix-lists/chores", "duo-mix-lists/timer", "duo-mix-lists/setting",
                            "duo-mix-lists/reminder-rings-once", "duo-mix-lists/first-was-off", "duo-mix-lists/second-was-off"),
          "duo-mix-photos": ("duo-mix-photos/come-across", "duo-mix-photos/deleted-not-shared", "duo-mix-photos/after-a-restart", "duo-mix-photos/deleted-on-the-first",
-                            "duo-mix-photos/deleted-on-the-second", "duo-mix-photos/settings-stay")}
+                            "duo-mix-photos/deleted-on-the-second", "duo-mix-photos/settings-stay"),
+         "duo-mix-update": ("duo-mix-update/both-older", "duo-mix-update/first-updated", "duo-mix-update/deleted-on-the-older", "duo-mix-update/deleted-on-the-newer",
+                            "duo-mix-update/both-updated")}
 SOON = 30.0                 # s: a change, when both are there (15 are meant; these machines are slow)
 SETTING = 100.0             # s: a setting is told every minute
 LATER = 20 * 60.0           # s: after one was off
@@ -47,7 +49,9 @@ class MixedTest(DoorbellTest):
                  "duo-mix-lists": (self.list_, self.reminders, self.chores, self.timer, self.setting, self.rings_once,
                                    lambda: self.was_off(self.a, self.b), lambda: self.was_off(self.b, self.a)),
                  "duo-mix-photos": (self.come_across, self.not_shared, self.restarted, lambda: self.shared(self.a, self.b),
-                                    lambda: self.shared(self.b, self.a), self.settings_stay)}[part]
+                                    lambda: self.shared(self.b, self.a), self.settings_stay),
+                 "duo-mix-update": (self.both_older, lambda: self.updated(self.a), lambda: self.shared(self.b, self.a), lambda: self.shared(self.a, self.b),
+                                    lambda: self.updated(self.b))}[part]
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
         finally:
@@ -310,8 +314,9 @@ class MixedTest(DoorbellTest):
     def come_across(self) -> str:
         self.begin_both()
         self.joined()
+        if set(unset := [self.has_set(room, "photoSyncDeletes") for room in (self.a, self.b)]) != {False}:
+            raise Fault(f"nobody has chosen to share deletions, and it is {unset}")
         self.travels(self.a, self.b, "photoSync", True)
-        self.travels(self.a, self.b, "photoSyncDeletes", False)
         self.photos = [self.put(self.a, seed) for seed in range(1, ADDED + 1)] + [self.put(self.b, seed) for seed in range(11, ADDED + 11)]
         for room in (self.a, self.b):
             self.look_now(room)
@@ -368,6 +373,51 @@ class MixedTest(DoorbellTest):
         if follows and self.trash(there) != before + 1:
             raise Fault(f"the photo is gone from {there.name} and not in its trash")
         return f"deleted on {here.name}: " + (f"in the trash of {there.name} after {took:.0f} s" if follows else f"{there.name} keeps it") + ", nothing else went"
+
+    # ---- one is updated while the other one goes on ----
+
+    newer = None                # the folder of the launcher that both get in the end (check.py); they begin with the older one
+
+    def both_older(self) -> str:
+        """What both remember of old deletions, before one of them is updated."""
+        if self.newer is None or self.newer == self.a.app.builds:
+            raise Unproven("this part needs two launchers: the newer one first, the older one as the second")
+        self.come_across()
+        self.travels(self.a, self.b, "photoSyncDeletes", True)
+        for room in (self.a, self.b):
+            self.known(room, len(self.photos))
+        for room, photo in ((self.a, self.photos[0]), (self.b, self.photos[ADDED])):
+            self.at_a, self.at_b = self.at_a - {photo}, self.at_b - {photo}
+            self.delete(room, photo)
+            self.wait_right(f"after a deletion on {room.name}", PHOTO)
+        self.stays("after both deletions", STILL)
+        return f"both on {self.version(self.a)}: one deleted on each, gone on both; {len(self.at_a)} left"
+
+    def stays(self, when: str, seconds: float) -> None:
+        begun = self.clock()
+        while self.clock() - begun < seconds:
+            self.right(when)
+            self.a.app.pause(10)
+
+    @staticmethod
+    def version(room) -> str:
+        return (room.app.builds / "version").read_text().strip()
+
+    def install(self, room) -> None:
+        """As an update does it: over the running launcher, and its data stays."""
+        room.app.device.run("install", "-r", "-t", "-g", self.newer / "launcher.apk", seconds=240)
+        room.app.builds = self.newer
+        room.app.home()
+        room.fleet.connect()
+
+    def updated(self, room) -> str:
+        was = self.version(room)
+        self.install(room)
+        self.stays(f"after the update of {room.name}", STILL * 2)
+        told = [(self.has_set(r, "photoSync"), self.has_set(r, "photoSyncDeletes")) for r in (self.a, self.b)]
+        if set(told) != {(True, True)}:
+            raise Fault(f"photo sync and shared deletions were on, and after the update of {room.name}: {told}")
+        return f"{room.name} from {was} to {self.version(room)}: for {STILL * 2:.0f} s no photo went and none came back; both still share photos and deletions"
 
     def settings_stay(self) -> str:
         for room in (self.a, self.b):

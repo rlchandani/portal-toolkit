@@ -55,6 +55,25 @@ class Model(mixed.MixedTest):
         self.line, self.values = mock.Mock(), {a: {}, b: {}}
         self.albums, self.bins = {a: set(), b: set()}, {a: 0, b: 0}
 
+        self.newer, self.versions, self.old = "new", {a: "1", b: "1"}, set()
+        if wrong == "same":
+            self.newer = None
+
+    def version(self, room):
+        return self.versions[room]
+
+    def install(self, room):
+        self.versions[room] = "2"
+        if self.wrong == "update loses":
+            self.albums[room].discard("13")
+        if self.wrong == "old ones return":
+            self.albums[room] |= self.old
+        if self.wrong == "takes the neighbour's":
+            self.albums[self.b if room is self.a else self.a].discard("14")
+
+    def follows(self, deleter, other):
+        return not (self.wrong == "keeps" and self.versions[deleter] < self.versions[other])
+
     def passes(self, seconds):
         self.now += seconds
 
@@ -140,7 +159,10 @@ class Model(mixed.MixedTest):
 
     def delete(self, room, photo):
         other = self.b if room is self.a else self.a
+        self.old.add(photo)
         self.albums[room].discard(photo)
+        if not self.follows(room, other):
+            return
         if self.wrong == "comes back":
             self.albums[room].add(photo)
         if self.values[room].get("photoSyncDeletes") or self.wrong == "shares anyway":
@@ -172,6 +194,9 @@ class Mixed(unittest.TestCase):
                                   ("duo-mix-lists", "stays behind", "PPPPPPFF"), ("duo-mix-lists", "rings again", "PPPPPPFF"),
                                   ("duo-mix-photos", "", "PPPPPP"), ("duo-mix-photos", "one way", "FNNNNN"), ("duo-mix-photos", "shares anyway", "PF"),
                                   ("duo-mix-photos", "comes back", "PF"), ("duo-mix-photos", "no trash", "PPPFFP"), ("duo-mix-photos", "forgets", "PPPPPF"),
+                                  ("duo-mix-update", "", "PPPPP"), ("duo-mix-update", "keeps", "PPPPP"), ("duo-mix-update", "same", "NNNNN"),
+                                  ("duo-mix-update", "update loses", "PF"), ("duo-mix-update", "old ones return", "PF"),
+                                  ("duo-mix-update", "takes the neighbour's", "PF"),
                                   ("duo-mix-photos", "loses", "F")):
             with self.subTest(f"{part} {wrong}"):
                 found = self.outcome(part, wrong)

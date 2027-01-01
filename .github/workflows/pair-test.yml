@@ -22,7 +22,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix, duo-mix-update ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -88,7 +88,7 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
-            duo-mix) parts='["duo-call","duo-mix-listen","duo-mix-lists","duo-mix-photos"]' ;;
+            duo-mix) parts='["duo-call","duo-mix-listen","duo-mix-lists","duo-mix-photos","duo-mix-update"]' ;;
             duo-all) parts='["duo-call","duo-listen","duo-stop","duo-stop-sizes","duo-turn","duo-doorbell","duo-ask","duo-announce","duo-timeout","duo-timer","duo-late","duo-small","duo-alarm"]' ;;
             ring | ring-closed | connect | nearby | whereis | address-key | address-gap | address-token | duo-*) parts="[\"$JOBS\"]" ;;
             address) parts='["address","address-old"]' ;;
@@ -301,6 +301,13 @@ jobs:
             sed -nE "s/^package: name='com.portalinstaller' versionCode='([0-9]+)' versionName='([^']+)'.*/\1 \2/p" > apks/version
           cat apks/version
           [ -s apks/version ]
+      - name: The same key for both launchers, or Android refuses the update
+        if: matrix.part == 'duo-mix-update'
+        run: |
+          for one in files/launcher-duo files/launcher-second; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --ks-key-alias kit "$one/launcher.apk"
+            rm -f "$one/launcher.apk.idsig"
+          done
       - name: A voice for the emulator, which has none
         if: matrix.part == 'duo-announce'
         run: |
