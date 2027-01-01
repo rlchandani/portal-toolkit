@@ -206,8 +206,13 @@ class AddressTest(PairTest):
         phone.pair(self.portal.pin(), address=False)
         phone.connected()
         self.before = self.phones()
-        if not any(a[1] == FIRST and a[3] for a in self.asked()):
-            raise Unproven("it is connected, but the kit does not see the phone's requests on the line")
+        for _ in range(15):                         # the recording comes a moment later
+            if any(a[1] == FIRST and a[3] for a in self.asked()):
+                break
+            phone.pause(1)
+        else:
+            size = self.file.stat().st_size if self.file.is_file() else "no file"
+            raise Unproven(f"it is connected, but the kit does not see a request with a key on the line: {self.asked()[:8]}, {size} bytes")
         return f"to {FIRST}; the Portal knows {self.before} phone"
 
     def found_again(self) -> str:
@@ -245,7 +250,7 @@ class AddressTest(PairTest):
         try:
             begun = self.opened()
             told = self.comes_back(begun)
-            self.phone.pause(5)
+            self.phone.pause(10)
             first = next((a[0] for a in self.asked(begun) if a[1] == THIRD and a[3]), None)
             if first is None:
                 raise Unproven("connected, but no request with a key to the new address was seen")
@@ -271,6 +276,7 @@ class AddressTest(PairTest):
             self.phone.pause(3)
             begun = self.opened()
             told = self.comes_back(begun)
+            self.phone.pause(5)
             to_it = [a for a in self.asked(begun) if a[1] == FALSE]
             if any(a[3] for a in to_it):
                 raise Fault("a key went to the false one")

@@ -75,7 +75,7 @@ wire() {
             FRONT_OF_PHONE=emulated
         elif [[ $part == address* ]]; then
             # the phone's own end, with the heads of its requests; the kit deletes this file, for it has the run's keys in it
-            sudo -n tcpdump -i kit1 -U -s 2000 -Z "$(id -un)" -w "$OUT/line.pcap" tcp port 8723 > "$OUT/line.txt" 2>&1 < /dev/null &
+            sudo -n tcpdump --immediate-mode -i kit1 -U -s 2000 -Z "$(id -un)" -w "$OUT/line.pcap" tcp port 8723 > "$OUT/line.txt" 2>&1 < /dev/null &
         elif [ "$part" = nearby ]; then
             sudo -n tcpdump -i kit0 -U -s 600 -Z "$(id -un)" -w "$OUT/line.pcap" udp port 5353 > "$OUT/line.txt" 2>&1 < /dev/null &
         fi
