@@ -54,33 +54,35 @@ data class SyncOutcome(
  */
 object HouseholdListSync {
     suspend fun run(portals: List<ListPortal>, queue: List<PendingAction>, device: String, expectedRevision: String?): SyncOutcome {
-        val lists = mutableListOf<Pair<Int, ListSnapshot>>()
+        val lists = mutableListOf<Offer>()
         val acked = HashSet<String>(); val dropped = HashSet<String>()
         val reached = mutableListOf<String>(); val unreached = mutableListOf<String>()
         val ended = mutableListOf<CompanionDevice>()
         val answers = HashMap<String, Set<ActionStatus>>()
-        var halfway: ListSnapshot? = null
         for (portal in portals) {
             var answered: JSONObject? = null
             val mine = HashMap<String, ActionStatus>()
             try {
                 val last = send(portal, queue, device, expectedRevision, acked, dropped, mine) { answered = it } ?: portal.get()
-                HouseholdListParser.snapshot(last)?.let { lists += mine.values.count(::isRefusal) to it }
+                HouseholdListParser.snapshot(last)?.let { lists += Offer(it, queue.size - mine.values.count { s -> !isRefusal(s) }, halfway = false) }
                 reached += portal.name
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
-                // It took the first parts before it went away: what left the queue has to be on the list that is shown.
-                halfway = answered?.let(HouseholdListParser::snapshot) ?: halfway
+                // It may have taken the first parts before it went away.
+                answered?.let(HouseholdListParser::snapshot)?.let { lists += Offer(it, queue.size - mine.values.count { s -> !isRefusal(s) }, halfway = true) }
                 if (PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED) ended += portal.device else unreached += portal.name
             } finally {
                 // Also what it refused before it went away: that has left the queue too.
                 mine.forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
             }
         }
-        // One Portal may have taken what another had no room for: show the list that has the most of what was sent.
-        return SyncOutcome(lists.minByOrNull { it.first }?.second ?: halfway, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
+        // What a Portal took leaves the queue, so the list that is shown has to be the one that has the most of it.
+        return SyncOutcome(lists.minWithOrNull(compareBy<Offer>({ it.notTaken }, { it.halfway }))?.list, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
     }
+
+    /** One Portal's list after this pass. [notTaken]: changes of the queue that it refused or never answered. */
+    private data class Offer(val list: ListSnapshot, val notTaken: Int, val halfway: Boolean)
 
     private fun isRefusal(status: ActionStatus) = status == ActionStatus.FULL || status == ActionStatus.INVALID
 

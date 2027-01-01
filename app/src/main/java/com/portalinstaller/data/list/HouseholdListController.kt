@@ -136,7 +136,8 @@ class HouseholdListController(
         ended = outcome.ended
         val sentAfterWaiting = outcome.acked.count { it in waited && it !in outcome.refused }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
-        if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
+        // A Portal that went away in the middle has taken some too, but the status line already tells what still waits.
+        if (sentAfterWaiting > 0 && outcome.reached.isNotEmpty()) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
         publish()
     }
 

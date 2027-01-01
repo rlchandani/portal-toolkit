@@ -85,6 +85,31 @@ class HouseholdListSyncTest {
         assertEquals(listOf("Family Area"), out.unreached)
     }
 
+    private fun things(n: Int) = (1..n).map { PendingAction("a$it", ListOp.ADD, it.toLong(), HouseholdListIds.itemId("Thing $it"), "Thing $it", null, emptyList()) }
+
+    @Test fun theListThatHasTheMostOfWhatWasSentIsShown() = runTest {
+        fun half(name: String, parts: Int) = FakeListPortal(name).apply { goesAwayAfter = parts }
+        // went away with 50 of 60, the other one is full and took none
+        for (turned in listOf(false, true)) {
+            val two = listOf(half("A", 1), FakeListPortal("B").apply { refuseAdds = "full" }).let { if (turned) it.reversed() else it }
+            val out = HouseholdListSync.run(two, things(60), "P", null)
+            assertEquals("turned $turned", 50, out.snapshot!!.items.size)
+            assertEquals("the last ten were refused by the only one that answered", (51..60).map { "a$it" }.toSet(), out.refused.keys)
+        }
+        // both went away, one later
+        for (turned in listOf(false, true)) {
+            val two = listOf(half("A", 2), half("B", 1)).let { if (turned) it.reversed() else it }
+            assertEquals("turned $turned", 100, HouseholdListSync.run(two, things(120), "P", null).snapshot!!.items.size)
+        }
+        // the other one took everything
+        for (turned in listOf(false, true)) {
+            val two = listOf(half("A", 1).apply { refuseAdds = "full" }, FakeListPortal("B")).let { if (turned) it.reversed() else it }
+            val out = HouseholdListSync.run(two, things(60), "P", null)
+            assertEquals("turned $turned", 60, out.snapshot!!.items.size)
+            assertTrue(out.refused.isEmpty())
+        }
+    }
+
     @Test fun whatAPortalRefusedBeforeItWentAwayIsStillSaid() = runTest {
         val fa = FakeListPortal("Family Area").apply { goesAwayAfter = 1; refuseAdds = "full" }
         val many = (1..60).map { PendingAction("a$it", ListOp.ADD, it.toLong(), HouseholdListIds.itemId("Thing $it"), "Thing $it", null, emptyList()) }

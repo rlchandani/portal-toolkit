@@ -178,6 +178,16 @@ class HouseholdListControllerTest {
         assertEquals(HouseholdListStatus.LIST_MAX, fa.items.size)
     }
 
+    @Test fun aPortalThatGoesAwayInTheMiddleIsNotCalledAllPortals() = runTest {
+        store.queue = (1..60).map { PendingAction("w$it", ListOp.ADD, it.toLong(), HouseholdListIds.itemId("Thing $it"), "Thing $it", null, emptyList()) }
+        fa.goesAwayAfter = 1; la.reachable = false
+        val c = controller(); c.start(); advanceUntilIdle()
+        assertNull(c.state.value.snack)
+        assertEquals("fifty are there, ten still wait", 60, c.state.value.view.open.size)
+        assertEquals(10, store.queue.size)
+        assertEquals("Away from home. 10 changes waiting to send.", c.state.value.status.text)
+    }
+
     @Test fun duplicateAddIsCaughtLocally() = runTest {
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Eggs"); advanceUntilIdle()

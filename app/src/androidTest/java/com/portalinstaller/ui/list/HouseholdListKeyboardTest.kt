@@ -7,6 +7,7 @@
 package com.portalinstaller.ui.list
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -22,12 +23,16 @@ import com.portalinstaller.MainActivity
 import com.portalinstaller.data.list.NoRoom
 import com.portalinstaller.data.list.PrefsHouseholdListStore
 import java.io.File
-import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The whole app on a small screen: somebody types while things that found no room are shown above the field. */
+/**
+ * Pictures of the whole app on a small screen: somebody types while things that found no room are shown above the field. Look at them: Android
+ * does not tell the app here what its keyboard covers, so a hidden field would still count as displayed. Emulators only.
+ */
 @RunWith(AndroidJUnit4::class)
 class HouseholdListKeyboardTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -35,20 +40,24 @@ class HouseholdListKeyboardTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val store = PrefsHouseholdListStore(instrumentation.targetContext)
 
-    @After fun tearDown() = store.saveNoRoom(null)
+    @Before fun onlyOnAnEmulator() = assumeTrue(Build.HARDWARE in listOf("ranchu", "goldfish"))
 
-    @Test fun fieldAndButtonsStayInSightAboveTheKeyboard() {
-        store.saveNoRoom(NoRoom(listOf("Lemons", "Yogurt", "Rice", "Oat milk", "Tea", "Bananas"), true, 600))
-        ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) { compose.onAllNodesWithText("List").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNode(hasText("List") and hasClickAction()).performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Add again").fetchSemanticsNodes().isNotEmpty() }
-            save("keyboard-before")
-            compose.onNode(hasSetTextAction()).performClick()
-            Thread.sleep(2_500) // the keyboard slides in
-            save("keyboard-open")
-            compose.onNode(hasSetTextAction()).assertIsDisplayed()
-            compose.onNodeWithText("Add again").assertIsDisplayed()
+    @Test fun picturesWithTheKeyboardClosedAndOpen() {
+        try {
+            store.saveNoRoom(NoRoom(listOf("Lemons", "Yogurt", "Rice", "Oat milk", "Tea", "Bananas"), true, 600))
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(20_000) { compose.onAllNodesWithText("List").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasText("List") and hasClickAction()).performClick()
+                compose.waitUntil(10_000) { compose.onAllNodesWithText("Add again").fetchSemanticsNodes().isNotEmpty() }
+                save("keyboard-before")
+                compose.onNode(hasSetTextAction()).performClick()
+                Thread.sleep(2_500) // the keyboard slides in
+                save("keyboard-open")
+                compose.onNode(hasSetTextAction()).assertIsDisplayed()
+                compose.onNodeWithText("Add again").assertIsDisplayed()
+            }
+        } finally {
+            store.saveNoRoom(null)
         }
     }
 
