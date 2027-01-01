@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 
 import address                                              # noqa: E402
 import connect as connected                                 # noqa: E402
+import doorbell                                             # noqa: E402
 import duo                                                  # noqa: E402
 import facts                                                # noqa: E402
 import listen                                               # noqa: E402
@@ -32,7 +33,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES}
 
 
 class Log:
@@ -126,7 +127,8 @@ def two_portals(given) -> int:
             print(f"{room.name}: launcher {room.prepare(given.launcher)}, {(given.launcher / 'commit').read_text().strip()}", flush=True)
         for room, other in (rooms, rooms[::-1]):
             print(room.join(other), flush=True)
-        test = listen.ListenTest if given.part in listen.NAMES else turn.TurnTest if given.part in turn.NAMES else duo.DuoTest
+        test = next(kind for kind, names in ((listen.ListenTest, listen.NAMES), (turn.TurnTest, turn.NAMES), (doorbell.DoorbellTest, doorbell.NAMES),
+                                             (duo.DuoTest, duo.NAMES)) if given.part in names)
         test(*rooms, results, given.out).run(given.part)
         judge(results, logs, given.out)
     except Stopped as error:
@@ -143,7 +145,7 @@ def two_portals(given) -> int:
 
 def main() -> int:
     given = arguments()
-    if given.part in {**duo.NAMES, **listen.NAMES, **turn.NAMES}:
+    if given.part in {**duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES}:
         return two_portals(given)
 
     def device(serial: str) -> Device:

@@ -101,14 +101,17 @@ class ListenTest(DuoTest):
         ops = " ".join(shell(f"cmd appops get {PACKAGE} RECORD_AUDIO", must=False).split())[:200]
         return f"appops: {ops}; audio: {recorders(shell('dumpsys audio', must=False))}; windows: {own_windows(shell('dumpsys window windows', must=False))}"
 
+    def nodes(self, room: Room) -> list:
+        """What the room shows, its accessibility service's windows too: they stay up while this looks."""
+        text = room.app.device.shell(f"CLASSPATH={TMP}/eyes.jar:/system/framework/uiautomator.jar app_process /system/bin Eyes beside", seconds=40, must=False)
+        try:
+            return Screen(text).nodes
+        except Exception as error:      # noqa: BLE001
+            raise Unproven(f"{room.name}'s windows cannot be read: {text[-300:]}") from error
+
     def stop_button(self):
         """The box of "Stop" in the listened-to room's banner."""
-        app = self.b.app
-        text = app.device.shell(f"CLASSPATH={TMP}/eyes.jar:/system/framework/uiautomator.jar app_process /system/bin Eyes beside", seconds=40, must=False)
-        try:
-            nodes = Screen(text).nodes
-        except Exception as error:      # noqa: BLE001
-            raise Unproven(f"{self.b.name}'s windows cannot be read: {text[-300:]}") from error
+        nodes = self.nodes(self.b)
         if not any("listening to this room" in n.text + n.desc for n in nodes):
             raise Unproven(f"no banner among {len(nodes)} things on {self.b.name}'s screen; {self.told(self.b)}")
         return next((n.box for n in nodes if n.text == "Stop" and not n.box.empty), None)
