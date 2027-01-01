@@ -73,11 +73,11 @@ class Model(dialled.DialledTest):
             self.over("off")
         label = "Message" if self.a.app.size == "upright" else "Leave a message"
         if self.ended == "declined":
-            return page("Kit den can’t talk right now", "Try again", label, "Close", at=(0, 150, 440) if self.wrong == "overlap" and self.a.app.scale == 1.3 else (0, 220, 440))
+            return page("Kit den can’t talk right now", "Try again", label, "Close", "Closing in 5 s", at=(0, 150, 440, 600) if self.wrong == "overlap" and self.a.app.scale == 1.3 else (0, 220, 440, 600))
         if self.ended == "silent":
             return page("Kit den didn’t answer", "Try again", label, "Close")
         if self.ended == "off" and not (self.wrong == "closes" and self.now - self.at > 8):
-            return page("Their Portal is offline", "Try again")
+            return page("Their Portal is offline", "Try again", *(["Closing in 5 s"] if self.wrong == "counts" else []))
         return page("Call with Kit den ended") if self.ended == "ended" else page("Home")
 
     def waits(self, what, wanted, seconds, fault=False):
@@ -109,7 +109,7 @@ class Dialled(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPP"), ("overlap", "PPFPFPPPP"), ("short", "PPPPPFPPP"), ("closes", "PPPPPPFPP"), ("rings on", "PPPPPPPFP"),
+        for wrong, seen in (("", "PPPPPPPPP"), ("overlap", "PPFPFPPPP"), ("short", "PPPPPFPPP"), ("closes", "PPPPPPFPP"), ("counts", "PPPPPPFPP"), ("rings on", "PPPPPPPFP"),
                             ("records", "FFFFFFPFF")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, self.said)

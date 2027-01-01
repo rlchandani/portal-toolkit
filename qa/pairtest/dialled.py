@@ -12,7 +12,7 @@ from results import Fault, Unproven
 FITS = {f"duo-dialled/declined-{size}-{scale}": (size, scale) for size in ("upright", "small") for scale in (1.0, 1.3)}
 NAMES = {"duo-dialled": ("duo-dialled/declined-plus-1.0", *FITS, "duo-dialled/not-answered", "duo-dialled/other-portal-is-off", "duo-dialled/taken-back",
                          "duo-dialled/ended-by-the-other-side")}
-COUNTS = "Closes by itself"
+COUNTS = ("Closing in ", "Closes by itself")      # what is seen, and what a screen reader says
 RINGS, FINGER = 45.0, 48
 
 
@@ -82,6 +82,8 @@ class DialledTest(ListenTest):
         self.b.app.press("Decline")
         screen = self.page(f"{self.b.name} can’t talk right now")
         picture = f"launcher/{self.a.app.photo(f'declined {size} {scale}')}"
+        if not any(screen.starting(words) for words in COUNTS):
+            raise Unproven(f"no countdown is found where there is one, so its absence after an error would say nothing: {screen.texts[:12]} [{picture}]")
         told = self.buttons(screen, ("Try again", "Message" if size == "upright" else "Leave a message", "Close"), picture)
         self.results.note("LOOK", f"duo-dialled/declined-{size}-{scale}", f"every word whole, no “…”? {picture}")
         self.nobody_records()
@@ -114,7 +116,7 @@ class DialledTest(ListenTest):
                 screen = self.a.app.look()
                 if not screen.has("Their Portal is offline"):
                     raise Fault(f"the page closes too soon to be read [{picture}]")
-                if screen.starting(COUNTS):
+                if any(screen.starting(words) for words in COUNTS):
                     raise Fault(f"after an error it counts down [{picture}]")
         finally:
             self.b.app.home()
