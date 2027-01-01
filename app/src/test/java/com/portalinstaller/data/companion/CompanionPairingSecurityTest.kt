@@ -97,7 +97,7 @@ class CompanionPairingSecurityTest {
             override fun key() = ByteArray(32)
             override fun peek(): ByteArray? = null
             override fun confirmed() = false
-        }) }.exceptionOrNull() as CompanionException
+        }, justPaired = true) }.exceptionOrNull() as CompanionException
         assertEquals(403, error.error.status)
         assertEquals("pair_again", error.error.code)
     }

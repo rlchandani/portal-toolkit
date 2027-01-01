@@ -98,7 +98,7 @@ class CompanionRepository(
         try {
             val saved = withContext(io) { store.load() }
             synchronized(lock) { sessions = saved }
-            provisionHousehold(saved)
+            provisionHousehold(saved, justPaired = false)
             restoreActivePortal(saved)
             if (saved.isNotEmpty()) lookForMovedPortals()
             mutableState.update { it.copy(devices = saved.map { session -> session.device }) }
@@ -184,7 +184,7 @@ class CompanionRepository(
                     }
                     synchronized(lock) { sessions = candidate; current = session }
                     troubles.clear(session.device.id)
-                    provisionHousehold(listOf(session))
+                    provisionHousehold(listOf(session), justPaired = true)
                     mutableState.update { it.copy(devices = candidate.map { saved -> saved.device }, activeDeviceId = session.device.id,
                         photoFolder = session.device.photoFolder, photoBrowseAll = session.device.photoBrowseAll, busy = false,
                         selectedTargetIds = if (explicitTargetSelection) it.selectedTargetIds else candidate.map { saved -> saved.device.id }.toSet()) }
@@ -1075,17 +1075,18 @@ class CompanionRepository(
     }
 
     /**
-     * Best effort: makes each Portal in [targets] hold this phone's household key so Portals can
-     * sign messages to each other. Failures (offline, older Portal without the route) are ignored
-     * and retried on the next load or pairing.
+     * Best effort: makes a Portal that was [justPaired] hold this phone's household key so Portals can
+     * sign messages to each other; for the others it only finds out whether they do. Failures (offline,
+     * older Portal without the route) are ignored; the next load asks again.
      */
-    private fun provisionHousehold(targets: List<CompanionSession>) {
+    private fun provisionHousehold(targets: List<CompanionSession>, justPaired: Boolean) {
         val source = household ?: return
         scope.launch(io) {
             android.util.Log.i(HOUSEHOLD_TAG, "syncing household key with ${targets.size} portal(s)")
             targets.forEach { session ->
                 try {
-                    val held = CompanionHousehold.provision(client, session, source, troubles)
+                    val held = CompanionHousehold.provision(client, session, source, troubles, justPaired,
+                        retriesMs = if (justPaired) KEY_RETRIES_MS else emptyList())
                     val fp = source.peek()?.let(CompanionHousehold::fingerprint) ?: "none"
                     android.util.Log.i(HOUSEHOLD_TAG, "portal ${session.device.id.take(6)} holds key=$held fp=$fp")
                 }
@@ -1101,6 +1102,8 @@ class CompanionRepository(
         private const val HOUSEHOLD_TAG = "PortalHousehold"
         private const val ACTIVE_TAG = "PortalActive"
         private const val SEARCH_AGAIN_MS = 5 * 60_000L
+        /** Right after pairing the Portal takes the key for ten minutes; a lost request shouldn't cost a second PIN. */
+        private val KEY_RETRIES_MS = listOf(5_000L, 30_000L)
 
         fun create(context: Context): CompanionRepository = CompanionRepository(CompanionClient(), FileCompanionSessionStore.create(context),
             discovery = NsdCompanionDiscovery(context.applicationContext), preloadManagement = false,

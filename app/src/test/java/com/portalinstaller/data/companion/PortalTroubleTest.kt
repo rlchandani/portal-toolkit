@@ -68,13 +68,13 @@ class PortalTroubleTest {
             if (r.method == "GET") CompanionResponse(200, """{"ok":true,"configured":true,"fingerprint":"abcd1234"}""")
             else CompanionResponse(403, """{"ok":false,"error":"pair_again"}""")
         }
-        try { CompanionHousehold.provision(refusing, session, Keys(key), board); fail("refused") } catch (e: CompanionException) {
+        try { CompanionHousehold.provision(refusing, session, Keys(key), board, justPaired = true); fail("refused") } catch (e: CompanionException) {
             assertEquals("pair_again", e.error.code)
         }
         assertEquals(PortalTrouble.KEY_DIFFERS, board.state.value.of("a"))
         val same = CompanionHousehold.fingerprint(key)
         val matching = CompanionClient { CompanionResponse(200, """{"ok":true,"configured":true,"fingerprint":"$same"}""") }
-        assertTrue(CompanionHousehold.provision(matching, session, Keys(key), board))
+        assertTrue(CompanionHousehold.provision(matching, session, Keys(key), board, justPaired = false))
         assertNull(board.state.value.of("a"))
     }
 

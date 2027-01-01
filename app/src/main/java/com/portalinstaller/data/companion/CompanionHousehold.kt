@@ -3,7 +3,9 @@ package com.portalinstaller.data.companion
 import android.content.Context
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.io.IOException
 import java.security.SecureRandom
+import kotlinx.coroutines.delay
 
 /**
  * The household key: one secret this phone generates and provisions to every paired Portal over
@@ -89,10 +91,18 @@ object CompanionHousehold {
     fun adoptedKey(reply: JSONObject, expectedFingerprint: String): ByteArray? =
         fromHex(reply.optString("key"))?.takeIf { it.size == KEY_SIZE && fingerprint(it) == expectedFingerprint }
 
-    /** Brings [session]'s Portal and this phone onto one household key. Returns true when they match. */
-    suspend fun provision(client: CompanionClient, session: CompanionSession, source: HouseholdKeySource): Boolean {
+    /**
+     * Brings [session]'s Portal and this phone onto one household key. Returns true when they match.
+     *
+     * The key is given or taken only when a person has [justPaired] at the Portal; otherwise this only compares. A saved
+     * address may be somebody else's by now, who could say "no key here" and be given it, or hand out one of his own.
+     * Portals take and give it at no other time either.
+     */
+    suspend fun provision(client: CompanionClient, session: CompanionSession, source: HouseholdKeySource, justPaired: Boolean): Boolean {
         val remote = client.get(session, ROUTE)
-        return when (plan(remote, source.peek(), source.confirmed())) {
+        val plan = plan(remote, source.peek(), source.confirmed())
+        if (plan != HouseholdPlan.IN_SYNC && !justPaired) return false
+        return when (plan) {
             HouseholdPlan.IN_SYNC -> true.also { source.markConfirmed() }
             HouseholdPlan.ADOPT -> {
                 val reply = client.post(session, ROUTE, JSONObject().put("share", true))
@@ -107,13 +117,26 @@ object CompanionHousehold {
         }
     }
 
-    /** [provision], and [board] learns whether this Portal needs pairing again to share the key (403 `pair_again`). */
+    /** [provision], and [board] learns whether this Portal needs pairing again to share the key. */
     suspend fun provision(client: CompanionClient, session: CompanionSession, source: HouseholdKeySource,
-                          board: PortalTroubleBoard): Boolean = try {
-        provision(client, session, source).also { held -> if (held) board.clear(session.device.id) }
+                          board: PortalTroubleBoard, justPaired: Boolean, retriesMs: List<Long> = emptyList()): Boolean = try {
+        withRetries(retriesMs) { provision(client, session, source, justPaired) }.also { held ->
+            if (held) board.clear(session.device.id)
+            else if (!justPaired) board.report(session.device.id, PortalTrouble.KEY_DIFFERS)
+        }
     } catch (e: CompanionException) {
         board.report(session.device.id, PortalTrouble.of(e))
         throw e
+    }
+
+    /** Again after a request that got no answer. What the Portal said stands. */
+    private suspend fun withRetries(pausesMs: List<Long>, attempt: suspend () -> Boolean): Boolean {
+        for (pause in pausesMs) {
+            try { return attempt() }
+            catch (said: CompanionException) { throw said }
+            catch (_: IOException) { delay(pause) }
+        }
+        return attempt()
     }
 
     private const val KEY_SIZE = 32
