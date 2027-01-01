@@ -94,18 +94,24 @@ wire() {
 # A sound server of its own, with a mouth and an ear for each emulator; nothing is played aloud and nothing is kept (mute.py).
 sound() {
     command -v pulseaudio pacat > /dev/null || sudo -n apt-get install -y -q pulseaudio pulseaudio-utils > "$OUT/sound.txt" 2>&1
-    export KIT_SOUND=unix:$WORK/sound PULSE_RUNTIME_PATH=$WORK/pulse
-    mkdir -p "$PULSE_RUNTIME_PATH"
-    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no -L "module-native-protocol-unix auth-anonymous=1 socket=$WORK/sound" \
+    # The emulator looks for the server only where a user's own one would be, and for its number beside it.
+    local place=$WORK/run/pulse
+    mkdir -p "$place"
+    chmod 700 "$WORK/run" "$place"
+    export KIT_SOUND=unix:$place/native PULSE_RUNTIME_PATH=$place PULSE_COOKIE=$place/cookie
+    head -c 256 /dev/zero > "$place/cookie"
+    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --log-level=info -L "module-native-protocol-unix auth-anonymous=1 socket=$place/native" \
         -L "module-null-sink sink_name=talk_a" -L "module-null-sink sink_name=ear_a" \
         -L "module-null-sink sink_name=talk_b" -L "module-null-sink sink_name=ear_b" >> "$OUT/sound.txt" 2>&1 < /dev/null &
     PIDS+=($!)
-    for _ in $(seq 20); do [ ! -S "$WORK/sound" ] || break; sleep 0.5; done
+    echo "$!" > "$place/pid"
+    for _ in $(seq 20); do [ ! -S "$place/native" ] || break; sleep 0.5; done
     pactl --server="$KIT_SOUND" list short sinks
 }
 
 hears() { # a or b: the next emulator
-    SOUND=(PULSE_SERVER="$KIT_SOUND" PULSE_SINK="ear_$1" PULSE_SOURCE="talk_$1.monitor" QEMU_AUDIO_DRV=pa QEMU_PA_SERVER="$KIT_SOUND" QEMU_PA_SINK="ear_$1" QEMU_PA_SOURCE="talk_$1.monitor")
+    SOUND=(XDG_RUNTIME_DIR="$WORK/run" PULSE_SERVER="$KIT_SOUND" PULSE_SINK="ear_$1" PULSE_SOURCE="talk_$1.monitor"
+        QEMU_AUDIO_DRV=pa QEMU_PA_SERVER="$KIT_SOUND" QEMU_PA_SINK="ear_$1" QEMU_PA_SOURCE="talk_$1.monitor")
 }
 
 card() { # NUMBER: the next emulator's second card
@@ -140,6 +146,11 @@ case $what in
         FRONT=${FRONT_OF_PHONE:-none}
         if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; [ "$part" != duo-phone ] || { MORE=(); start phone 34 5558 1080 2400 420 3072 2; }; else start phone 34 5556 1080 2400 420 3072 3; fi
         up 5554 5556 $([ "$part" != duo-phone ] || echo 5558)
+        if [ "$part" = duo-mute ]; then
+            echo "who is connected to the sound server:"
+            pactl --server="$KIT_SOUND" list short clients
+            ldd "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* | grep -i pulse || echo "the emulator loads its sound library by itself"
+        fi
         PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \
             --launcher "$launcher" --second "${SECOND_LAUNCHER:-$launcher}" --apks "$apks" --out "$OUT"
         ;;
