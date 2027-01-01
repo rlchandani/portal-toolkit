@@ -250,9 +250,16 @@ jobs:
       - name: Emulator and images
         run: |
           set +o pipefail
-          yes | sdkmanager emulator "build-tools;35.0.0" "system-images;android-29;default;x86_64" "system-images;android-34;default;x86_64" > /dev/null
+          # a download that breaks off is no result
+          images=("$ANDROID_HOME/system-images/android-29/default/x86_64/system.img" "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img")
+          for try in 1 2 3; do
+            yes | sdkmanager emulator "build-tools;35.0.0" "system-images;android-29;default;x86_64" "system-images;android-34;default;x86_64" > /dev/null || true
+            if [ -x "$ANDROID_HOME/emulator/emulator" ] && ls "${images[@]}"; then break; fi
+            echo "try $try: not everything is there"
+            sleep 10
+          done
           set -o pipefail
-          ls "$ANDROID_HOME/system-images/android-29/default/x86_64/system.img" "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img"
+          ls "${images[@]}" "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
