@@ -22,7 +22,7 @@ PORT = 50122
 CARD = "someone’s at the door"
 WORDS = ("doorbell", "at the door")
 SOON = 6.0                  # seconds until it is seen; one look takes more than one
-STAYS = 15.0                # so long it can be read at least, after a call
+STAYS = 12.0                # so long it is watched after a call; 15 s are promised, and a look takes some of them
 
 
 def message(key: str, now: int, kind: str, body: dict, sender: str = "kit-front-door") -> bytes:

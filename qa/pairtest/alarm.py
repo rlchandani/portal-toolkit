@@ -97,9 +97,15 @@ class AlarmTest(LongerTest):
             self.b.app.pause(min(2.0, left / 1000 + 0.1))
 
     def rings(self) -> bool:
-        """The alarm's own page. Home names the next alarm too."""
+        """The alarm's own page, or its strip on the page of a call. Home names the next alarm too, without Snooze."""
         words = self.shown()
-        return any(LABEL in word for word in words) and any(word.startswith("Snooze") for word in words)
+        return any(LABEL in word or "Alarm ringing" in word for word in words) and any(word.startswith("Snooze") for word in words)
+
+    def dismissed(self) -> None:
+        box = next((n.box for n in self.nodes(self.b) if n.text in ("Dismiss", "Stop alarm") and not n.box.empty), None)
+        if box:
+            self.b.app.device.shell("input tap {} {}".format(*box.center))
+            self.b.app.pause(1)
 
     def alone(self) -> str:
         """Nobody presses anything: the alarm comes, and the call is not hung up by it."""

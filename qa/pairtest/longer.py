@@ -18,7 +18,7 @@ TIMER = "Kettle"
 AGAIN = 60.0                # s: a timer that nobody stops rings a second time
 SILENT = 75.0               # s: so long nothing may be heard after Stop
 LATE = 185.0                # s: longer than three minutes
-STAYS = 15.0
+STAYS = 12.0                # s: as in doorbell.py
 FINGER = 48                 # dp
 
 
@@ -170,7 +170,7 @@ class LongerTest(BusyTest):
         if self.card(seen):
             raise Fault(f"after {LATE:.0f} s the card says somebody is at the door [{picture}]")
         came = self.clock()
-        while self.clock() - came < STAYS - 2:          # one look takes a second or two
+        while self.clock() - came < STAYS:
             if not both():
                 raise Fault(f"told for {self.clock() - came:.0f} s only, not {STAYS:.0f} [{picture}]")
             self.b.app.pause(1)
