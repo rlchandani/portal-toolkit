@@ -51,10 +51,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppUpdater.resumeIfAllowed(this)
-    }
-
-    override fun onStart() {
-        super.onStart()
+        // Not in onStart: Android stops a covered page only a moment later. Opened again before that, it is resumed but not started.
         keepCallInFront()
     }
 

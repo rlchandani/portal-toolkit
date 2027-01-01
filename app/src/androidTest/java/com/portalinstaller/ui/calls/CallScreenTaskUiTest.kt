@@ -7,8 +7,10 @@
 package com.portalinstaller.ui.calls
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -112,6 +114,41 @@ class CallScreenTaskUiTest {
             assertOneCallScreenInFront()
             assertSame(screen, inFront())
         }
+    }
+
+    /** Just after the call came up, Android has paused the app's page but not stopped it yet. Opening the app then hid the call. */
+    @Test fun openingTheAppAtOnceWhenTheCallComesUpDoesNotHideIt() {
+        openApp()
+        val app = checkNotNull(inFront())
+        val opener = OpensTheAppAtOnce()
+        app.application.registerActivityLifecycleCallbacks(opener)
+        try {
+            ring("first")
+            waitUntil("the app came up over the call") { opener.appCameUp }
+            SystemClock.sleep(SETTLE_MS)
+            assertOneCallScreenInFront()
+            assertTrue(PhoneCalls.state.value.rings("first"))
+        } finally {
+            app.application.unregisterActivityLifecycleCallbacks(opener)
+        }
+    }
+
+    /** Opens the app once, in the very moment the call screen is in front. */
+    private inner class OpensTheAppAtOnce : Application.ActivityLifecycleCallbacks {
+        private var opened = false
+        @Volatile var appCameUp = false
+            private set
+
+        override fun onActivityResumed(activity: Activity) {
+            if (activity is PhoneCallActivity && !opened) { opened = true; context.startActivity(appIntent()) }
+            if (activity is MainActivity && opened) appCameUp = true
+        }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     /** It would open the microphone and the camera without a tap. */
