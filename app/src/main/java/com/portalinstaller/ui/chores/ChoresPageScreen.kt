@@ -107,7 +107,7 @@ fun ChoresPageScreen(onPairAgain: (String) -> Unit, onBack: () -> Unit) {
                             onAdd = { editing = Editing.Kid(KidDraft.next(board.liveKids.size)) })
                     }
                     if (board.liveKids.isNotEmpty()) item(key = "chores") {
-                        ChoreListCard(board, today, canAdd = board.liveChores.size < ChoreLimits.MAX_CHORES,
+                        ChoreListCard(board, today, canAdd = ChoreBoard.canAdd(board, today),
                             onEdit = { editing = Editing.Chore(ChoreDraft.of(it)) },
                             onAdd = { editing = Editing.Chore(ChoreDraft(day = today)) })
                     }

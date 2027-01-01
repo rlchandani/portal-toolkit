@@ -8,6 +8,7 @@ package com.portalinstaller.data.chores
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,20 @@ class ChoreModelTest {
         assertEquals(ChoreSchedule.Weekdays(setOf(1, 3, 5)), state.chores.getValue("chtoys").schedule)
         assertNull(state.chores.getValue("chtoys").kid)
         assertEquals(state, ChoreCodec.decodeState(ChoreCodec.encodeState(state)))
+    }
+
+    @Test fun oneTimeChoresThatAreOverTakeNoPlace() {
+        fun once(id: String, day: Int, deleted: Boolean = false) =
+            id to Chore(id, "Once", "cup", null, 1, ChoreSchedule.Once(day), false, 1, "kitchen", deleted)
+        val board = state.copy(chores = state.chores + listOf(once("chpast", monday - 1), once("chtoday", monday), once("chnext", monday + 1),
+            once("chlost", monday + 1, deleted = true)))
+        assertEquals("two that repeat, today's and tomorrow's", 4, ChoreBoard.placesTaken(board, monday))
+        assertEquals("the next day today's is over too", 3, ChoreBoard.placesTaken(board, monday + 1))
+        val full = ChoreState(chores = (1..ChoreLimits.MAX_CHORES).associate { once("chold$it", monday - it) })
+        assertTrue("forty that are over leave room", ChoreBoard.canAdd(full, monday))
+        val busy = ChoreState(chores = (1..ChoreLimits.MAX_CHORES).associate { once("chnew$it", monday) })
+        assertFalse(ChoreBoard.canAdd(busy, monday))
+        assertTrue(ChoreBoard.canAdd(busy, monday + 1))
     }
 
     @Test fun weekTotalsPendingAndGoalLineMatchThePortal() {
