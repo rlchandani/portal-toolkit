@@ -139,7 +139,10 @@ class HouseholdListController(
         val sentAfterWaiting = outcome.acked.count { it in waited && it !in outcome.refused }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
         // A Portal that went away in the middle has taken some too, but the status line already tells what still waits.
-        if (sentAfterWaiting > 0 && outcome.reached.isNotEmpty()) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
+        // New things that no Portal took have a card of their own; a tick, a rename or a removal would otherwise just turn back.
+        val turnedBack = sending.count { it.op != ListOp.ADD && it.aid in outcome.dropped }
+        if (turnedBack > 0) snack(HouseholdListStatus.turnedBack(turnedBack), undoable = false)
+        else if (sentAfterWaiting > 0 && outcome.reached.isNotEmpty()) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
         publish()
     }
 

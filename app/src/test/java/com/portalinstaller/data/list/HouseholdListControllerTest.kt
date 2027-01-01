@@ -203,6 +203,18 @@ class HouseholdListControllerTest {
         assertEquals(listOf("Milk"), store.queue.mapNotNull { it.text })
     }
 
+    @Test fun aTickThatIsRejectedIsNotTurnedBackWithoutAWord() = runTest {
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Eggs"); advanceUntilIdle()
+        fa.rejectWith = 400; la.rejectWith = 400
+        c.toggle(HouseholdListIds.itemId("Eggs")); advanceUntilIdle()
+        assertEquals("1 change couldn’t be saved on the Portals. Try again.", c.state.value.snack!!.text)
+        assertEquals(listOf("Eggs"), c.state.value.view.open.map { it.text })
+        la.rejectWith = null
+        c.toggle(HouseholdListIds.itemId("Eggs")); advanceUntilIdle()
+        assertEquals("one Portal took it", "Ticked Eggs.", c.state.value.snack!!.text)
+    }
+
     @Test fun duplicateAddIsCaughtLocally() = runTest {
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Eggs"); advanceUntilIdle()

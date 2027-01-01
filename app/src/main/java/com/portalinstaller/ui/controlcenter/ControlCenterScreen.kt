@@ -105,6 +105,7 @@ import com.portalinstaller.data.companion.CompanionTargets
 import com.portalinstaller.data.store.ThemeMode
 import com.portalinstaller.ui.DeviceToolsScreenHold
 import com.portalinstaller.ui.MainScreen
+import com.portalinstaller.ui.common.OneLineLabel
 import com.portalinstaller.ui.common.ChoiceDropdown
 import com.portalinstaller.ui.common.ChoiceOption
 import com.portalinstaller.ui.common.JoinedAction
@@ -402,7 +403,7 @@ fun ControlCenterScreen() {
                             detail = CenterDetail.NONE
                         },
                         icon = { ControlGlyph(item.glyph, modifier = Modifier.size(23.dp)) },
-                        label = { Text(item.label) })
+                        label = { OneLineLabel(item.label) })
                 }
             }
         },

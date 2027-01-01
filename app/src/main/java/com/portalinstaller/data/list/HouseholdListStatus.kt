@@ -32,6 +32,8 @@ object HouseholdListStatus {
 
     fun sent(count: Int, reached: List<String>): String = "Sent ${changes(count)} to ${portals(reached)}."
 
+    fun turnedBack(count: Int): String = "${changes(count)} couldn’t be saved on the Portals. Try again."
+
     /** Things one list can hold, ticked ones included: the Portals' own limit. */
     const val LIST_MAX = 600
 
