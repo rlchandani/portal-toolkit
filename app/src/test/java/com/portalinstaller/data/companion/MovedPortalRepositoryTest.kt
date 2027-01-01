@@ -93,6 +93,34 @@ class MovedPortalRepositoryTest {
         assertTrue(store.saves.isEmpty())
     }
 
+    /** The search can do nothing for an address that somebody typed in. It must not make it start again with every failure. */
+    @Test fun anOpenPortalTheSearchCannotHelpKeepsThePauses() = runTest {
+        val typed = CompanionSession(lan.saved(kitchen, "192.168.1.20").device.copy(endpoint = "http://kitchen.local:8723"), kitchen.token)
+        val repo = repository(Store(listOf(typed, lan.saved(living, "192.168.1.21"))))
+        repo.ready.join()
+        repo.selectDevice("k").join()
+        for (second in 10..600 step 10) {
+            delay(10_000)
+            if (second % 30 == 0) repo.refreshStatus().join()
+            if (second % 20 == 0) repo.lookAgain()
+        }
+        assertTrue("in ten minutes: ${lan.searches}", lan.searches in 4..7)
+    }
+
+    @Test fun anOpenPortalThatIsThereButFailsIsNotAskedAllTheTime() = runTest {
+        lan.at["192.168.1.20"] = MovedPortalsLan.Device { request, host, port ->
+            if (!request.url.endsWith("/whereis")) throw IOException("busy")
+            kitchen.answer(request, host, port)
+        }
+        val repo = repository(Store(listOf(lan.saved(kitchen, "192.168.1.20"))))
+        repo.ready.join()
+        repo.selectDevice("k").join()
+        repeat(20) { delay(30_000); repo.refreshStatus().join() }
+        val questions = lan.requests.count { it.url.endsWith("/whereis") }
+        assertTrue("in ten minutes: $questions", questions in 4..7)
+        assertEquals(0, lan.searches)
+    }
+
     @Test fun whenEveryPortalIsThereNothingIsSearched() = runTest {
         lan.at["192.168.1.20"] = kitchen
         val repo = repository(Store(listOf(lan.saved(kitchen, "192.168.1.20"))))

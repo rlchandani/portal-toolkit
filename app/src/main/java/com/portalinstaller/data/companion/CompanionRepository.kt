@@ -89,7 +89,9 @@ class CompanionRepository(
     /** Portals this phone failed to use since the last search, and those that search didn't find. */
     private val unreachable = mutableSetOf<String>()
     private var missing = emptySet<String>()
-    /** Searches in a row after which one was still missing: each one waits longer. */
+    /** Everyone the last search was about, also a Portal it can do nothing for (typed in by name, or proven but failing). */
+    private var searchedFor = emptySet<String>()
+    /** Searches in a row that didn't help everyone they were about: each one waits longer. */
     private var misses = 0
     private var searchedAt: Long? = null
     /** A search is due at once, or as soon as this phone is on Wi-Fi. */
@@ -902,7 +904,7 @@ class CompanionRepository(
         if (synchronized(lock) { missing.isNotEmpty() || searchDue }) lookForMovedPortals()
     }
 
-    /** One search at a time. A Portal that fails for the first time is looked for at once, a missing one ever less often. */
+    /** One search at a time. A Portal the last one wasn't about is looked for at once, the others ever less often. */
     private fun lookForMovedPortals(failed: String? = null) {
         val finder = finder ?: return
         val job = synchronized(lock) {
@@ -910,7 +912,7 @@ class CompanionRepository(
             if (failed != null) unreachable += failed
             val pause = SEARCH_PAUSES_MS[(misses - 1).coerceIn(SEARCH_PAUSES_MS.indices)]
             val recent = searchedAt?.let { clock() - it in 0 until pause } == true
-            val news = searchDue || failed != null && failed !in missing
+            val news = searchDue || failed != null && failed !in searchedFor
             if (searchJob?.isActive == true || recent && !news) return
             scope.launch(start = CoroutineStart.LAZY) { search(finder) }.also { searchJob = it }
         }
@@ -934,13 +936,15 @@ class CompanionRepository(
                 return
             }
             synchronized(lock) {
-                misses = if (outcome.missing.isEmpty()) 0 else if (missing.containsAll(outcome.missing)) misses + 1 else 1
+                val open = outcome.missing + (failed - outcome.moved.keys)
+                misses = if (open.isEmpty()) 0 else if (searchedFor.containsAll(open)) misses + 1 else 1
                 missing = outcome.missing
+                searchedFor = open + outcome.moved.keys
                 searchedAt = clock()
                 unreachable -= outcome.moved.keys
             }
             if (outcome.moved.isNotEmpty()) move(saved, outcome.moved)
-        } while (synchronized(lock) { searchDue || !missing.containsAll(unreachable) })
+        } while (synchronized(lock) { searchDue || !searchedFor.containsAll(unreachable) })
     }
 
     /** All in one write, so that two Portals that changed places never share an address. */

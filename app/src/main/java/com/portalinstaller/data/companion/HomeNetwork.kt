@@ -26,12 +26,16 @@ internal object HomeNetwork {
         val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
         if (manager == null) { close(); return@callbackFlow }
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var latest: Network? = null
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
                 val addresses = properties.linkAddresses.map { it.address }.filterIsInstance<Inet4Address>()
                     .mapNotNull { it.hostAddress }.sorted()
-                if (addresses.isNotEmpty()) trySend("$network $addresses")
+                if (addresses.isEmpty()) return
+                latest = network
+                trySend("$network $addresses")
             }
-            override fun onLost(network: Network) { trySend(null) }
+            // Between two networks the old one may be reported lost after the new one is there.
+            override fun onLost(network: Network) { if (network == latest) { latest = null; trySend(null) } }
         }
         val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
         try { manager.registerNetworkCallback(request, callback) }
