@@ -25,6 +25,8 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
     var refuseAdds: String? = null
     /** Happens on the phone while this Portal is still answering. */
     var whileAnswering: () -> Unit = {}
+    /** So many posts it takes, then it can't be reached. */
+    var goesAwayAfter: Int? = null
     private var removed = listOf<JSONObject>()
 
     private fun state(): JSONObject = JSONObject().put("ok", true).put("revision", "%012x".format(items.size + 0xabc))
@@ -40,6 +42,7 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
     override suspend fun post(body: JSONObject): JSONObject {
         if (!reachable) throw IOException("unreachable")
         if (ended) throw CompanionException(CompanionError("unauthorized", "ended", 401))
+        goesAwayAfter?.let { if (posts.size >= it) throw IOException("gone") }
         rejectWith?.let { throw CompanionException(CompanionError("bad_actions", "bad", it)) }
         posts += body
         whileAnswering.also { whileAnswering = {} }()

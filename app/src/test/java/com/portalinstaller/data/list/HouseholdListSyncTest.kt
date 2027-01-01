@@ -76,6 +76,31 @@ class HouseholdListSyncTest {
         }
     }
 
+    @Test fun whatAPortalTookBeforeItWentAwayIsOnTheListThatIsShown() = runTest {
+        val fa = FakeListPortal("Family Area").apply { goesAwayAfter = 1 }
+        val many = (1..60).map { PendingAction("a$it", ListOp.ADD, it.toLong(), HouseholdListIds.itemId("Thing $it"), "Thing $it", null, emptyList()) }
+        val out = HouseholdListSync.run(listOf(fa), many, "P", null)
+        assertEquals(50, out.acked.size)
+        assertEquals(50, out.snapshot!!.items.size)
+        assertEquals(listOf("Family Area"), out.unreached)
+    }
+
+    @Test fun whatAPortalRefusedBeforeItWentAwayIsStillSaid() = runTest {
+        val fa = FakeListPortal("Family Area").apply { goesAwayAfter = 1; refuseAdds = "full" }
+        val many = (1..60).map { PendingAction("a$it", ListOp.ADD, it.toLong(), HouseholdListIds.itemId("Thing $it"), "Thing $it", null, emptyList()) }
+        val out = HouseholdListSync.run(listOf(fa), many, "P", null)
+        assertEquals((1..50).map { "a$it" }.toSet(), out.refused.keys)
+        assertEquals("the same have left the queue", out.acked, out.refused.keys)
+    }
+
+    @Test fun aPortalThatRejectsEverythingDoesNotSayWhatTheListIs() = runTest {
+        val no = FakeListPortal("Family Area").apply { rejectWith = 400 }; val yes = FakeListPortal("Living Area")
+        val out = HouseholdListSync.run(listOf(no, yes), listOf(milk), "P", null)
+        assertEquals(listOf("Milk"), out.snapshot!!.items.map { it.text })
+        assertTrue(out.refused.isEmpty())
+        assertEquals("said, not silent", mapOf("a1" to ActionStatus.INVALID), HouseholdListSync.run(listOf(no), listOf(milk), "P", null).refused)
+    }
+
     @Test fun sendsLongQueuesInChunks() = runTest {
         val fa = FakeListPortal("Family Area")
         val many = (1..60).map { PendingAction("a$it", ListOp.TICK, it.toLong(), "h1", null, null, emptyList()) }

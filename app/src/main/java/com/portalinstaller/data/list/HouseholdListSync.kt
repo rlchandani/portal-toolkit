@@ -59,21 +59,27 @@ object HouseholdListSync {
         val reached = mutableListOf<String>(); val unreached = mutableListOf<String>()
         val ended = mutableListOf<CompanionDevice>()
         val answers = HashMap<String, Set<ActionStatus>>()
+        var halfway: ListSnapshot? = null
         for (portal in portals) {
+            var answered: JSONObject? = null
+            val mine = HashMap<String, ActionStatus>()
             try {
-                val mine = HashMap<String, ActionStatus>()
-                val last = send(portal, queue, device, expectedRevision, acked, dropped, mine) ?: portal.get()
-                mine.forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
+                val last = send(portal, queue, device, expectedRevision, acked, dropped, mine) { answered = it } ?: portal.get()
                 HouseholdListParser.snapshot(last)?.let { lists += mine.values.count(::isRefusal) to it }
                 reached += portal.name
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
+                // It took the first parts before it went away: what left the queue has to be on the list that is shown.
+                halfway = answered?.let(HouseholdListParser::snapshot) ?: halfway
                 if (PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED) ended += portal.device else unreached += portal.name
+            } finally {
+                // Also what it refused before it went away: that has left the queue too.
+                mine.forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
             }
         }
         // One Portal may have taken what another had no room for: show the list that has the most of what was sent.
-        return SyncOutcome(lists.minByOrNull { it.first }?.second, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
+        return SyncOutcome(lists.minByOrNull { it.first }?.second ?: halfway, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
     }
 
     private fun isRefusal(status: ActionStatus) = status == ActionStatus.FULL || status == ActionStatus.INVALID
@@ -90,7 +96,7 @@ object HouseholdListSync {
 
     private suspend fun send(portal: ListPortal, queue: List<PendingAction>, device: String, expected: String?,
                              acked: MutableSet<String>, dropped: MutableSet<String>,
-                             answers: MutableMap<String, ActionStatus>): JSONObject? {
+                             answers: MutableMap<String, ActionStatus>, onAnswer: (JSONObject) -> Unit): JSONObject? {
         var last: JSONObject? = null
         for (chunk in HouseholdListQueue.chunks(queue)) {
             val body = JSONObject().put("device", device).put("actions", JSONArray(chunk.map(HouseholdListQueue::wire)))
@@ -100,9 +106,11 @@ object HouseholdListSync {
                 if (response.has("results")) acked += chunk.map { it.aid }
                 answers += HouseholdListParser.results(response)
                 last = response
+                onAnswer(response)
             } catch (error: CompanionException) {
                 if (error.error.status !in REJECTED) throw error
                 dropped += chunk.map { it.aid }
+                chunk.forEach { answers[it.aid] = ActionStatus.INVALID }
             }
         }
         return last
