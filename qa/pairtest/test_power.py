@@ -82,8 +82,11 @@ class Model(power.PowerTest):
         return 33000.0 if self.open and self.said.startswith("Listening") or self.wrong == "sound goes on" else 200.0
 
     def shell(self, command, **_):
+        if command == "getevent -p":
+            return 'add device 1: /dev/input/event3\n  name:     "Lid"\nadd device 2: /dev/input/event7\n  name:     "Power Button"\n  events:\n'
         if command.startswith("sleep"):
-            self.now += float(re.search(r"sleep ([\d.]+)", command)[1]) + (1.8 if self.wrong != "slow" else 2.6)
+            assert "sendevent /dev/input/event7 1 116 1;" in command, command
+            self.now += float(re.search(r"sleep ([\d.]+)", command)[1]) + (0.2 if self.wrong != "slow" else 1.3)
             self.events = f"  {self.now:.3f}  1  1 I PowerManagerService: Going to sleep due to power_button (uid 1000)\n"
             lit = self.due is not None
             if lit and self.due > self.now:

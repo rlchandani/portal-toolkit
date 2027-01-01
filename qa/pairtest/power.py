@@ -20,8 +20,8 @@ SOON = 5.0                  # s after the key
 WATCH = 180.0               # s: so long nothing may open the microphone again
 TIMER = 9.0                 # s: the timer's length; within it the key has to be pressed
 AIM = 0.5                   # s from the key to the light
-KEY = 1.8                   # s: "input" needs about so long; each try corrects it
-LIT = 1.5                   # s: lit again within this time: the try counts
+KEY = 0.2                   # s: until the key is pressed; each try corrects it
+LIT = 1.5                   # s: lit again within this time: the try counts. Android stops the page 0.8 to 1 s after the key
 TRIES, ENOUGH, SURE = 10, 4, 2
 OVER = ("no longer listening", "Connection ended", "Connection lost")      # what the listener may be told
 LOST = "Connection lost"
@@ -84,7 +84,8 @@ class PowerTest(LongerTest):
         a.press("Enter an address instead")
         field = a.wait("the field for the address", lambda s: next((n for n in s.nodes if n.kind.endswith("EditText") and not n.box.empty), None), 8)
         a.tap(field.box)
-        a.set_text(self.b.wifi)
+        a.device.shell(f"input text {self.b.wifi}")     # as with keys: this field takes no text that is set from outside
+        a.pause(1)
         if "mInputShown=true" in a.device.shell("dumpsys input_method", must=False):
             a.device.shell("input keyevent KEYCODE_BACK")
             a.pause(1)
@@ -147,8 +148,19 @@ class PowerTest(LongerTest):
 
     def press_key(self, wait: float = 0.0) -> float:
         """The moment of this clock at which the key was surely pressed."""
-        self.b.app.device.shell(f"sleep {max(0.0, wait):.2f}; input keyevent KEYCODE_POWER", seconds=60)
+        self.b.app.device.shell(f"sleep {max(0.0, wait):.2f}; {self.button()}", seconds=60)
         return self.clock()
+
+    def button(self) -> str:
+        """The emulator's own power button: "input" needs 1 to 3 s until the key is pressed, never the same."""
+        if not self.device:
+            found = re.search(r"add device \d+: (/dev/input/event\d+)\s+name:\s+\"Power Button\"", self.b.app.device.shell("getevent -p", must=False))
+            if not found:
+                raise Unproven("the emulator has no power button")
+            self.device = found[1]
+        return "; ".join(f"sendevent {self.device} {event}" for event in ("1 116 1", "0 0 0", "1 116 0", "0 0 0"))
+
+    device = ""
 
     def seconds(self) -> int:
         return self.b.app.now()[0] // 1000
@@ -221,7 +233,7 @@ class PowerTest(LongerTest):
                 continue
             if gap[1] > LIT:
                 told.append(f"{number}: missed, lit again after {gap[1]:.1f} s")
-                late += min(gap[1] - AIM, 1.0) if gap[1] < 90 else -0.7        # never lit again: the timer came first
+                late += min(gap[1] - AIM, 1.5) if gap[1] < 90 else -0.6        # never lit again: the timer came first
                 continue
             dark = before + TIMER - gap[0]
             kind = "the page was stopped" if stopped(log, dark, dark + SOON) else "the page was never stopped"
