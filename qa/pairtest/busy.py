@@ -23,6 +23,7 @@ WANTS = "wants to listen in"
 WAITS = ("asking ", "has your request", "waiting for someone")      # the asker still hopes
 TIMEOUT = 15                # seconds until the screen of an untouched Portal goes dark
 DINNER = "Dinner’s ready"
+VOICE = "kit.voice"         # voice/KitVoice.java
 
 
 def started(log: str, after: int = 0) -> list:
@@ -149,24 +150,24 @@ class BusyTest(DoorbellTest):
         return started(self.b.app.device.shell("dumpsys audio"), after)
 
     def calls_everyone(self) -> tuple:
-        """(whether the card is seen, chimes, voices) of one call for dinner."""
+        """(whether the card is seen, chimes, voices, every player that started) of one call for dinner."""
         shell = self.b.app.device.shell
-        users = {}
+        users = {}          # the number that Android gives each app
         for line in shell("cmd package list packages -U").splitlines():
             name, _, user = line.removeprefix("package:").partition(" uid:")
             users[name.strip()] = user.strip()
-        speakers = {users.get(name) for name in re.findall(r"([\w.]+)/[\w.]+", shell("cmd package query-services --brief -a android.intent.action.TTS_SERVICE",
-                                                                                     must=False))} - {None}
         before = max((n for n, *_ in self.sounds()), default=0)
         self.tells("dinner_call", {"s": secrets.token_hex(6), "k": "p", "p": "dinner", "fn": ATTIC_NAME, "ph": False, "rt": ATTIC})
         card = bool(self.until(lambda: any(DINNER in w for w in self.shown()), 6))
         self.b.app.pause(8)                     # the voice comes after the chime
         heard = self.sounds(before)
         chimes = [n for n, user, kind in heard if str(user) == users[PACKAGE] and kind == "MediaPlayer"]
-        voices = [n for n, user, _ in heard if str(user) in speakers]
+        voices = [n for n, user, _ in heard if str(user) == users.get(VOICE)]
         return card, len(chimes), len(voices), heard
 
     def called_on_home(self) -> str:
+        self.b.app.device.run("install", "-r", self.b.app.builds / "voice.apk", seconds=120)
+        self.b.app.device.shell(f"settings put secure tts_default_synth {VOICE}")
         self.begin_here()
         card, chimes, voices, heard = self.calls_everyone()
         if not card or chimes != 1 or not voices:

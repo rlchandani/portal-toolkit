@@ -39,6 +39,7 @@ class Model(busy.BusyTest):
     def __init__(self, results, out, wrong):
         app = mock.Mock(pause=self.passes)
         app.photo.return_value = "x.png"
+        app.builds = out
         app.look.side_effect = lambda: mock.Mock(texts=["Kit den", "Kit den has your request" if wrong == "asked" else "Kit den can’t be listened to now"])
         room = mock.Mock(app=app)
         room.name = "Kit den"

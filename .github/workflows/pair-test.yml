@@ -281,6 +281,20 @@ jobs:
             sed -nE "s/^package: name='com.portalinstaller' versionCode='([0-9]+)' versionName='([^']+)'.*/\1 \2/p" > apks/version
           cat apks/version
           [ -s apks/version ]
+      - name: A voice for the emulator, which has none
+        if: matrix.part == 'duo-announce'
+        run: |
+          set +o pipefail
+          yes | sdkmanager "platforms;android-35" > /dev/null
+          set -o pipefail
+          tools=$ANDROID_HOME/build-tools/35.0.0 jar=$ANDROID_HOME/platforms/android-35/android.jar
+          mkdir -p voice/classes
+          javac --release 8 -Xlint:-options -cp "$jar" -d voice/classes qa/pairtest/voice/KitVoice.java
+          "$tools/d8" --min-api 29 --lib "$jar" --output voice voice/classes/kit/voice/*.class
+          "$tools/aapt2" link -I "$jar" --manifest qa/pairtest/voice/AndroidManifest.xml -o voice/bare.apk
+          (cd voice && zip -q bare.apk classes.dex)
+          "$tools/zipalign" -f -p 4 voice/bare.apk voice/aligned.apk
+          "$tools/apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --ks-key-alias kit --out files/launcher-duo/voice.apk voice/aligned.apk
       - name: Test
         env:
           PART: ${{ matrix.part }}
