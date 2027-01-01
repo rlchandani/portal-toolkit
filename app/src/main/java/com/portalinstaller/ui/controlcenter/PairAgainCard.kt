@@ -27,6 +27,13 @@ internal object PairAgain {
         else -> "This phone's pairing ended. It was removed on the Portal, or not used for a long time. $HOW"
     }
 
+    /** Above the address, when a known Portal is paired again. [address] is what the field holds. */
+    fun addressHint(name: String, looking: Boolean, proven: String?, address: String): String = when {
+        looking -> "Looking for $name…"
+        proven != null && address == proven -> "$name proved that it is at this address."
+        else -> "Enter the address that $name shows beside its code right now. The saved one isn’t filled in, because another device may have it."
+    }
+
     /** Home: paired Portals besides the viewed one (it has its own card) whose pairing ended, e.g. noticed by the doorbell. */
     fun others(devices: List<CompanionDevice>, activeId: String?, troubles: PortalTroubles): List<CompanionDevice> =
         devices.filter { it.id != activeId && troubles.of(it.id) == PortalTrouble.PAIRING_ENDED }

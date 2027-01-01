@@ -122,6 +122,24 @@ class PortalFinderTest {
         assertEquals(1 + 16, lan.requests.size)
     }
 
+    @Test fun beforePairingAgainOnlyAnAddressWithAProofIsGiven() = runTest {
+        val saved = lan.saved(kitchen, "192.168.1.20")
+        lan.at["192.168.1.20"] = kitchen
+        assertEquals(url("192.168.1.20"), lan.finder().provenAddress(saved))
+        // A stranger there says that the pairing ended, to get the PIN.
+        lan.at["192.168.1.20"] = MovedPortalsLan.Device { _, _, _ -> CompanionResponse(401, """{"ok":false,"error":"unauthorized"}""") }
+        assertNull(lan.finder().provenAddress(saved))
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        assertEquals(url("192.168.1.30"), lan.finder().provenAddress(saved))
+        // The real one has removed this phone: nobody can prove anything, and the field stays empty.
+        lan.at["192.168.1.30"] = lan.Portal("k", "Kitchen", "another-token")
+        assertNull(lan.finder().provenAddress(saved))
+        assertNull(lan.finder(onWifi = { false }).provenAddress(saved))
+        assertNull(lan.finder().provenAddress(CompanionSession(saved.device.copy(endpoint = "https://kitchen.example"), kitchen.token)))
+        assertNoTokenSent()
+    }
+
     @Test fun awayFromWifiNothingIsAsked() = runTest {
         assertNull(lan.finder(onWifi = { false }).find(listOf(lan.saved(kitchen, "192.168.1.20")), setOf("k")))
         assertTrue(lan.requests.isEmpty())

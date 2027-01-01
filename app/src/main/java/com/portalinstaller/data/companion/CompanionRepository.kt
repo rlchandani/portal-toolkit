@@ -899,6 +899,13 @@ class CompanionRepository(
         lookForMovedPortals()
     }
 
+    /** The address at which the Portal [id] has just proved itself, before a person pairs it again; null when it hasn't. */
+    suspend fun provenAddress(id: String): String? {
+        ready.join()
+        val session = synchronized(lock) { sessions.firstOrNull { it.device.id == id } } ?: return null
+        return finder?.provenAddress(session)
+    }
+
     /** Called every [LOOK_AGAIN_MS] while the app is open; does nothing unless a Portal is missing and its turn has come. */
     fun lookAgain() {
         if (synchronized(lock) { missing.isNotEmpty() || searchDue }) lookForMovedPortals()

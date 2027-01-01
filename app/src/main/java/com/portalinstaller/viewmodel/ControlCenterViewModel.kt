@@ -136,6 +136,7 @@ class ControlCenterViewModel(private val repository: CompanionRepository) : View
     suspend fun mediaArtBytes(version: String): ByteArray? = repository.mediaArtBytes(version)
     fun onNetwork(now: String?) = repository.onNetwork(now)
     fun lookAgain() = repository.lookAgain()
+    suspend fun provenAddress(id: String): String? = repository.provenAddress(id)
     fun startDiscovery() = repository.startDiscovery()
     fun stopDiscovery() = repository.stopDiscovery()
     fun clearError() = repository.clearError()

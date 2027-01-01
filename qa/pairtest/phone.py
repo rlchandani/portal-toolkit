@@ -352,9 +352,9 @@ class Phone(App):
 
     # ---- pairing ----
 
-    def pair(self, pin: str, address: bool = True) -> None:
-        """In the dialog "Pair a Portal", which is open."""
-        self.wait_for("Pair a Portal")
+    def pair(self, pin: str, address: bool = True, title: str = "Pair a Portal") -> None:
+        """In the dialog with this title, which is open."""
+        self.wait_for(title)
         if address:
             self.write(0, ADDRESS)
         self.write(1, pin)

@@ -30,6 +30,14 @@ class PairAgainTest {
         }
     }
 
+    @Test fun theAddressIsExplained() {
+        val at = "http://192.168.1.30:8723"
+        assertEquals("Looking for Kitchen…", PairAgain.addressHint("Kitchen", looking = true, proven = null, address = ""))
+        assertEquals("Kitchen proved that it is at this address.", PairAgain.addressHint("Kitchen", false, at, at))
+        for ((proven, typed) in listOf(null to "", null to at, at to "http://192.168.1.66:8723"))
+            assertTrue(PairAgain.addressHint("Kitchen", false, proven, typed).startsWith("Enter the address that Kitchen shows"))
+    }
+
     @Test fun theTextNamesTheReasonAndTheWay() {
         assertEquals("Pair Kitchen again", PairAgain.title("Kitchen"))
         assertTrue(PairAgain.text(PortalTrouble.PAIRING_ENDED).startsWith("This phone's pairing ended."))

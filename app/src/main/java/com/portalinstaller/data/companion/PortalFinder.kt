@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -35,7 +37,10 @@ class PortalFinder(
      * [unreachable]: Portals this phone just failed to use; what answers at their address without a proof isn't them.
      * Null when this phone isn't on Wi-Fi.
      */
-    suspend fun search(sessions: List<CompanionSession>, unreachable: Set<String>): Outcome? {
+    suspend fun search(sessions: List<CompanionSession>, unreachable: Set<String>): Outcome? =
+        oneAtATime.withLock { searchNow(sessions, unreachable) }
+
+    private suspend fun searchNow(sessions: List<CompanionSession>, unreachable: Set<String>): Outcome? {
         if (!onWifi()) return null
         // A pairing that never learned the Portal's id has nothing to compare an answer with.
         val known = sessions.filter { !it.device.id.startsWith(LEGACY) }
@@ -46,6 +51,22 @@ class PortalFinder(
         val found = browse(lost.map { it.first })
         return Outcome(given + found, lost.map { it.first.device.id }.toSet() - found.keys)
     }
+
+    /**
+     * Where [session]'s Portal is right now, by its proof: at the saved address or at another one. Null when nobody
+     * proves to be it. A Portal that has removed this phone can't, and neither can an older Hearthpane.
+     */
+    suspend fun provenAddress(session: CompanionSession): String? = oneAtATime.withLock {
+        val endpoint = session.device.endpoint
+        val given = PortalAddress.lan(endpoint) != null
+        when {
+            session.device.id.startsWith(LEGACY) || !onWifi() || !given && endpoint != PortalAddress.UNKNOWN -> null
+            given && ask(session, endpoint) == AddressAnswer.PROVEN -> endpoint
+            else -> browse(listOf(session))[session.device.id]
+        }
+    }
+
+    private val oneAtATime = Mutex()
 
     private enum class State { FINE, LOST, TAKEN }
 

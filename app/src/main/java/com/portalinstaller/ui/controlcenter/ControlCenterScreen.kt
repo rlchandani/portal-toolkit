@@ -148,15 +148,16 @@ fun ControlCenterScreen() {
     // Their view models start with the first visit; their work may outlast it.
     var toolsVisited by rememberSaveable { mutableStateOf(false) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
-    var pairingAgain by rememberSaveable { mutableStateOf(false) }
+    var pairingAgain by rememberSaveable { mutableStateOf<String?>(null) }
     var pairAddress by rememberSaveable { mutableStateOf("") }
     val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
+    // The saved address may be somebody else's by now, who only says that the pairing ended. He must not get the PIN.
     val pairAgain: (String?) -> Unit = { id ->
-        pairAddress = state.devices.firstOrNull { it.id == id }?.endpoint?.let(PortalAddress::shown).orEmpty()
-        pairingAgain = true
+        pairAddress = ""
+        pairingAgain = id
         pairDialog = true
     }
-    val addPortal = { pairingAgain = false; pairDialog = true }
+    val addPortal = { pairAddress = ""; pairingAgain = null; pairDialog = true }
     var pendingRestore by remember { mutableStateOf<RestoreCandidate?>(null) }
     var exportDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var importDevice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -712,11 +713,21 @@ fun ControlCenterScreen() {
             }
         }
     }
+    val again = pairingAgain
+    val provenAddress by produceState(ProvenAddress(looking = true), pairDialog, again) {
+        value = ProvenAddress(looking = true)
+        if (!pairDialog || again == null) return@produceState
+        val address = vm.provenAddress(again)
+        value = ProvenAddress(looking = false, address)
+        if (address != null && pairAddress.isBlank()) pairAddress = address
+    }
     if (pairDialog) PairPortalDialog(state, pairAddress,
+        again = state.devices.firstOrNull { it.id == again }?.name,
+        proven = provenAddress,
         onAddress = { pairAddress = it },
         onDismiss = { pairDialog = false },
         onPair = { endpoint, pin ->
-            detail = detailAfterPairing(detail, pairingAgain)
+            detail = detailAfterPairing(detail, pairingAgain != null)
             vm.pairFromCode(endpoint, pin.takeIf { it.isNotBlank() })
             pairDialog = false
         })
@@ -752,16 +763,22 @@ fun ControlCenterScreen() {
     }
 }
 
+/** What the search for a known Portal found before it is paired again. */
+internal data class ProvenAddress(val looking: Boolean, val address: String? = null)
+
+/** [again]: the name of a Portal this phone knows already. */
 @Composable
-private fun PairPortalDialog(
-    state: ControlCenterState, address: String, onAddress: (String) -> Unit,
+internal fun PairPortalDialog(
+    state: ControlCenterState, address: String, again: String?, proven: ProvenAddress, onAddress: (String) -> Unit,
     onDismiss: () -> Unit, onPair: (String, String) -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Pair a Portal") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(again?.let(PairAgain::title) ?: "Pair a Portal") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("In Hearthpane, enable Phone remote and show a pairing PIN. Paste its pairing link or enter the address below.")
+                if (again != null) Text(PairAgain.addressHint(again, proven.looking, proven.address, address),
+                    style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(address, onValueChange = onAddress, singleLine = true,
                     label = { Text("Address or pairing link") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) },
@@ -770,8 +787,10 @@ private fun PairPortalDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 if (state.discovering) Text("Looking for Portals on your network…", style = MaterialTheme.typography.bodySmall)
                 state.discovered.take(5).forEach {
-                    TextButton(onClick = { onAddress(it.endpoint) }) { Text(it.name) }
+                    TextButton(onClick = { onAddress(it.endpoint) }) { Text("${it.name} · ${PortalAddress.short(it.endpoint)}") }
                 }
+                if (state.discovered.isNotEmpty()) Text("A name can be copied. Pick the one whose address is also on your Portal’s screen.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("For access away from home, use an existing VPN or private HTTPS address.",
                     style = MaterialTheme.typography.bodySmall)
             }

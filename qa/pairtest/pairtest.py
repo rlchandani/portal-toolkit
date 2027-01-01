@@ -297,7 +297,8 @@ class PairTest:
             phone.wait_for(f"Pair {NAME} again", 45, fault=True)
         with check(AGAIN[1]):
             phone.press("Pair again")
-            phone.pair(portal.pin(), address=False)
+            # the app doesn't fill in the old address: it could be somebody else's by now
+            phone.pair(portal.pin(), title=f"Pair {NAME} again")
             phone.connected()
         with check(AGAIN[2]):
             phone.press("Active Portal")

@@ -159,8 +159,8 @@ class FakePhone(phone.Phone):
     def write(self, number, text):
         self.words[number] = text
 
-    def pair(self, pin, address=True):
-        if "never-pairs" in self.wrong or "never-again" in self.wrong and not address:
+    def pair(self, pin, address=True, title="Pair a Portal"):
+        if "never-pairs" in self.wrong or "never-again" in self.wrong and title == f"Pair {NAME} again":
             return
         self.paired = self.portal.paired = True
         self.between.phone_id = "0123456789abcdef"

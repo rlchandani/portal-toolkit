@@ -97,6 +97,9 @@ internal object PortalAddress {
     /** For the person; null while it isn't known. */
     fun shown(endpoint: String): String? = endpoint.takeIf { it != UNKNOWN }
 
+    /** "192.168.1.20:8723", to compare with what the Portal shows beside its code. */
+    fun short(endpoint: String): String = endpoint.removePrefix("http://")
+
     /** The given-up address never reaches a name server. */
     object GuardedDns : Dns {
         override fun lookup(hostname: String) =
