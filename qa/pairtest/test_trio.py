@@ -30,11 +30,17 @@ def outcome(wrong=""):
     def clock():
         now[0] += 0.1
         return now[0]
+
+    def post(_, body, __):
+        for room in lists:
+            lists[room].append(body["actions"][0]["text"])
+        return {"results": [{"status": "refused" if wrong == "refused" else "applied"}]}
     rooms, betweens = [], []
     for name in lists:
         room, between = mock.Mock(), mock.Mock(call_id="c", rang=lambda begun: now[0])
         room.name = name
         room.has.side_effect = lambda _, name=name: {"items": [{"text": t} for t in lists[name]]}
+        room.fleet.post.side_effect = post
         room.knows.return_value = wrong != "two households"
         room.call.side_effect = lambda _: calling.append(1) if wrong != "silent" else None
         room.end_call.side_effect = lambda: calling.clear() if wrong != "stays" else None
@@ -67,7 +73,7 @@ class Trio(unittest.TestCase):
 
     def test_all(self):
         self.assertNotEqual(trio.SECOND, trio.ADDRESS)
-        for wrong, seen in (("", "PPPPPPP"), ("no second", "PFNNNNN"), ("two households", "PPFPPPP"), ("one only", "PPPPFPP"), ("silent", "PPPPPPF"), ("stays", "PPPPPPF")):
+        for wrong, seen in (("", "PPPPPPP"), ("no second", "PFNNNNN"), ("two households", "PPFPPPP"), ("one only", "PPPPFPP"), ("refused", "PPPPPNP"), ("silent", "PPPPPPF"), ("stays", "PPPPPPF")):
             with self.subTest(wrong):
                 self.assertEqual(outcome(wrong), seen)
 

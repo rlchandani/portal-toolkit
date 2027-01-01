@@ -94,14 +94,23 @@ class TrioTest:
         return "one item from the phone, on both"
 
     def of_both(self) -> str:
+        """The phone asks for the list when its page is opened and when it is told to, never by itself."""
         words = []
         for room in self.rooms:
             words.append(f"Plums of {room.name}")
-            room.fleet.post("/remote/list", {"device": room.name, "actions": [{"aid": "a1", "op": "add", "text": words[-1], "at": round(time.time() * 1000)}]}, room.fleet.as_phone())
+            change = {"aid": "a1", "op": "add", "text": words[-1], "at": round(time.time() * 1000)}
+            told = room.fleet.post("/remote/list", {"device": "Kit phone", "actions": [change]}, room.fleet.as_phone())
+            if [r["status"] for r in told["results"]] != ["applied"]:
+                raise Unproven(f"the list of {room.name} refuses an item: {told['results']}")
+            self.phone.pause(1.5)               # the later change wins, by its time
+        for room in self.rooms:
+            if not self.until(lambda room=room: set(words) <= {i["text"] for i in room.has("list")["items"]}, 30):
+                raise Fault(f"{room.name} has not the items of both")
         self.phone.tab("List")
+        self.phone.press("Sync now")
         for word in words:
             self.phone.wait_for(word, 30, fault=True)
-        return f"{words} on the phone"
+        return f"{words} on the phone, after “Sync now”"
 
     def rings(self) -> str:
         told = []
