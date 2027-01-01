@@ -84,6 +84,9 @@ class Model(mixed.MixedTest):
         self.now += 0.5
         return self.now
 
+    def wall(self):
+        return self.now
+
     def quiet(self):
         pass
 

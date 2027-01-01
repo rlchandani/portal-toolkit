@@ -63,6 +63,9 @@ class MixedTest(DoorbellTest):
     # ---- both ----
 
     def begin_both(self) -> None:
+        for room in (self.a, self.b):
+            if abs(room.app.now()[0] / 1000 - self.wall()) > 3:
+                raise Unproven(f"the clock of {room.name} is wrong by {room.app.now()[0] / 1000 - self.wall():.0f} s")
         self.hear()
         self.quiet()
 
@@ -101,7 +104,9 @@ class MixedTest(DoorbellTest):
         return {i["text"]: (i["id"], i["done"]) for i in room.has("list")["items"]}
 
     def change(self, room, op: str, **more) -> None:
-        answer = self.post(room, "list", {"device": "Kit phone", "actions": [{"aid": "a1", "op": op, "at": room.app.now()[0], **more}]})
+        """The later change wins, by its time: so they are some time apart, as with people, and the time is exact."""
+        self.a.app.pause(1.5)
+        answer = self.post(room, "list", {"device": "Kit phone", "actions": [{"aid": "a1", "op": op, "at": round(self.wall() * 1000), **more}]})
         if [r["status"] for r in answer["results"]] != ["applied"]:
             raise Unproven(f"the list of {room.name} refuses {op}: {answer['results']}")
 
