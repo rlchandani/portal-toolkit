@@ -85,7 +85,16 @@ class Sound:
             time.sleep(max(0.0, due - self.clock()))
 
     def speak(self) -> None:
-        self.mouth.injectAudio(self.steps())
+        self.call = self.mouth.injectAudio.future(self.steps())
+        self.call.result()
+
+    call = None
+
+    def anew(self, real: bool) -> None:
+        """Takes hold of the microphone once more. `real`: whether the emulator also asks for one of this machine, which has none."""
+        self.mouth.setMicrophoneState(self.words.MicrophoneState(realAudioEnabled=real))
+        if self.call:
+            self.call.cancel()
 
     def listen(self) -> None:
         size = int(RATE * STEP) * 2
@@ -208,9 +217,18 @@ class MuteTest(LongerTest):
         self.begins()
         self.answered(self.a, self.b)
         self.a.app.pause(2)
-        self.sound.speaks = True
-        if self.comes(self.clock(), 8) is None:
-            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker; loudest {self.loudest(0):.0f}, "
+        self.sound.speaks, tried = True, []
+        for real in (None, True, False, True):          # the microphone may have to be taken while the Portal records
+            if real is not None:
+                self.sound.anew(real)
+                self.a.app.pause(2)
+            came = self.comes(self.clock(), 8)
+            line = self.sizes(1)
+            tried.append(f"{real}: {'heard' if came else 'nothing'}, loudest {self.loudest(self.clock() - 3):.0f}, {told(line)}")
+            if came:
+                break
+        else:
+            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker: {tried}; "
                            f"{len(self.sound.since(0))} steps came; {self.sound.troubles[-3:]}")
         self.measure_way()
         begun = self.clock()
@@ -218,7 +236,7 @@ class MuteTest(LongerTest):
         part = len(self.loud(begun)) / max(1, len(self.sound.since(begun)))
         if part < 0.2:
             raise Unproven(f"speech is heard in {part:.0%} of the time only")
-        return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks"
+        return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks; {tried}"
 
     def mute_and_back(self) -> str:
         self.begins()
