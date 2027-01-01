@@ -22,7 +22,7 @@ from results import Fault, Unproven
 
 NAMES = {"duo-mute": ("duo-mute/is-heard", "duo-mute/mute-and-back", "duo-mute/again-after-hanging-up", "duo-mute/again-after-hanging-up-muted",
                       "duo-mute/muted-while-it-rings", "duo-mute/mute-while-the-camera-opens", "duo-mute/mute-and-back-while-the-camera-opens",
-                      "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
+                      "duo-mute/camera-on-off-mute", "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
 RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
 LOUD = 200                  # of 32767: what counts as heard
 LIMIT = 1.0                 # s after hanging up: from then on nothing of the room may go out
@@ -135,7 +135,7 @@ class MuteTest(LongerTest):
 
     def run(self, part: str) -> None:
         works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
-                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.stuck_mute, self.stuck_hang_up)
+                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.quick_taps, self.stuck_mute, self.stuck_hang_up)
         for room in (self.a, self.b):                   # two big screens, a camera and a call are too much for one machine
             room.app.stop()
             room.app.set_size("small", 1.0)
@@ -351,6 +351,34 @@ class MuteTest(LongerTest):
             if within(log):
                 return "; ".join(told)
         raise Unproven(f"no try met the moment in which the camera opens: {told}")
+
+    def quick_taps(self) -> str:
+        """Camera on, off again and Mute, one right after the other: turning it off waits until the camera has opened. Every time is told."""
+        told, times, shell, when = [], [], self.a.app.device.shell, "camera on, off and Mute at once"
+        for number in range(1, TRIES + 1):
+            self.video()
+            self.a.tell("camera&on=1")
+            shell("log -t KitMute before")
+            self.a.tell("camera&on=0")
+            muted = self.mic(False)
+            shell("log -t KitMute after")
+            self.a.app.pause(LIMIT + self.way + STILL)
+            log, last = self.log(), self.goes_out(muted)
+            took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
+            # without a first picture it was turned off before there was one: also in time
+            met = within(log) or took == [float("inf")]
+            told.append(f"{number}: speech for {last:.2f} s after Mute, the camera took {took} s, {'in time' if met else 'missed'}")
+            if self.loud(self.clock() - STILL / 2):
+                raise Fault(f"{when}: {self.a.name} is heard in {self.b.name} all the time; {told} [{self.seen(when)}]")
+            if met:
+                times.append(last)
+            if len(times) == 3:
+                break
+        if len(times) < 3:
+            raise Unproven(f"only {len(times)} tries met the moment in which the camera opens: {told}")
+        if max(times) > MUTED:
+            raise Fault(f"{when}: speech still goes out for up to {max(times):.2f} s; {told} [{self.seen(when)}]")
+        return f"speech goes out for {max(times):.2f} s at most; {told}"
 
     @contextmanager
     def stands_still(self):
