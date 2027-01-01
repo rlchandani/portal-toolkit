@@ -21,6 +21,7 @@ import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.PortalTroubles
 import java.lang.Character.UnicodeScript as Script
 import java.text.Normalizer
+import java.util.Locale
 
 /** Words and choices for "Pair again" (pure, JVM-tested). */
 internal object PairAgain {
@@ -59,7 +60,6 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         private const val MOST_MARKS = 3
         private const val MOST_NUMBERS = 2
         private const val WORD_LENGTH = 3
-        private const val SIGNS = " '’-&()[]/#+,_"
 
         /** Those with a name first, so that the others can't push them out. */
         fun of(found: List<DiscoveredPortal>): List<OfferedPortal> =
@@ -67,127 +67,71 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
                 .sortedBy { it.name == null }.take(MOST)
 
         /**
-         * The name on one short line, or null when it isn't plain: the address is offered then. Anybody on the Wi-Fi can announce any name, so
-         * one that could pass for an address must not stand beside the real one. One rule decides, without exceptions: cut at everything that is
-         * no letter or digit and wherever the script changes, **fewer than three pieces may read as a number, and one has to be a real word.**
-         * An address has four. Before that, signs that are invisible or pose as others are refused, and so are words of two scripts.
+         * The name on one short line, or null: then the address is offered. Anybody on the Wi-Fi can announce any name, so one that could pass
+         * for an address must not stand beside the real one. Only two kinds of names are shown, everything else is not:
+         * - **Latin**: the letters, digits and signs listed below; at most two pieces may pass for a number, and one has to be a real word.
+         * - **Another script**: nothing but letters of that one script and spaces, under the same rule.
+         * This is on purpose a list of what is allowed. What merely looks like something else can't be listed: don't add exceptions here.
          */
         fun cleanName(raw: String): String? {
-            val points = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim(' ').codePoints().toArray()
-            if (points.indices.any { !isAllowed(points, it) } || !hasOneScriptPerWord(points)) return null
-            // For the numbers an accent is a cut too: a dot below a letter passes for the dot of an address.
-            val numbers = pieces(Normalizer.normalize(raw, Normalizer.Form.NFKD).codePoints().toArray(), cutAtMarks = true).count(::readsAsNumber)
-            if (points.count { Character.isDigit(it) } > MOST_DIGITS || numbers > MOST_NUMBERS || pieces(points, cutAtMarks = false).none(::isWord)) return null
-            val line = if (points.size <= NAME_LENGTH) String(points, 0, points.size) else String(points, 0, NAME_LENGTH - 1).trim() + "…"
+            val name = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace('’', '\'').trim(' ')
+            val points = name.codePoints().toArray()
+            val scripts = if (points.indices.all { isLatin(points, it) }) setOf(Script.LATIN)
+                else OTHER_SCRIPTS.firstOrNull { scripts -> points.indices.all { isOf(scripts, points, it) } } ?: return null
+            val shortWords = scripts.any { it in SHORT_WORD_SCRIPTS }
+            val pieces = name.split(BETWEEN_PIECES)
+            val numbers = pieces.count { it.isNotEmpty() && (it.any(Char::isDigit) || isDigitLike(it) || !shortWords && letters(it) == 1) }
+            val hasWord = pieces.any { letters(it) >= (if (shortWords) 1 else WORD_LENGTH) && !isDigitLike(it) }
+            if (name.count(Char::isDigit) > MOST_DIGITS || numbers > MOST_NUMBERS || !hasWord) return null
+            val line = if (points.size <= NAME_LENGTH) name else String(points, 0, NAME_LENGTH - 1).trim() + "…"
             return line.replace(Regex(" +"), " ")
         }
 
-        /** Letters and digits without what is between them. Plain digits and the few shared letters go with the script they stand in. */
-        private fun pieces(points: IntArray, cutAtMarks: Boolean): List<List<Int>> {
-            val pieces = mutableListOf<List<Int>>()
-            var piece = emptyList<Int>()
-            var script: Any? = null
-            for (point in points) {
-                val own = if (Character.isLetter(point)) scriptOf(point) else foreignDigits(point)
-                if (!Character.isLetterOrDigit(point) && (cutAtMarks || !isMark(point)) || own != null && script != null && own != script) {
-                    pieces += piece
-                    piece = emptyList()
-                    script = null
-                }
-                if (Character.isLetterOrDigit(point)) piece = piece + point
-                script = own ?: script
-            }
-            return (pieces + listOf(piece)).filter { it.isNotEmpty() }
+        private fun isLatin(points: IntArray, at: Int): Boolean = when (val point = points[at]) {
+            in 'a'.code..'z'.code, in 'A'.code..'Z'.code, in '0'.code..'9'.code -> true
+            // "St. John", but not "kitchen.local" or "1.2"
+            '.'.code -> at > 0 && Character.isLetter(points[at - 1]) && (at == points.lastIndex || points[at + 1] == ' '.code)
+            else -> (LATIN_SIGNS + ACCENTED + ACCENTED_CAPITALS).any { it.code == point }
         }
 
-        private fun readsAsNumber(piece: List<Int>): Boolean = piece.all { Character.isDigit(it) || isOneOf(it, DIGIT_LOOKALIKES) }
-
-        private fun isWord(piece: List<Int>): Boolean {
-            val letters = piece.filter { Character.isLetter(it) }
-            return !readsAsNumber(piece) && letters.size >= (if (letters.any { scriptOf(it) in SHORT_WORD_SCRIPTS }) 1 else WORD_LENGTH)
-        }
-
-        /** The zero of digits other than 0 to 9, such as the Arabic ones: they are a script of their own. */
-        private fun foreignDigits(point: Int): Int? =
-            if (Character.isDigit(point) && point > '9'.code) point - Character.digit(point, 10) else null
-
-        /** Null for the few letters that several scripts share. */
-        private fun scriptOf(point: Int): Script? = Script.of(point).takeUnless { it == Script.COMMON || it == Script.INHERITED }
-
-        private fun isAllowed(points: IntArray, at: Int): Boolean {
+        /** A letter of [scripts], a space, or a vowel sign of theirs as in Hindi or Thai: three on a letter at most, more would pile up over the line above. */
+        private fun isOf(scripts: Set<Script>, points: IntArray, at: Int): Boolean {
             val point = points[at]
-            return when (Character.getType(point).toByte()) {
-                Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER -> true
-                // Real Korean is put together by NFKC. What stays apart is for building letters, some of it invisible.
-                // Latin "letters" without upper or lower case are signs: U+A78F is a dot, U+01C3 an exclamation mark.
-                Character.MODIFIER_LETTER, Character.OTHER_LETTER -> Character.UnicodeBlock.of(point) !in LOOSE_KOREAN &&
-                    (scriptOf(point) != null && scriptOf(point) != Script.LATIN || point == LONG_SOUND || point in LETTER_APOSTROPHES ||
-                        point == ARABIC_STRETCH && isIn(points, at - 1, Script.ARABIC))
-                Character.DECIMAL_DIGIT_NUMBER -> true
-                // Vowel signs as in Hindi or Thai belong to a script and follow a letter. Marks that fit anywhere, such as
-                // variation selectors, belong to none; European accents are part of their letter after NFKC.
-                // Thai needs two of them in a row, Hindi three; more would pile up over the address above.
-                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK -> {
-                    val letter = (at downTo 0).firstOrNull { !isMark(points[it]) }
-                    letter != null && at - letter <= MOST_MARKS && Character.isLetter(points[letter]) && point !in INVISIBLE_KHMER &&
-                        (scriptOf(point) != null || point in ARABIC_VOWELS && isIn(points, letter, Script.ARABIC))
-                }
-                else -> when (point) {
-                    // "St. John", but not "kitchen.local" or "1.2"
-                    '.'.code -> at > 0 && Character.isLetter(points[at - 1]) && (at == points.lastIndex || points[at + 1] == ' '.code)
-                    // Parts of a word: the joiner inside Persian words, the dot between Japanese ones.
-                    ZERO_WIDTH_NON_JOINER -> isIn(points, at - 1, Script.ARABIC) && isIn(points, at + 1, Script.ARABIC)
-                    KATAKANA_DOT -> isJapanese(points, at - 1) && isJapanese(points, at + 1)
-                    else -> isOneOf(point, SIGNS)
-                }
-            }
+            if (point == ' '.code || point == LONG_SOUND && Script.KATAKANA in scripts) return true
+            if (Script.of(point) !in scripts || point in INVISIBLE_KHMER || Character.UnicodeBlock.of(point) in LOOSE_KOREAN) return false
+            if (!isMark(point)) return Character.isLetter(point)
+            val letter = (at downTo 0).firstOrNull { !isMark(points[it]) } ?: return false
+            return at - letter <= MOST_MARKS && Character.isLetter(points[letter])
         }
 
-        private fun isOneOf(point: Int, chars: String): Boolean = chars.any { it.code == point }
-        private fun isIn(points: IntArray, at: Int, script: Script): Boolean = at in points.indices && Script.of(points[at]) == script
-        private fun isJapanese(points: IntArray, at: Int): Boolean =
-            at in points.indices && (points[at] == LONG_SOUND || Script.of(points[at]) in setOf(Script.HIRAGANA, Script.KATAKANA, Script.HAN))
+        private fun letters(piece: String): Int = piece.codePoints().filter { Character.isLetter(it) }.count().toInt()
 
-        /**
-         * "Кухня TV" has two scripts, "Kіtchen" with one Cyrillic letter has two in one word: there a letter poses as another. A mark counts
-         * with its word, or one of another script would pose as a colon after a Latin letter.
-         */
-        private fun hasOneScriptPerWord(points: IntArray): Boolean {
-            val words = points.joinToString("") { if (isInWord(it)) String(Character.toChars(it)) else " " }.split(' ')
-            return words.all { word ->
-                val scripts = word.codePoints().toArray().filter { Character.isLetter(it) || isMark(it) }.mapNotNull { scriptOf(it) }.toSet()
-                scripts.size <= 1 && COMMON_SCRIPTS.containsAll(scripts) || FAR_EAST.any { it.containsAll(scripts) }
-            }
-        }
-
-        /** "Kid's" is one word. */
-        private fun isInWord(point: Int): Boolean = Character.isLetterOrDigit(point) || isMark(point) || isOneOf(point, "'’") || point == ZERO_WIDTH_NON_JOINER
+        /** Nothing but digits and letters that pass for one, with or without an accent. */
+        private fun isDigitLike(piece: String): Boolean = Normalizer.normalize(piece, Normalizer.Form.NFD).codePoints().toArray()
+            .all { point -> Character.isDigit(point) || isMark(point) || DIGIT_LOOKALIKES.any { it.code == point } }
 
         private fun isMark(point: Int): Boolean = Character.getType(point).toByte().let {
             it == Character.NON_SPACING_MARK || it == Character.COMBINING_SPACING_MARK
         }
 
-        /** Latin, then Cyrillic, Greek, Armenian, Hebrew and Arabic. */
-        private const val DIGIT_LOOKALIKES = "OoQDlIiZzSsGgbBq\u00D8\u00F8\u0131\u0142" + "\u041E\u043E\u0417\u0437\u0431\u0412\u0406\u0456\u0405\u0455\u0427\u0447" +
-            "\u039F\u03BF\u0399\u03B9" + "\u0555\u0585" + "\u05D5\u05DF\u05E1" + "\u0627\u0647"
-        private const val ZERO_WIDTH_NON_JOINER = 0x200C
-        private const val KATAKANA_DOT = 0x30FB
-        private const val LONG_SOUND = 0x30FC
-        private const val ARABIC_STRETCH = 0x0640
-        /** As in Hawaiian and Ukrainian names. */
-        private val LETTER_APOSTROPHES = 0x02BB..0x02BC
-        private val ARABIC_VOWELS = 0x064B..0x0652
-        private val INVISIBLE_KHMER = 0x17B4..0x17B5
+        private const val LATIN_SIGNS = " ,&'-()/+"
+        /** Western and Central European languages: no others. */
+        private const val ACCENTED = "àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿßœšžąćęłńśźżčďěňřťůľĺŕőűășțşţđ"
+        private val ACCENTED_CAPITALS = ACCENTED.replace("ß", "").uppercase(Locale.ROOT)
+        private const val DIGIT_LOOKALIKES = "OoQDlIiZzSsGgbBqØøłŁđĐÐß"
+        private val BETWEEN_PIECES = Regex("[^\\p{L}\\p{M}\\p{Nd}]+")
 
-        private val COMMON_SCRIPTS = setOf(
-            Script.LATIN, Script.GREEK, Script.CYRILLIC, Script.ARMENIAN, Script.GEORGIAN, Script.HEBREW, Script.ARABIC, Script.DEVANAGARI,
+        /** Each alone; Japanese is written with three. */
+        private val OTHER_SCRIPTS = listOf(setOf(Script.HAN, Script.HIRAGANA, Script.KATAKANA)) + listOf(
+            Script.HANGUL, Script.GREEK, Script.CYRILLIC, Script.ARMENIAN, Script.GEORGIAN, Script.HEBREW, Script.ARABIC, Script.DEVANAGARI,
             Script.BENGALI, Script.GURMUKHI, Script.GUJARATI, Script.ORIYA, Script.TAMIL, Script.TELUGU, Script.KANNADA, Script.MALAYALAM,
-            Script.SINHALA, Script.THAI, Script.LAO, Script.MYANMAR, Script.KHMER, Script.ETHIOPIC, Script.HAN, Script.HIRAGANA, Script.KATAKANA,
-            Script.HANGUL)
-        /** Written side by side every day, also with Latin letters: "和室A". */
-        private val FAR_EAST = listOf(setOf(Script.HAN, Script.HIRAGANA, Script.KATAKANA, Script.LATIN), setOf(Script.HAN, Script.HANGUL, Script.LATIN))
+            Script.SINHALA, Script.THAI, Script.LAO, Script.MYANMAR, Script.KHMER, Script.ETHIOPIC).map { setOf(it) }
         /** Written without spaces, or a whole syllable to a sign: one letter can be a room. */
         private val SHORT_WORD_SCRIPTS = setOf(Script.HAN, Script.HIRAGANA, Script.KATAKANA, Script.HANGUL, Script.THAI, Script.LAO, Script.KHMER, Script.MYANMAR)
+        /** The line in "ルーム" belongs to no script by itself. */
+        private const val LONG_SOUND = 0x30FC
+        private val INVISIBLE_KHMER = 0x17B4..0x17B5
+        /** Real Korean is put together by NFKC. What stays apart is for building letters, some of it invisible. */
         private val LOOSE_KOREAN = setOf(Character.UnicodeBlock.HANGUL_JAMO, Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A,
             Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B, Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO)
     }

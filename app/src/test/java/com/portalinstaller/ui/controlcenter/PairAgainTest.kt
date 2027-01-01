@@ -41,21 +41,33 @@ class PairAgainTest {
     }
 
     @Test fun roomNamesInEveryLanguageStayVisible() {
-        val shown = listOf("Kitchen", "Küche", "Kid's room", "Kid’s room", "Büro 2", "Kit room (2)", "Mom & Dad", "Living-room [up]", "Room 1204", "Kitchen 2-87",
-            "Zoë", "Kuche\u0308", "キッチン", "リビングルーム", "客厅", "거실", "방", "Кухня", "Κουζίνα", "المطبخ", "מטבח", "रसोई", "ห้องนั่งเล่น", "Phòng khách", "ｋｉｔｃｈｅｎ",
-            "St. John room", "Guest rm. 2", "Kids/Guest", "Bedroom #2", "Mom + Dad", "Room_2", "Kitchen, upstairs", "Room 2b", "2nd floor 1b", "Floor2 Room3",
-            "Apt 3B 2nd floor", "和室A", "寝室とトイレ", "안방A", "우리 집 큰 방", "リビング・キッチン", "子供・客間", "シャワー・トイレ", "佐々木", "آشپزخانه‌ها", "مَطْبَخ", "مـطبخ",
-            "Ho\u02BBokipa", "Кухня TV", "TV гостиная", "סלון TV", "غرفة TV", "रसोई TV", "ห้องนอน TV", "My big TV den", "The Big TV", "Mr. & Mrs. Fox", "Bob's bed", "Son's",
-            "Liz's big den", "My den", "Up on top", "غرفة٢", "Nhà bếp", "Nhà bà Ba", "Das Büro")
+        val shown = listOf("Kitchen", "Küche", "Kid's room", "Büro 2", "Kit room (2)", "Mom & Dad", "Room 1204", "Kitchen 2-87", "Zoë", "Kuche\u0308",
+            "St. John room", "Guest rm. 2", "Kids/Guest", "Mom + Dad", "Kitchen, upstairs", "Room 2b", "2nd floor 1b", "Floor2 Room3", "Kitchen2",
+            "Apt 3B 2nd floor", "My big TV den", "The Big TV", "Mr. & Mrs. Fox", "Bob's bed", "Son's", "Liz's big den", "My den", "Up on top", "Das Büro",
+            "Chambre d'été", "Salón", "Sótão 2", "Łazienka", "Dětský pokoj", "Gyerekszoba", "Dormitor băieți", "Phòng khách", "ｋｉｔｃｈｅｎ",
+            "キッチン", "リビングルーム", "寝室とトイレ", "佐々木", "客厅", "거실", "방", "우리 집 큰 방", "Кухня", "Κουζίνα", "المطبخ", "מטבח", "रसोई", "ห้องนั่งเล่น")
         for (name in shown) assertEquals(name, Normalizer.normalize(name, Normalizer.Form.NFKC), OfferedPortal.cleanName(name))
+        assertEquals("Kid's room", OfferedPortal.cleanName("Kid’s room"))
         assertEquals("Living room", OfferedPortal.cleanName("  Living   room "))
         val long = OfferedPortal.cleanName("Kitchen ".repeat(30))!!
         assertTrue(long.length <= 40 && long.endsWith("…"))
     }
 
-    /** The price of a rule without exceptions: these are harmless, and offered by their address. */
+    /** The price of a list of what is allowed: these are harmless, and offered by their address. */
     @Test fun harmlessNamesThatTheRuleHides() {
-        for (name in listOf("Bob's big TV", "Bo's big sis", "GO BIG", "TV", "Bob", "Zoo", "Room 12345"))
+        for (name in listOf("Bob's big TV", "Bo's big sis", "GO BIG", "TV", "Bob", "Zoo", "Room 12345", "Living-room [up]", "Bedroom #2", "Room_2", "Nhà bếp", "Çocuk odası",
+            "Кухня TV", "TV гостиная", "Кухня 2", "סלון TV", "غرفة TV", "غرفة٢", "रसोई TV", "ห้องนอน TV", "和室A", "안방A", "リビング・キッチン", "子供・客間", "مَطْبَخ", "مـطبخ",
+            "آشپزخانه\u200Cها", "Ho\u02BBokipa"))
+            assertEquals(name, null, OfferedPortal.cleanName(name))
+    }
+
+    /** From the reviews: letters that no list of lookalikes had, and letters without a script. */
+    @Test fun lettersThatMerelyLookLikeDigitsAreRefused() {
+        for (name in listOf("1\u101D-\u101D-\u101D-1", "Kitchen 1\u101D-\u101D-\u101D-1", "Kitchen 1\u0398-\u0398-\u0398-1", "Kitchen 1\u0D20-\u0D20-\u0D20-1",
+            "Kitchen 1\u12D0-\u12D0-\u12D0-1", "Kitchen 1\u04E8-\u04E8-\u04E8-1", "\u0196\u01B7\u01A7-\u0196\u0222\u0222-\u0196-\u0196\u01A7", "Kitchen1O-O-O-1room",
+            "Kitchen \u0196\u01BC-\u01A7\u01B7-\u0196", "lgZ\u30FClGB\u30FCl\u30FCZO", "Kitchen lgZ\u30FClGB\u30FCl", "lgZ\u02BBlGB\u02BBl\u02BBZO", "Kitchen lgZ\u02BBlGB\u02BBl",
+            "lgZ\u02BClGB\u02BCl\u02BCZO", "Kitchen lgZ\u02BClGB\u02BCl", "lgZ\u0640lGB\u0640l\u0640ZO", "Kitchen lgZ\u0640lGB\u0640l", "Kitchen 1C-C-C-1", "Kitchen 1\u00D6-\u00D6-\u00D6-1",
+            "\u041A\u0443\u0445\u043D\u044F \u0417\u041E \u0431 \u0417 \u041E", "Kitchen \u039F \u0399 \u039F", "Kitchen \u0627\u0647 \u0627 \u0647", "Kitchen \u0130"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
     }
 
@@ -70,7 +82,7 @@ class PairAgainTest {
                 assertEquals("$what $groups", null, OfferedPortal.cleanName(room + groups.joinToString(mark)).takeUnless { mark == "o" && groups[0] != "192" })
         for (name in listOf("lgZ\u4E36lGB\u4E36l's", "lgZ\u4E36lGB\u4E36l\u4E36T", "lgZ-lGB-\uC774-ZO", "lgZ. lGB. l", "lgZ. lGB. l. ZOB7", "l9Z\u30FBlGB\u30FBl\u30FBZO", "lO\u30FBO\u30FBO\u30FBS",
             "l9Z. lGB. l. ZO", "l9Z-l68-l-ZO", "1O,O,O,l", "1O_O_O_l", "1O. O. O. l", "1O'O'O'l", "1O's O's O's l", "１９２．１６８．１．２０", "192.168.1", "10-0-0-5", "1 2 3", "ab cd ef gh",
-            "\u0417\u041E \u0431 \u0417 \u041E", "Kitchen \u0417\u041E \u0431 \u0417 \u041E", "Kitchen \u039F \u0399 \u039F", "Kitchen \u0627\u0647 \u0627 \u0647", "\u0627\u0647 \u0627 \u0647 \u0627"))
+            "\u0417\u041E \u0431 \u0417 \u041E", "Kitchen \u0417\u041E \u0431 \u0417 \u041E", "\u0627\u0647 \u0627 \u0647 \u0627"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
     }
 
