@@ -19,7 +19,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -68,6 +68,8 @@ jobs:
             echo "::error::times: needs a class in only"; exit 1
           fi
           [[ $PHONE =~ $full ]] || { echo "::error::phone: a full commit"; exit 1; }
+          # two Portals: what nobody chose is the newest released one that these checks know, not the phone app's
+          if [[ $JOBS == duo-* && $LAUNCHER == 1.397 ]]; then LAUNCHER=1.402; fi
           if [[ $LAUNCHER =~ ^[0-9]\.[0-9]{3}$ ]]; then
             LAUNCHER=$(git ls-remote https://github.com/rlchandani/portal-prime "refs/tags/hearthpane-v$LAUNCHER" "refs/tags/hearthpane-v$LAUNCHER^{}" | tail -n 1 | cut -f1)
           fi
@@ -75,7 +77,7 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
-            ring | ring-closed | connect | nearby | whereis | address-key | address-gap | address-token | duo-call) parts="[\"$JOBS\"]" ;;
+            ring | ring-closed | connect | nearby | whereis | address-key | address-gap | address-token | duo-*) parts="[\"$JOBS\"]" ;;
             address) parts='["address","address-old"]' ;;
             *) parts='["pair","connect"]' ;;
           esac
@@ -102,7 +104,7 @@ jobs:
         kind: ${{ fromJSON(needs.choose.outputs.kinds) }}
     env:
       # the patch fits only on this commit, 1.401, whatever launcher was asked for
-      COMMIT: ${{ matrix.kind == 'whereis' && 'd99e7430b311e20292ef8711ac55e85c6a72346f' || matrix.kind == 'duo' && '8107363c19444e53e1dd2639ab1c64a30c808174' || needs.choose.outputs.launcher }}
+      COMMIT: ${{ matrix.kind == 'whereis' && 'd99e7430b311e20292ef8711ac55e85c6a72346f' || needs.choose.outputs.launcher }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -240,7 +242,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py && python3 -I qa/pairtest/test_address.py && python3 -I qa/pairtest/test_duo.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py && python3 -I qa/pairtest/test_address.py && python3 -I qa/pairtest/test_duo.py && python3 -I qa/pairtest/test_listen.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools

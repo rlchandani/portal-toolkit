@@ -18,6 +18,7 @@ import address                                              # noqa: E402
 import connect as connected                                 # noqa: E402
 import duo                                                  # noqa: E402
 import facts                                                # noqa: E402
+import listen                                               # noqa: E402
 import nearby                                               # noqa: E402
 import pairtest                                             # noqa: E402
 import phone                                                # noqa: E402
@@ -30,7 +31,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES}
 
 
 class Log:
@@ -124,7 +125,8 @@ def two_portals(given) -> int:
             print(f"{room.name}: launcher {room.prepare(given.launcher)}, {(given.launcher / 'commit').read_text().strip()}", flush=True)
         for room, other in (rooms, rooms[::-1]):
             print(room.join(other), flush=True)
-        duo.DuoTest(*rooms, results, given.out).run(given.part)
+        test = listen.ListenTest if given.part in listen.NAMES else duo.DuoTest
+        test(*rooms, results, given.out).run(given.part)
         judge(results, logs, given.out)
     except Stopped as error:
         why = str(error)
@@ -140,7 +142,7 @@ def two_portals(given) -> int:
 
 def main() -> int:
     given = arguments()
-    if given.part in duo.NAMES:
+    if given.part in {**duo.NAMES, **listen.NAMES}:
         return two_portals(given)
 
     def device(serial: str) -> Device:
