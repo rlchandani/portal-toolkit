@@ -150,10 +150,13 @@ fun ControlCenterScreen() {
     var pairDialog by rememberSaveable { mutableStateOf(false) }
     var pairingAgain by rememberSaveable { mutableStateOf<String?>(null) }
     var pairAddress by rememberSaveable { mutableStateOf("") }
+    // What the app itself put there, after a proof. Kept with the field when the phone is turned.
+    var filledIn by rememberSaveable { mutableStateOf("") }
     val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
     // The saved address may be somebody else's by now, who only says that the pairing ended. He must not get the PIN.
     val pairAgain: (String?) -> Unit = { id ->
         pairAddress = ""
+        filledIn = ""
         pairingAgain = id
         pairDialog = true
     }
@@ -539,7 +542,7 @@ fun ControlCenterScreen() {
                                         Text("Enable Phone remote in Hearthpane, then use the address and six-digit PIN shown on your Portal.")
                                         Button(onClick = addPortal) { Text("Add a Portal") }
                                         state.devices.forEach { saved ->
-                                            ActionRow(saved.name, PortalAddress.shown(saved.endpoint) ?: "New address not found yet", "home") { vm.selectDevice(saved.id) }
+                                            ActionRow(saved.name, if (PortalAddress.shown(saved.endpoint) == null) "New address not found yet" else "Tap to connect", "home") { vm.selectDevice(saved.id) }
                                         }
                                     }
                                 } else {
@@ -719,7 +722,11 @@ fun ControlCenterScreen() {
         if (!pairDialog || again == null) return@produceState
         val address = vm.provenAddress(again)
         value = ProvenAddress(looking = false, address)
-        if (address != null && pairAddress.isBlank()) pairAddress = address
+        // An earlier proof doesn't count any more; what a person typed stays.
+        if (pairAddress.isBlank() || pairAddress == filledIn) {
+            pairAddress = address.orEmpty()
+            filledIn = address.orEmpty()
+        }
     }
     if (pairDialog) PairPortalDialog(state, pairAddress,
         again = state.devices.firstOrNull { it.id == again }?.name,
