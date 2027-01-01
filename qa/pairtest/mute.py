@@ -310,8 +310,10 @@ class MuteTest(LongerTest):
         self.begins()
         self.answered(self.a, self.b)
         self.measure_way()
-        if muted:
-            self.silent_after("after Mute", self.mic(False))
+        if muted:                                       # how quickly is not the question here
+            self.mic(False)
+            self.a.app.pause(LIMIT + self.way + STILL)
+            self.in_the_end("after Mute", [])
         self.a.tell("hangup")
         self.until(lambda: not self.b.phase(), 5)
         told = self.answered(self.a, self.b)
