@@ -1135,7 +1135,8 @@ class CompanionRepository(
             targets.forEach { session ->
                 try {
                     val held = CompanionHousehold.provision(client, session, source, troubles, justPaired,
-                        retriesMs = if (justPaired) KEY_RETRIES_MS else emptyList())
+                        retriesMs = if (justPaired) KEY_RETRIES_MS else emptyList(),
+                        stillPaired = { synchronized(lock) { sessions.any { it.token == session.token } } })
                     val fp = source.peek()?.let(CompanionHousehold::fingerprint) ?: "none"
                     android.util.Log.i(HOUSEHOLD_TAG, "portal ${session.device.id.take(6)} holds key=$held fp=$fp")
                 }

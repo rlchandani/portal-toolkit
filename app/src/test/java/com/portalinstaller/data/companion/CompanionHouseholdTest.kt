@@ -149,6 +149,14 @@ class CompanionHouseholdTest {
         assertTrue(CompanionHousehold.provision(busy, session, Keys(key, true), PortalTroubleBoard(), justPaired = true, retriesMs = listOf(5_000, 30_000)))
         assertEquals(3, asked)
 
+        var gone = 0
+        val board = PortalTroubleBoard()
+        val silent = CompanionClient(CompanionTransport { gone++; throw IOException("lost") })
+        assertFalse(CompanionHousehold.provision(silent, session, Keys(key, true), board, justPaired = true,
+            retriesMs = listOf(5_000, 30_000), stillPaired = { false }))
+        assertEquals("the pairing was removed meanwhile", 1, gone)
+        assertEquals("and nobody is asked to pair again", null, board.state.value.of("k"))
+
         var refused = 0
         val refusing = CompanionClient(CompanionTransport { refused++; CompanionResponse(403, """{"ok":false,"error":"pair_again"}""") })
         assertTrue(runCatching { CompanionHousehold.provision(refusing, session, Keys(key, true), PortalTroubleBoard(), justPaired = true,

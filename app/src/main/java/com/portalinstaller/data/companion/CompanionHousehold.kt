@@ -119,8 +119,9 @@ object CompanionHousehold {
 
     /** [provision], and [board] learns whether this Portal needs pairing again to share the key. */
     suspend fun provision(client: CompanionClient, session: CompanionSession, source: HouseholdKeySource,
-                          board: PortalTroubleBoard, justPaired: Boolean, retriesMs: List<Long> = emptyList()): Boolean = try {
-        withRetries(retriesMs) { provision(client, session, source, justPaired) }.also { held ->
+                          board: PortalTroubleBoard, justPaired: Boolean, retriesMs: List<Long> = emptyList(),
+                          stillPaired: () -> Boolean = { true }): Boolean = try {
+        withRetries(retriesMs, stillPaired) { provision(client, session, source, justPaired) }.also { held ->
             if (held) board.clear(session.device.id)
             else if (!justPaired) board.report(session.device.id, PortalTrouble.KEY_DIFFERS)
         }
@@ -129,12 +130,15 @@ object CompanionHousehold {
         throw e
     }
 
-    /** Again after a request that got no answer. What the Portal said stands. */
-    private suspend fun withRetries(pausesMs: List<Long>, attempt: suspend () -> Boolean): Boolean {
+    /** Again after a request that got no answer. What the Portal said stands, and a pairing that is gone gets nothing more. */
+    private suspend fun withRetries(pausesMs: List<Long>, stillPaired: () -> Boolean, attempt: suspend () -> Boolean): Boolean {
         for (pause in pausesMs) {
             try { return attempt() }
             catch (said: CompanionException) { throw said }
-            catch (_: IOException) { delay(pause) }
+            catch (_: IOException) {
+                delay(pause)
+                if (!stillPaired()) return false
+            }
         }
         return attempt()
     }
