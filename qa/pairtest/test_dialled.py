@@ -42,6 +42,11 @@ class Model(dialled.DialledTest):
         b.app.home.side_effect = lambda: setattr(self, "there", True)
         a.app.look.side_effect = self.look
         a.app.wait.side_effect = self.waits
+        self.runs = True                # a launcher that was stopped answers nothing until it is started again
+        a.app.stop.side_effect = lambda: setattr(self, "runs", False)
+        a.app.home.side_effect = lambda *_: setattr(self, "runs", True)
+        for room in (a, b):
+            room.end_call.side_effect = self.hear
         a.app.set_size.side_effect = lambda size, scale: (setattr(a.app, "size", size), setattr(a.app, "scale", scale))
         super().__init__(a, b, results, out)
         self.line = mock.Mock()
@@ -84,9 +89,11 @@ class Model(dialled.DialledTest):
         raise Fault(what)
 
     def quiet(self):
-        self.state = self.ended = ""
+        self.runs, self.state, self.ended = True, "", ""
 
-    hear = quiet
+    def hear(self):
+        if not self.runs:
+            raise ConnectionError("nobody answers")
 
     def microphone(self, room):
         return self.wrong == "records" and room is self.b

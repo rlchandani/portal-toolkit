@@ -37,8 +37,7 @@ class DialledTest(ListenTest):
         if (self.a.app.size, self.a.app.scale) != (size, scale):
             self.a.app.stop()
             self.a.app.set_size(size, scale)
-        self.hear()
-        self.quiet()
+        self.quiet()                                    # starts both, and waits until they hear each other
         for room in (self.a, self.b):
             room.frames(True)                           # no camera in an emulator; else the page would speak of that
 
