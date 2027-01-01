@@ -62,6 +62,8 @@ class Model(address.AddressTest):
                 raise Fault("not connected")
         phone.connected.side_effect = connected
         super().__init__(phone, mock.Mock(), mock.Mock(), results, folder, "launcher")
+        self.live, self.gave = True, []
+        phone.stop.side_effect = lambda: setattr(self, "live", False)
         self.portal.has.side_effect = lambda _: {} if "deaf" in wrong else {"items": [{"text": "Plums"}]}
         self.add_to_list = lambda _: None
         self.neighbour = self.settle
@@ -76,7 +78,7 @@ class Model(address.AddressTest):
             self.at, self.on = to, True
 
     def search(self):
-        self.on = False
+        self.on, self.live = False, True
         if not self.at:
             return
         old = self.at
@@ -84,6 +86,8 @@ class Model(address.AddressTest):
             self.sends(old, "/remote/companion", True, connect=True)
             return
         self.sends(old, "/remote/companion", True)
+        if old in self.others and "gives-key" in self.wrong:
+            self.gave.append("with the household key")
         self.sends(old, "/remote/whereis", False)
         if FALSE in self.others:
             self.sends(FALSE, "/remote/whereis", "key-to-false" in self.wrong)
@@ -99,9 +103,9 @@ class Model(address.AddressTest):
 
     old = False
 
-    def settle(self, place, behind=""):
-        self.others[place] = behind
-        return mock.Mock(leave=lambda: self.others.pop(place))
+    def settle(self, place, behind="", household=None):
+        self.others[place], self.gave = behind, []
+        return mock.Mock(leave=lambda: self.others.pop(place), given=self.gave)
 
     def asked(self, since=0.0):
         return [a for a in self.seen if a[0] >= since]
@@ -110,10 +114,13 @@ class Model(address.AddressTest):
         return 2 if "pairs-anew" in self.wrong and self.here != FIRST else 1
 
     def saved(self):
+        if self.live and self.at != self.here and "only-at-start" not in self.wrong and not self.old:
+            self.search()
         return [f"http://{self.at}:{address.PORT}"]
 
-    def move(self, to):
+    def move(self, to, restart=True, away=0):
         self.here = to
+        self.were.add(to)
 
 
 def outcome(*wrong, part="address"):
@@ -139,6 +146,9 @@ class Flow(unittest.TestCase):
         for fault, name in FAULTS.items():
             with self.subTest(fault):
                 self.assertEqual(outcome(fault)[name], "FAIL")
+        for name in ("household-key-not-to-one-without", "household-key-not-to-another-home"):
+            self.assertEqual(outcome("gives-key")[name], "FAIL")
+        self.assertEqual(outcome("only-at-start")["app-stays-open"], "FAIL")
         self.assertEqual(outcome("key-to-false")["no-key-to-others"], "FAIL")
         self.assertEqual(outcome("believes-old-portal", part="address-old")["stays-offline"], "FAIL")
 

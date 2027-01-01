@@ -22,10 +22,17 @@ from portal import NAME, WIRE
 from results import Fault, Unproven
 
 NAMES = {"address": ("address/pairs-over-the-line", "address/found-again", "address/still-one-phone", "address/a-command-arrives",
-                     "address/stranger-at-the-old-address", "address/false-name", "address/no-key-to-others"),
+                     "address/stranger-at-the-old-address", "address/false-name", "address/portal-not-restarted", "address/app-stays-open",
+                     "address/app-stays-open-network-away", "address/household-key-not-to-one-without", "address/household-key-not-to-another-home",
+                     "address/no-key-to-others"),
          "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline")}
 PORT = 8723
 FIRST, SECOND, THIRD, FOURTH, FALSE = (f"192.168.77.{n}" for n in (2, 22, 23, 24, 50))
+MORE = [f"192.168.77.{n}" for n in range(30, 36)]       # one for each further move: never one that somebody else had
+OPEN = 400.0                # the open app searches again after 5 minutes at the latest
+AWAY = 60                   # a router that starts anew
+WITHOUT = {"ok": True, "configured": False}
+ANOTHER = {"ok": True, "configured": True, "fingerprint": "0123456789abcdef"}
 SOON = 30.0                 # the search starts with the app and takes 8 s at most
 GROUP = ("224.0.0.251", 5353)
 REQUEST = re.compile(rb"^(GET|POST|PUT|DELETE) (/\S*) HTTP/1\.1\r\n")
@@ -63,15 +70,21 @@ def announcement(name: str, address: str, port: int) -> bytes:
 
 
 class Neighbour:
-    """Somebody else at an address on the line: refuses everything, or passes it on to `behind`."""
-    def __init__(self, address: str, behind: str = ""):
-        self.address = address
+    """Somebody else at an address on the line: refuses everything, or passes it on to `behind`; with `household` he says this when he is
+    asked about the household's key. Of a key that he is given only the fact is kept."""
+    def __init__(self, address: str, behind: str = "", household: dict = None):
+        self.address, self.given = address, []
+        given = self.given
         subprocess.run(["sudo", "-n", "ip", "addr", "add", f"{address}/24", "dev", "kitline"], check=True, timeout=20, capture_output=True)
 
         class Handler(BaseHTTPRequestHandler):
             def answer(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 status, told = 404, b'{"ok":false,"error":"not_found"}'
+                if household and self.path == "/remote/household":
+                    status, told = 200, json.dumps(household).encode()
+                    if self.command == "POST":
+                        given.append("with the household key" if b'"key"' in body else "without a key")
                 if behind:
                     import http.client
                     line = http.client.HTTPConnection(behind, PORT, timeout=8)
@@ -124,11 +137,11 @@ class AddressTest(PairTest):
     neighbour = Neighbour
     wall = staticmethod(time.time)
     here = FIRST
-    begun = 0.0
 
     def run(self, part: str) -> None:
-        self.file = Path(self.phone.out) / "line.pcap"
-        works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.no_key),
+        self.file, self.were, self.more = Path(self.phone.out) / "line.pcap", {FIRST}, list(MORE)
+        works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.portal_runs_on,
+                             self.app_open, self.app_open_away, self.household_without, self.household_another, self.no_key),
                  "address-old": (self.pairs, self.stays_offline)}[part]
         try:
             self.results.group(f"{part}/", lambda: self.all(part, works))
@@ -157,20 +170,26 @@ class AddressTest(PairTest):
         """Only the addresses: the list has the keys too."""
         return [one["endpoint"] for one in json.loads(self.phone.sessions())["sessions"]]
 
-    def move(self, to: str) -> None:
-        """A new address, and a new start, after which the Portal announces itself again."""
+    def move(self, to: str, restart: bool = True, away: float = 0) -> None:
+        """A new address. `restart`: the launcher starts anew and so announces itself again. `away`: so long the Portal has none at all."""
         app = self.portal.app
         card = app.device.shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
         if len(card) < 5:
             raise Unproven("the Portal has no second card")
-        app.stop()
-        app.device.shell(f"ip addr del {self.here}/24 dev {card[4]}; ip addr add {to}/24 dev {card[4]}")
+        if restart:
+            app.stop()
+        app.device.shell(f"ip addr del {self.here}/24 dev {card[4]}")
+        if away:
+            self.phone.pause(away)
+        app.device.shell(f"ip addr add {to}/24 dev {card[4]}")
+        self.were.add(to)
         self.phone.device.shell("ip neigh flush all", must=False)       # the line is a new one for the phone too
         self.here = to
         self.portal.answers_names()                 # the way to the phone went with the old address
-        app.home()
-        self.portal.fleet.connect()
-        self.portal.fleet.phone = ""
+        if restart:
+            app.home()
+            self.portal.fleet.connect()
+            self.portal.fleet.phone = ""
 
     def opened(self) -> float:
         """The app is ended and started: it searches once, at its start."""
@@ -286,10 +305,66 @@ class AddressTest(PairTest):
         finally:
             other.leave()
 
+    def portal_runs_on(self) -> str:
+        """Nothing is started anew on the Portal, as after a new router: Android's own part must announce the new address."""
+        self.must_be_back()
+        self.phone.stop()
+        self.move(self.more.pop(0), restart=False)
+        return self.comes_back(self.opened())
+
+    def stays_open(self, away: float) -> str:
+        self.must_be_back()
+        self.opened()                               # a search of its own start must not count for this one
+        self.phone.connected()
+        self.move(self.more.pop(0), restart=False, away=away)
+        begun, want = self.wall(), [f"http://{self.here}:{PORT}"]
+        while self.saved() != want:
+            if self.wall() - begun > OPEN:
+                raise Fault(f"the open app did not find the Portal within {OPEN:.0f} s: {self.saved()}")
+            self.phone.pause(2)
+        took = self.wall() - begun
+        self.phone.connected()
+        return f"found {took:.0f} s after the Portal had its new address, with the app open all the time, no PIN"
+
+    def app_open(self) -> str:
+        return self.stays_open(0)
+
+    def app_open_away(self) -> str:
+        return f"the Portal without any address for {AWAY} s, then: {self.stays_open(AWAY)}"
+
+    def household(self, says: dict) -> str:
+        """Somebody else at the old address says that he has no household key, or another one. By that he may not get ours."""
+        self.must_be_back()
+        old = self.here
+        self.phone.stop()
+        self.move(self.more.pop(0))
+        other = self.neighbour(old, household=says)
+        try:
+            begun = self.opened()
+            self.phone.pause(20)
+            if "with the household key" in other.given:
+                raise Fault(f"the phone gave the household's key to a stranger at the old address ({other.given.count('with the household key')} times)")
+            reached = sorted({(a[2], "with the pairing's key" if a[3] else "without a key") for a in self.asked(begun) if a[1] == old})
+            if not reached:
+                raise Unproven("the phone never spoke to the stranger, so this proves nothing")
+            told = self.comes_back(begun)
+            return f"he got no household key; what reached him: {reached}; then {told}"
+        finally:
+            other.leave()
+            if self.saved() != [f"http://{self.here}:{PORT}"]:      # so that the next check has a phone that knows its Portal
+                self.opened()
+                self.phone.pause(20)
+
+    def household_without(self) -> str:
+        return self.household(WITHOUT)
+
+    def household_another(self) -> str:
+        return self.household(ANOTHER)
+
     def no_key(self) -> str:
         """Over the whole run."""
         went = self.key_went_to(0.0)
-        allowed = {FIRST, SECOND, THIRD, FOURTH}
+        allowed = self.were
         if not went:
             raise Unproven("no request with a key was seen at all")
         if went - allowed:
