@@ -32,10 +32,10 @@ class MovedPortalRepositoryTest {
         }
     }
 
-    private fun TestScope.repository(store: Store): CompanionRepository {
+    private fun TestScope.repository(store: Store, onWifi: () -> Boolean = { true }): CompanionRepository {
         val io = UnconfinedTestDispatcher(testScheduler)
         return CompanionRepository(CompanionClient(lan), store, backgroundScope, io, preloadManagement = false, troubles = board,
-            clock = { testScheduler.currentTime }, finder = lan.finder(io = io))
+            clock = { testScheduler.currentTime }, finder = lan.finder(onWifi, io))
     }
     private fun url(host: String) = "http://$host:8723"
 
@@ -71,20 +71,99 @@ class MovedPortalRepositoryTest {
         assertEquals("it never ended", null, board.state.value.of("k"))
     }
 
-    @Test fun aPortalThatIsOffIsLookedForEveryFiveMinutesAtMost() = runTest {
+    /** As the open app does it. */
+    private suspend fun open(repo: CompanionRepository, ms: Long) {
+        repeat((ms / CompanionRepository.LOOK_AGAIN_MS).toInt()) { delay(CompanionRepository.LOOK_AGAIN_MS); repo.lookAgain() }
+    }
+
+    @Test fun aPortalThatIsOffIsLookedForEverLessOften() = runTest {
         val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
         val repo = repository(store)
         repo.ready.join()
         repo.selectDevice("k").join()
-        delay(20_000)
-        val first = lan.searches
-        assertTrue("at start, and once more for the open one", first in 1..2)
-        repeat(8) { repo.refreshStatus().join(); delay(30_000) }
-        assertEquals(first, lan.searches)
-        delay(60_000)
-        repo.refreshStatus().join(); delay(10_000)
-        assertEquals(first + 1, lan.searches)
+        open(repo, 60_000)
+        assertEquals("at the start and soon again", 2, lan.searches)
+        open(repo, 4 * 60_000)
+        assertEquals("then after one and two minutes", 4, lan.searches)
+        open(repo, 30 * 60_000)
+        assertTrue("in half an hour: ${lan.searches - 4}", lan.searches - 4 in 4..6)
+        val before = lan.searches
+        delay(60 * 60_000)
+        assertEquals("nothing with the app closed", before, lan.searches)
         assertTrue(store.saves.isEmpty())
+    }
+
+    @Test fun whenEveryPortalIsThereNothingIsSearched() = runTest {
+        lan.at["192.168.1.20"] = kitchen
+        val repo = repository(Store(listOf(lan.saved(kitchen, "192.168.1.20"))))
+        repo.ready.join()
+        delay(1_000)
+        val asked = lan.requests.size
+        open(repo, 60 * 60_000)
+        assertEquals(asked, lan.requests.size)
+        assertEquals(0, lan.searches)
+    }
+
+    /** The router starts again: the Portal is silent first, and has its new address a minute later. */
+    @Test fun aPortalThatMovesWhileTheAppIsOpenIsFoundSoonAfterItIsBack() = runTest {
+        lan.at["192.168.1.20"] = kitchen
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
+        val repo = repository(store)
+        repo.ready.join()
+        repo.selectDevice("k").join()
+        open(repo, 60_000)
+        lan.at.clear()
+        repo.refreshStatus().join()
+        open(repo, 60_000)
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        open(repo, 2 * 60_000)
+        delay(10_000)
+        assertEquals(url("192.168.1.30"), store.sessions.single().device.endpoint)
+        assertEquals(CompanionConnection.CONNECTED, repo.state.value.connection)
+    }
+
+    @Test fun anotherNetworkStartsASearchAtOnce() = runTest {
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
+        val repo = repository(store)
+        repo.ready.join()
+        repo.onNetwork("wifi 1")
+        open(repo, 20 * 60_000)
+        val before = lan.searches
+        repo.onNetwork("wifi 1")
+        delay(1_000)
+        assertEquals("the same one is no news", before, lan.searches)
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        repo.onNetwork(null)
+        repo.onNetwork("wifi 2")
+        delay(10_000)
+        assertEquals(before + 1, lan.searches)
+        assertEquals(url("192.168.1.30"), store.sessions.single().device.endpoint)
+    }
+
+    @Test fun theFirstWordAboutTheNetworkIsNoChange() = runTest {
+        val repo = repository(Store(listOf(lan.saved(kitchen, "192.168.1.20"))))
+        repo.ready.join()
+        repo.onNetwork("wifi 1")
+        delay(15_000)
+        assertEquals(1, lan.searches)
+    }
+
+    /** Android tells of the Wi-Fi a moment before it uses it. */
+    @Test fun aSearchThatCameTooEarlyIsMadeUpFor() = runTest {
+        var wifi = false
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
+        val repo = repository(store) { wifi }
+        repo.ready.join()
+        repo.onNetwork("wifi 1")
+        delay(1_000)
+        assertEquals(0, lan.searches)
+        wifi = true
+        open(repo, 40_000)
+        assertEquals(url("192.168.1.30"), store.sessions.single().device.endpoint)
     }
 
     /** Busy Wi-Fi: the open Portal misses one question and then proves itself where it always was. */

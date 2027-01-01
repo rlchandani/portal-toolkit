@@ -26,19 +26,25 @@ class PortalFinder(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /**
-     * New addresses by Portal id. [PortalAddress.UNKNOWN] when the old one proved to be another Portal of ours and the
-     * new one wasn't found. [unreachable]: Portals this phone just failed to use; what answers at their address without
-     * a proof isn't them. Null when this phone isn't on Wi-Fi.
+     * [moved]: new addresses by Portal id, [PortalAddress.UNKNOWN] when the old one proved to be another Portal of ours
+     * and the new one wasn't found. [missing]: every Portal that isn't at its address and wasn't found.
      */
-    suspend fun find(sessions: List<CompanionSession>, unreachable: Set<String>): Map<String, String>? {
+    data class Outcome(val moved: Map<String, String> = emptyMap(), val missing: Set<String> = emptySet())
+
+    /**
+     * [unreachable]: Portals this phone just failed to use; what answers at their address without a proof isn't them.
+     * Null when this phone isn't on Wi-Fi.
+     */
+    suspend fun search(sessions: List<CompanionSession>, unreachable: Set<String>): Outcome? {
         if (!onWifi()) return null
         // A pairing that never learned the Portal's id has nothing to compare an answer with.
         val known = sessions.filter { !it.device.id.startsWith(LEGACY) }
         val lost = coroutineScope { known.map { async { it to stateOf(it, known, unreachable) } }.awaitAll() }
             .filter { it.second != State.FINE }
-        if (lost.isEmpty()) return emptyMap()
+        if (lost.isEmpty()) return Outcome()
         val given = lost.filter { it.second == State.TAKEN }.associate { it.first.device.id to PortalAddress.UNKNOWN }
-        return given + browse(lost.map { it.first })
+        val found = browse(lost.map { it.first })
+        return Outcome(given + found, lost.map { it.first.device.id }.toSet() - found.keys)
     }
 
     private enum class State { FINE, LOST, TAKEN }

@@ -86,10 +86,16 @@ class CompanionRepository(
     private data class CachedImage(val bytes: ByteArray, val savedAt: Long)
     private val imageCache = LinkedHashMap<ImageKey, CachedImage>(64, 0.75f, true)
     private var imageCacheBytes = 0L
-    /** Portals this phone failed to use since the last search, and those the last search was about. */
+    /** Portals this phone failed to use since the last search, and those that search didn't find. */
     private val unreachable = mutableSetOf<String>()
-    private var searchedFor = emptySet<String>()
+    private var missing = emptySet<String>()
+    /** Searches in a row after which one was still missing: each one waits longer. */
+    private var misses = 0
     private var searchedAt: Long? = null
+    /** A search is due at once, or as soon as this phone is on Wi-Fi. */
+    private var searchDue = false
+    private var network: String? = null
+    private var networkKnown = false
     private var searchJob: Job? = null
 
     val ready: Job = scope.launch {
@@ -872,13 +878,40 @@ class CompanionRepository(
         }
     }
 
-    /** One search at a time; again at once only for a Portal the last one wasn't about, else after [SEARCH_AGAIN_MS]. */
+    /**
+     * The phone's Wi-Fi, by anything that is different after it changed; null without one. Told only while the app is
+     * open. After a change every Portal may have a new address, so a search starts at once.
+     */
+    fun onNetwork(now: String?) {
+        synchronized(lock) {
+            if (now == network) return
+            network = now
+            if (now == null) return
+            // The first word only says where this phone is. The search at the start is about that already.
+            val first = !networkKnown && (searchedAt != null || searchJob?.isActive == true)
+            networkKnown = true
+            if (first) return
+            misses = 0
+            searchDue = true
+        }
+        lookForMovedPortals()
+    }
+
+    /** Called every [LOOK_AGAIN_MS] while the app is open; does nothing unless a Portal is missing and its turn has come. */
+    fun lookAgain() {
+        if (synchronized(lock) { missing.isNotEmpty() || searchDue }) lookForMovedPortals()
+    }
+
+    /** One search at a time. A Portal that fails for the first time is looked for at once, a missing one ever less often. */
     private fun lookForMovedPortals(failed: String? = null) {
         val finder = finder ?: return
         val job = synchronized(lock) {
+            if (sessions.isEmpty()) return
             if (failed != null) unreachable += failed
-            val recent = searchedAt?.let { clock() - it in 0 until SEARCH_AGAIN_MS } == true
-            if (searchJob?.isActive == true || recent && searchedFor.containsAll(unreachable)) return
+            val pause = SEARCH_PAUSES_MS[(misses - 1).coerceIn(SEARCH_PAUSES_MS.indices)]
+            val recent = searchedAt?.let { clock() - it in 0 until pause } == true
+            val news = searchDue || failed != null && failed !in missing
+            if (searchJob?.isActive == true || recent && !news) return
             scope.launch(start = CoroutineStart.LAZY) { search(finder) }.also { searchJob = it }
         }
         job.start()
@@ -886,14 +919,28 @@ class CompanionRepository(
 
     private suspend fun search(finder: PortalFinder) {
         do {
-            val (saved, failed) = synchronized(lock) { sessions to unreachable.toSet().also { unreachable.clear() } }
-            val moved: Map<String, String>? = try { finder.find(saved, failed) }
+            val (saved, failed) = synchronized(lock) {
+                searchDue = false
+                sessions to unreachable.toSet().also { unreachable.clear() }
+            }
+            val outcome = try { finder.search(saved, failed) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { android.util.Log.w(ACTIVE_TAG, "looking for moved Portals failed", error); emptyMap() }
-            if (moved == null) return // not on Wi-Fi: the next failure tries again
-            synchronized(lock) { searchedFor = failed + moved.keys; searchedAt = clock() }
-            if (moved.isNotEmpty()) move(saved, moved)
-        } while (synchronized(lock) { !searchedFor.containsAll(unreachable) })
+                catch (error: Exception) {
+                    android.util.Log.w(ACTIVE_TAG, "looking for moved Portals failed", error)
+                    PortalFinder.Outcome(missing = synchronized(lock) { missing } + failed)
+                }
+            if (outcome == null) {
+                synchronized(lock) { searchDue = true } // not on Wi-Fi yet
+                return
+            }
+            synchronized(lock) {
+                misses = if (outcome.missing.isEmpty()) 0 else if (missing.containsAll(outcome.missing)) misses + 1 else 1
+                missing = outcome.missing
+                searchedAt = clock()
+                unreachable -= outcome.moved.keys
+            }
+            if (outcome.moved.isNotEmpty()) move(saved, outcome.moved)
+        } while (synchronized(lock) { searchDue || !missing.containsAll(unreachable) })
     }
 
     /** All in one write, so that two Portals that changed places never share an address. */
@@ -1099,7 +1146,9 @@ class CompanionRepository(
     companion object {
         private const val HOUSEHOLD_TAG = "PortalHousehold"
         private const val ACTIVE_TAG = "PortalActive"
-        private const val SEARCH_AGAIN_MS = 5 * 60_000L
+        const val LOOK_AGAIN_MS = 20_000L
+        /** A router takes a minute or two to start again; a Portal that is switched off shouldn't keep the radio busy. */
+        private val SEARCH_PAUSES_MS = listOf(20_000L, 60_000L, 2 * 60_000L, 5 * 60_000L)
         /** Right after pairing the Portal takes the key for ten minutes; a lost request shouldn't cost a second PIN. */
         private val KEY_RETRIES_MS = listOf(5_000L, 30_000L)
 

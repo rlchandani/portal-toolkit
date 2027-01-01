@@ -95,6 +95,8 @@ import com.portalinstaller.data.companion.CompanionPlayback
 import com.portalinstaller.data.companion.CompanionConnection
 import com.portalinstaller.data.companion.ControlCenterState
 import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.data.companion.CompanionRepository
+import com.portalinstaller.data.companion.HomeNetwork
 import com.portalinstaller.data.companion.PortalAddress
 import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.data.companion.SettingsDomain
@@ -306,6 +308,16 @@ fun ControlCenterScreen() {
                         vm.refreshOperations() else vm.refreshStatus()
                     try { request.join() } finally { request.cancel() }
                 }
+            }
+        }
+    }
+    // Portals with a new address: only while the app is open, also on its other pages.
+    LaunchedEffect(vm, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { HomeNetwork.changes(context).collect { vm.onNetwork(it) } }
+            while (isActive) {
+                delay(CompanionRepository.LOOK_AGAIN_MS)
+                vm.lookAgain()
             }
         }
     }

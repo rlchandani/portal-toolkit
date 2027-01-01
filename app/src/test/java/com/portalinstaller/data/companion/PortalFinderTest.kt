@@ -90,6 +90,15 @@ class PortalFinderTest {
         assertEquals(mapOf("k" to url("192.168.1.30")), lan.finder().find(saved, setOf("k")))
     }
 
+    @Test fun whoIsNotFoundIsNamed() = runTest {
+        lan.at["192.168.1.20"] = living
+        val saved = listOf(lan.saved(kitchen, "192.168.1.20"), lan.saved(living, "192.168.1.20"))
+        assertEquals(PortalFinder.Outcome(mapOf("k" to PortalAddress.UNKNOWN), setOf("k")), lan.finder().search(saved, emptySet()))
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        assertEquals(PortalFinder.Outcome(mapOf("k" to url("192.168.1.30"))), lan.finder().search(saved, emptySet()))
+    }
+
     @Test fun anOlderPortalStaysWhereItIs() = runTest {
         val old = lan.Portal("old", "Hall", "token-old", knowsQuestion = false)
         lan.at["192.168.1.20"] = old

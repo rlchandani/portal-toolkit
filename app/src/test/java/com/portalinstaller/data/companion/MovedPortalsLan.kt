@@ -10,6 +10,10 @@ import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 
+/** Only where the Portals are; who is missing has its own test. */
+internal suspend fun PortalFinder.find(sessions: List<CompanionSession>, unreachable: Set<String>): Map<String, String>? =
+    search(sessions, unreachable)?.moved
+
 /** A home network: what stands at each address, what the network says by name, and every request that was made. */
 internal class MovedPortalsLan : CompanionTransport, CompanionDiscovery {
     /** Answers as Hearthpane's RemoteWhereis does, with the address it was reached at. */
