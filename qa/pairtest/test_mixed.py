@@ -55,7 +55,8 @@ class Model(mixed.MixedTest):
         self.line, self.values = mock.Mock(), {a: {}, b: {}}
         self.albums, self.bins = {a: set(), b: set()}, {a: 0, b: 0}
 
-        self.newer, self.versions, self.old = "new", {a: "1", b: "1"}, set()
+        (out / "version").write_text("2")
+        self.newer, self.versions, self.old = out, {a: "1", b: "1"}, set()
         if wrong == "same":
             self.newer = None
 

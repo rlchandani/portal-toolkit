@@ -405,6 +405,8 @@ class MixedTest(DoorbellTest):
         """What both remember of old deletions, before one of them is updated."""
         if self.newer is None or self.newer == self.a.app.builds:
             raise Unproven("this part needs two launchers: the newer one first, the older one as the second")
+        if (self.newer / "version").read_text().strip() < self.version(self.a):
+            raise Unproven("the newer launcher must come first: Android refuses an update to an older one")
         self.come_across()
         self.travels(self.a, self.b, "photoSyncDeletes", True)
         for room in (self.a, self.b):

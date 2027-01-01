@@ -89,7 +89,7 @@ jobs:
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
             duo-stays) parts='["duo-stays-another-tool","duo-stays-line-cut","duo-stays-launcher-ended"]' ;;
-            duo-mix) parts='["duo-call","duo-mix-listen","duo-mix-lists","duo-mix-photos","duo-mix-update"]' ;;
+            duo-mix) parts='["duo-call","duo-mix-listen","duo-mix-lists","duo-mix-photos"]' ;;
             duo-all) parts='["duo-call","duo-listen","duo-stop","duo-stop-sizes","duo-turn","duo-doorbell","duo-ask","duo-announce","duo-timeout","duo-timer","duo-late","duo-small","duo-alarm"]' ;;
             ring | ring-closed | connect | nearby | whereis | address-key | address-gap | address-token | duo-*) parts="[\"$JOBS\"]" ;;
             address) parts='["address","address-old"]' ;;
