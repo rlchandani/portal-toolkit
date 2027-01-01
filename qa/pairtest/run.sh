@@ -16,7 +16,7 @@ export ANDROID_AVD_HOME=$WORK/avd ANDROID_SDK_ROOT=$ANDROID_HOME
 PIDS=()
 MORE=()         # further words for the next emulator
 FRONT=none      # its front camera
-SOUND=()        # how it hears and speaks; without words: not at all
+VOICE=          # the port at which one can speak into its microphone and hear its loudspeaker (mute.py); without one it has neither
 
 finish() {
     local pid
@@ -38,7 +38,7 @@ AvdId=$1
 PlayStore.enabled=false
 abi.type=x86_64
 disk.dataPartition.size=3G
-hw.audioInput=$([ -z "${SOUND[*]-}" ] && echo no || echo yes)
+hw.audioInput=$([ -z "$VOICE" ] && echo no || echo yes)
 hw.camera.back=none
 hw.camera.front=$FRONT
 hw.cpu.arch=x86_64
@@ -58,9 +58,10 @@ showDeviceFrame=no
 tag.id=default
 vm.heapSize=384
 INI
-    local quiet=-no-audio
-    [ -z "${SOUND[*]-}" ] || quiet=-allow-host-audio
-    env ${SOUND[@]+"${SOUND[@]}"} "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window "$quiet" -no-boot-anim -no-snapshot -no-metrics -accel on \
+    local sound=(-no-audio) kind=()
+    # no loudspeaker of this machine: the emulator's own remote control, on this machine only
+    [ -z "$VOICE" ] || { sound=(-allow-host-audio -grpc "$VOICE"); kind=(env QEMU_AUDIO_DRV=none); }
+    ${kind[@]+"${kind[@]}"} "$ANDROID_HOME/emulator/emulator" -avd "$1" -port "$3" -no-window "${sound[@]}" -no-boot-anim -no-snapshot -no-metrics -accel on \
         -gpu swiftshader_indirect -cores "$8" -memory "$7" -camera-back none -camera-front "$FRONT" ${MORE[@]+"${MORE[@]}"} > "$OUT/emulator-$1.log" 2>&1 < /dev/null &
     PIDS+=($!)
 }
@@ -91,47 +92,14 @@ wire() {
     fi
 }
 
-# A sound server of its own, with a mouth and an ear for each emulator; nothing is played aloud and nothing is kept (mute.py).
-sound() {
-    command -v pulseaudio pacat > /dev/null || sudo -n apt-get install -y -q pulseaudio pulseaudio-utils > "$OUT/sound.txt" 2>&1
-    # The emulator looks for the server only where a user's own one would be, and for its number beside it.
-    local place=$WORK/run/pulse
-    mkdir -p "$place"
-    chmod 700 "$WORK/run" "$place"
-    export KIT_SOUND=unix:$place/native PULSE_RUNTIME_PATH=$place PULSE_COOKIE=$place/cookie
-    head -c 256 /dev/zero > "$place/cookie"
-    pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --log-level=info -L "module-native-protocol-unix auth-anonymous=1 socket=$place/native" \
-        -L "module-null-sink sink_name=talk_a" -L "module-null-sink sink_name=ear_a" \
-        -L "module-null-sink sink_name=talk_b" -L "module-null-sink sink_name=ear_b" >> "$OUT/sound.txt" 2>&1 < /dev/null &
-    PIDS+=($!)
-    echo "$!" > "$place/pid"
-    for _ in $(seq 20); do [ ! -S "$place/native" ] || break; sleep 0.5; done
-    pactl --server="$KIT_SOUND" list short sinks
-}
-
-hears() { # a or b: the next emulator
-    SOUND=(XDG_RUNTIME_DIR="$WORK/run" PULSE_SERVER="$KIT_SOUND" PULSE_SINK="ear_$1" PULSE_SOURCE="talk_$1.monitor"
-        QEMU_AUDIO_DRV=pa QEMU_PA_SERVER="$KIT_SOUND" QEMU_PA_SINK="ear_$1" QEMU_PA_SOURCE="talk_$1.monitor")
-}
-
-# For now: why the emulator does not find the sound server, and whether it can be spoken to without one.
-ways() {
-    sudo -n apt-get install -y -q strace > /dev/null 2>&1 || true
-    sudo -n sysctl -q kernel.yama.ptrace_scope=0 || true
-    echo "--- its own remote control"
-    ls "$ANDROID_HOME"/emulator/lib/*.proto || true
-    grep -n -B28 -E "rpc (injectAudio|streamAudio)" "$ANDROID_HOME"/emulator/lib/emulator_controller.proto | cut -c1-160 || true
-    grep -n -A30 -E "^message Audio(Format|Packet)" "$ANDROID_HOME"/emulator/lib/emulator_controller.proto | cut -c1-140 || true
-    "$ANDROID_HOME/emulator/emulator" -help 2>&1 | grep -i grpc || true
-    mkdir -p "$ANDROID_AVD_HOME"
-    echo "--- what it looks at"
-    hears a
-    ( MORE=(); start way 29 5554 1280 800 160 2048 2 ) &
-    for _ in $(seq 100); do pid=$(pgrep -n -f "qemu-system.*avd way" || true); [ -z "$pid" ] || break; sleep 0.05; done
-    echo "its number: $pid"
-    timeout 12 strace -f -qq -s 200 -e trace=file,connect,socket,memfd_create,pipe,pipe2,clone3,fork -p "$pid" -o "$OUT/trace.txt" || true
-    grep -n -iE "pulse|XDG|/run/|memfd|AF_UNIX|machine-id|cookie" "$OUT/trace.txt" | cut -c1-240 | head -60 || true
-    pgrep -f "avd way" | while read -r pid; do kill "$pid" 2>/dev/null || true; done
+# The words of the emulator's remote control, for mute.py, from the emulator's own description of it.
+voices() {
+    python3 -m venv "$WORK/python"
+    "$WORK/python/bin/pip" install -q --disable-pip-version-check --only-binary :all: grpcio-tools==1.76.0
+    mkdir -p "$WORK/words"
+    "$WORK/python/bin/python" -m grpc_tools.protoc -I "$ANDROID_HOME/emulator/lib" --python_out="$WORK/words" --grpc_python_out="$WORK/words" emulator_controller.proto
+    PYTHON=$WORK/python/bin/python
+    export KIT_WORDS=$WORK/words
 }
 
 card() { # NUMBER: the next emulator's second card
@@ -158,21 +126,16 @@ case $what in
         mkdir -p "$OUT"
         adb start-server
         case $part in ring* | connect | nearby | whereis | address* | duo*) wire ;; esac
-        [ "$part" != duo-mute ] || { sound; ways; exit 3; }
-        [ "$part" != duo-mute ] || { sound; hears a; FRONT=emulated; }
+        PYTHON=python3
+        [ "$part" != duo-mute ] || { voices; VOICE=8554 FRONT=emulated; }
         card 0
         start portal 29 5554 2160 1440 160 4096 2
         card 1
-        [ "$part" != duo-mute ] || hears b
+        [ "$part" != duo-mute ] || VOICE=8556
         FRONT=${FRONT_OF_PHONE:-none}
         if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; [ "$part" != duo-phone ] || { MORE=(); start phone 34 5558 1080 2400 420 3072 2; }; else start phone 34 5556 1080 2400 420 3072 3; fi
         up 5554 5556 $([ "$part" != duo-phone ] || echo 5558)
-        if [ "$part" = duo-mute ]; then
-            echo "who is connected to the sound server:"
-            pactl --server="$KIT_SOUND" list short clients
-            ldd "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* | grep -i pulse || echo "the emulator loads its sound library by itself"
-        fi
-        PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \
+        PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} "$PYTHON" -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \
             --launcher "$launcher" --second "${SECOND_LAUNCHER:-$launcher}" --apks "$apks" --out "$OUT"
         ;;
     one)

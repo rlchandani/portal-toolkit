@@ -4,7 +4,7 @@
 # LICENSE file in the root directory of this source tree.
 
 """Whether a call is heard, and muted, in the other room. Packets do not tell: they go on while a call is muted. So speech-like tones are
-played into A's microphone, and what comes out of B's loudspeaker is recorded and measured on the runner (the sound server of run.sh).
+played into A's microphone, and what comes out of B's loudspeaker is measured, both with the emulator's own remote control (run.sh).
 The camera is the emulator's own and really opens. No sound is kept."""
 import array
 import math
@@ -12,7 +12,7 @@ import os
 import random
 import re
 import statistics
-import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -27,6 +27,7 @@ RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
 LOUD = 200                  # of 32767: what counts as heard
 LIMIT = 1.0                 # s after Mute, without the way of the sound; 0.5 s is wanted, and measured with about 0.3 s of doubt
 STILL = 4.0                 # s: so long nothing may be heard
+PORTS = (8554, 8556)        # of A's and B's remote control, as in run.sh
 TRIES = 8
 OPUS = 111                  # the number of sound in a call's packets
 STUCK = 6.0                 # s: so long the camera service stands still
@@ -49,39 +50,56 @@ def loudness(sound: bytes) -> float:
 
 
 class Sound:
-    """Speaks into one room, and hears the other one."""
+    """Speaks into one emulator, and hears the other one."""
     clock = staticmethod(time.monotonic)
 
-    def __init__(self, server: str, into: str, out_of: str):
-        words = ["--raw", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=20", f"--server={server}"]
-        self.mouth = subprocess.Popen(["pacat", "--playback", *words, f"--device={into}"], stdin=subprocess.PIPE)
-        self.ear = subprocess.Popen(["pacat", "--record", *words, f"--device={out_of}.monitor"], stdout=subprocess.PIPE)
-        self.speaks, self.heard = False, []           # heard: (moment, loudness)
+    def __init__(self, into: int, out_of: int):
+        import grpc                                     # only run.sh's own Python has it
+        sys.path.insert(0, os.environ["KIT_WORDS"])
+        import emulator_controller_pb2 as words
+        import emulator_controller_pb2_grpc as calls
+        self.words, self.speaks, self.ends = words, False, False
+        self.heard, self.troubles = [], []              # heard: (moment, loudness)
+        self.lines = [grpc.insecure_channel(f"127.0.0.1:{port}") for port in (into, out_of)]
+        self.mouth, self.ear = (calls.EmulatorControllerStub(line) for line in self.lines)
         for work in (self.speak, self.listen):
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=self.kept_up, args=(work,), daemon=True).start()
 
-    def speak(self) -> None:
-        words, quiet, number, due = speech(), bytes(int(RATE * STEP) * 2), 0, self.clock()
-        while self.mouth.poll() is None:
+    def kept_up(self, work) -> None:
+        while not self.ends:
             try:
-                self.mouth.stdin.write(words[number % len(words)] if self.speaks else quiet)
-                self.mouth.stdin.flush()
-            except OSError:
-                return
-            number, due = number + 1, due + STEP
+                work()
+            except Exception as error:                  # noqa: BLE001 - told when nothing is heard
+                self.troubles.append(f"{work.__name__}: {str(getattr(error, 'details', lambda: error)())[:120]}")
+            time.sleep(0.5)
+
+    def shape(self):
+        return self.words.AudioFormat(samplingRate=RATE, channels=self.words.AudioFormat.Mono, format=self.words.AudioFormat.AUD_FMT_S16)
+
+    def steps(self):
+        """One step after the other, as fast as time goes by. What is not fetched in time is left out, not said later."""
+        words, quiet, number, due = speech(), bytes(int(RATE * STEP) * 2), 0, self.clock()
+        while not self.ends:
+            yield self.words.AudioPacket(format=self.shape(), audio=words[number % len(words)] if self.speaks else quiet)
+            number, due = number + 1, max(due + STEP, self.clock() - STEP)
             time.sleep(max(0.0, due - self.clock()))
 
+    def speak(self) -> None:
+        self.mouth.injectAudio(self.steps())
+
     def listen(self) -> None:
-        while sound := self.ear.stdout.read(int(RATE * STEP) * 2):
-            self.heard.append((self.clock(), loudness(sound)))
+        size = int(RATE * STEP) * 2
+        for packet in self.ear.streamAudio(self.shape()):
+            at = self.clock()
+            self.heard += [(at, loudness(packet.audio[i:i + size])) for i in range(0, len(packet.audio), size)]
 
     def since(self, moment: float) -> list:
         return [one for one in self.heard[:] if one[0] >= moment]
 
     def close(self) -> None:
-        for one in (self.mouth, self.ear):
-            one.kill()
-            one.wait()
+        self.ends = True
+        for line in self.lines:
+            line.close()
 
 
 def told(sizes: list) -> str:
@@ -109,7 +127,7 @@ class MuteTest(LongerTest):
         works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
                  lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.stuck_mute, self.stuck_hang_up)
         self.hear()
-        self.sound = self.sound or Sound(os.environ["KIT_SOUND"], "talk_a", "ear_b")
+        self.sound = self.sound or Sound(*PORTS)
         try:
             self.results.group(f"{part}/", lambda: self.each(NAMES[part], works))
         finally:
@@ -192,7 +210,8 @@ class MuteTest(LongerTest):
         self.a.app.pause(2)
         self.sound.speaks = True
         if self.comes(self.clock(), 8) is None:
-            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker; loudest {self.loudest(0):.0f}")
+            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker; loudest {self.loudest(0):.0f}, "
+                           f"{len(self.sound.since(0))} steps came; {self.sound.troubles[-3:]}")
         self.measure_way()
         begun = self.clock()
         self.a.app.pause(5)
