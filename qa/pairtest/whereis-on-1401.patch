@@ -1,0 +1,135 @@
+diff --git a/app/src/main/java/com/immortal/launcher/FleetHttpServer.kt b/app/src/main/java/com/immortal/launcher/FleetHttpServer.kt
+index af4e55914..bfc0a3b3c 100644
+--- a/app/src/main/java/com/immortal/launcher/FleetHttpServer.kt
++++ b/app/src/main/java/com/immortal/launcher/FleetHttpServer.kt
+@@ -77,6 +77,9 @@ class FleetHttpServer internal constructor(
+       val contentLength: Int,
+       /** The peer's IP literal (empty in tests); used only for per-address rate limits. */
+       val remoteAddress: String = "",
++      /** This end of the connection: the address the caller really reached (empty and 0 in tests). */
++      val localAddress: String = "",
++      val localPort: Int = 0,
+       private val clock: () -> Long = ::monotonicMs,
+   ) {
+     private var consumed = 0
+@@ -311,7 +314,8 @@ class FleetHttpServer internal constructor(
+         return
+       }
+       val req = Request(head.method, head.path, head.query, head.headers, input, len ?: 0,
+-          remoteAddress = it.inetAddress?.hostAddress.orEmpty())
++          remoteAddress = it.inetAddress?.hostAddress.orEmpty(),
++          localAddress = it.localAddress?.hostAddress.orEmpty(), localPort = it.localPort)
+       // Honour Expect: 100-continue (curl sends it for larger uploads) so the
+       // client actually sends the body before we try to read it.
+       if (req.header("expect")?.contains("100-continue", ignoreCase = true) == true) {
+diff --git a/app/src/main/java/com/immortal/launcher/RemotePairing.kt b/app/src/main/java/com/immortal/launcher/RemotePairing.kt
+index 76a27fa1c..e13a1c6bf 100644
+--- a/app/src/main/java/com/immortal/launcher/RemotePairing.kt
++++ b/app/src/main/java/com/immortal/launcher/RemotePairing.kt
+@@ -201,6 +201,20 @@ object RemotePairing {
+     return true
+   }
+ 
++  /**
++   * The token of a stored, unexpired session that [matches], for a caller who proves that it knows one without sending
++   * it ([RemoteWhereis]). It doesn't count as a use and writes nothing. The token must not leave this process.
++   */
++  @Synchronized
++  internal fun sessionMatching(c: Context, now: Long = System.currentTimeMillis(), matches: (String) -> Boolean): String? =
++      readReconciled(c, now).tokens.firstOrNull(matches)
++
++  private fun readReconciled(c: Context, now: Long): ReconciledSessions {
++    val p = prefs(c)
++    val tokens = p.getString(KEY_SESSIONS, null)?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
++    return RemoteSessionPolicy.reconcile(tokens, RemoteSessionPolicy.decode(p.getString(KEY_RECORDS, null)), now)
++  }
++
+   /** Paired phones for Settings, most recently used first. */
+   @Synchronized
+   internal fun sessions(c: Context, now: Long = System.currentTimeMillis()): List<RemoteSessionRecord> =
+diff --git a/app/src/main/java/com/immortal/launcher/RemoteRoutes.kt b/app/src/main/java/com/immortal/launcher/RemoteRoutes.kt
+index f45f391b9..fa3c3498c 100644
+--- a/app/src/main/java/com/immortal/launcher/RemoteRoutes.kt
++++ b/app/src/main/java/com/immortal/launcher/RemoteRoutes.kt
+@@ -77,6 +77,8 @@ class RemoteRoutes internal constructor(
+         "/remote/manifest.webmanifest" -> requireMethod("GET", req) { manifest() }
+         "/remote/app-icon" -> requireMethod("GET", req) { appIcon(req) }
+         "/remote/pair" -> requireMethod("POST", req) { pair(req) }
++        // A paired phone looks for this Portal at a new address; proof instead of a session, 404 for anybody else.
++        RemoteWhereis.PATH -> RemoteWhereis.answer(context, req)?.let { json(200, it) } ?: json(404, err("not_found"))
+         // App icons aren't sensitive; serving them unauthenticated keeps the token out
+         // of <img> URLs. Still behind the server's LAN-only peer guard.
+         "/remote/icon" -> requireMethod("GET", req) { icon(req) }
+diff --git a/app/src/main/java/com/immortal/launcher/RemoteWhereis.kt b/app/src/main/java/com/immortal/launcher/RemoteWhereis.kt
+new file mode 100644
+index 000000000..1c2f1ae0a
+--- /dev/null
++++ b/app/src/main/java/com/immortal/launcher/RemoteWhereis.kt
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (c) 2026 Starbright Lab.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++package com.immortal.launcher
++
++import android.content.Context
++import java.security.MessageDigest
++import javax.crypto.Mac
++import javax.crypto.spec.SecretKeySpec
++import org.json.JSONObject
++
++/**
++ * `POST /remote/whereis`: lets a paired phone recognise this Portal at a new address (after a router change) before it
++ * sends its token there. Both sides prove that they know the pairing's token; neither sends it.
++ *
++ * The proofs name the address the phone is calling, and this side takes that from its own end of the connection. A
++ * device that poses as this Portal and passes the question on therefore gets nothing: the address in it is not ours.
++ *
++ * Whoever can't prove a pairing gets the 404 of a path that doesn't exist, like from an older Portal.
++ * The phone's half is `PortalAddressProof` in Portal Toolkit; both are pinned by the same known answer.
++ */
++internal object RemoteWhereis {
++  const val PATH = "/remote/whereis"
++  const val MAX_BODY = 512
++  private const val LABEL = "hearthpane-where-v1"
++  private val NONCE = Regex("^[0-9a-f]{32}$")
++  private val PROOF = Regex("^[0-9a-f]{64}$")
++
++  /**
++   * The answer, or null for the plain 404: also for a wrong method, a body that is too large or never ends, and a store
++   * that can't be read. Each answer of its own would tell a stranger something.
++   */
++  fun answer(context: Context, req: FleetHttpServer.Request): JSONObject? = runCatching { prove(context, req) }.getOrNull()
++
++  private fun prove(context: Context, req: FleetHttpServer.Request): JSONObject? {
++    if (!RemotePairing.isEnabled(context)) return null
++    if (req.method != "POST" || req.contentLength !in 1..MAX_BODY || req.localAddress.isEmpty()) return null
++    if (!RemotePairGate.allowed(req.header("content-type"), req.header("origin"))) return null
++    val body = JSONObject(req.bodyText(MAX_BODY))
++    val nonce = (body.opt("n") as? String)?.takeIf(NONCE::matches) ?: return null
++    val ask = (body.opt("ask") as? String)?.takeIf(PROOF::matches) ?: return null
++    val token = RemotePairing.sessionMatching(context) { matches(ask, askProof(it, nonce, req.localAddress, req.localPort)) } ?: return null
++    val id = RemoteCompanionStore.id(context)
++    return JSONObject().put("ok", true).put("id", id)
++        .put("here", hereProof(token, nonce, req.localAddress, req.localPort, id))
++  }
++
++  /** Token as UTF-8, [host] as plain dotted IPv4, [port] in decimal. */
++  fun askProof(token: String, nonce: String, host: String, port: Int): String =
++      hex(hmac(key(token), "ask|$nonce|$host|$port"))
++
++  fun hereProof(token: String, nonce: String, host: String, port: Int, id: String): String =
++      hex(hmac(key(token), "here|$nonce|$host|$port|$id"))
++
++  private fun matches(given: String, expected: String): Boolean =
++      MessageDigest.isEqual(given.toByteArray(Charsets.US_ASCII), expected.toByteArray(Charsets.US_ASCII))
++
++  private fun key(token: String): ByteArray = hmac(token.toByteArray(Charsets.UTF_8), LABEL)
++
++  private fun hmac(key: ByteArray, text: String): ByteArray =
++      Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(text.toByteArray(Charsets.UTF_8))
++
++  private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
++}

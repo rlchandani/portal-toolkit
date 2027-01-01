@@ -19,7 +19,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -75,11 +75,12 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
-            ring | ring-closed | connect | nearby) parts="[\"$JOBS\"]" ;;
+            ring | ring-closed | connect | nearby | whereis) parts="[\"$JOBS\"]" ;;
             *) parts='["pair","connect"]' ;;
           esac
-          # two kinds of launcher: one as it is, and one that can be told to call (see below)
+          # kinds of launcher: as it is; one that can be told to call; and 1.401 with the part that is not released yet (see below)
           case $JOBS in
+            whereis) kinds='["whereis"]' ;;
             updates | nearby) kinds='["plain"]' ;;
             ring | ring-closed | connect) kinds='["calls"]' ;;
             *) kinds='["plain","calls"]' ;;
@@ -96,6 +97,9 @@ jobs:
     strategy:
       matrix:
         kind: ${{ fromJSON(needs.choose.outputs.kinds) }}
+    env:
+      # the patch fits only on this commit, 1.401, whatever launcher was asked for
+      COMMIT: ${{ matrix.kind == 'whereis' && 'd99e7430b311e20292ef8711ac55e85c6a72346f' || needs.choose.outputs.launcher }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -105,12 +109,12 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: launcher
-          key: launcher-x86_64-${{ matrix.kind == 'calls' && 'calls-' || '' }}${{ needs.choose.outputs.launcher }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+          key: launcher-x86_64-${{ matrix.kind == 'calls' && 'calls-' || '' }}${{ matrix.kind == 'whereis' && hashFiles('phone/qa/pairtest/whereis-on-1401.patch') || '' }}${{ env.COMMIT }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
           repository: rlchandani/portal-prime
-          ref: ${{ needs.choose.outputs.launcher }}
+          ref: ${{ env.COMMIT }}
           persist-credentials: false
           path: source
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -125,8 +129,8 @@ jobs:
       - name: Build it for x86_64
         if: steps.kept.outputs.cache-hit != 'true'
         env:
-          COMMIT: ${{ needs.choose.outputs.launcher }}
           CALLS: ${{ matrix.kind == 'calls' }}
+          WHEREIS: ${{ matrix.kind == 'whereis' }}
         run: |
           set +o pipefail
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -147,10 +151,18 @@ jobs:
             [ "$(grep -cF 'const val ARM64 = "arm64-v8a"' "$media")" = 1 ] || { echo "::error::the kind of Portal that can call is not where it was"; exit 1; }
             sed -i 's/const val ARM64 = "arm64-v8a"/const val ARM64 = "x86_64"/' "$media"
           fi
+          if [ "$WHEREIS" = true ]; then
+            git apply --check ../phone/qa/pairtest/whereis-on-1401.patch
+            git apply ../phone/qa/pairtest/whereis-on-1401.patch
+          fi
           ./gradlew :app:assembleDebug --no-daemon -PportalCallLoopback="$CALLS" -Dorg.gradle.jvmargs=-Xmx6g -Pkotlin.compiler.execution.strategy=in-process
           cp app/build/outputs/apk/debug/app-debug.apk ../launcher/launcher.apk
           sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1 > ../launcher/version
-          echo "$COMMIT" > ../launcher/commit
+          if [ "$WHEREIS" = true ]; then
+            echo "$COMMIT+whereis" > ../launcher/commit
+          else
+            echo "$COMMIT" > ../launcher/commit
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: launcher-${{ matrix.kind }}
@@ -225,7 +237,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
@@ -267,7 +279,7 @@ jobs:
       - name: Test
         env:
           PART: ${{ matrix.part }}
-          KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || 'plain' }}
+          KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || matrix.part == 'whereis' && 'whereis' || 'plain' }}
         run: bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
       - name: Short result
         if: always()
