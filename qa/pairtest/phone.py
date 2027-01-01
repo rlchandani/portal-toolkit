@@ -289,7 +289,13 @@ class Phone(App):
             raise Unproven("the phone has no second card")
         shell(f"ip link set {card[4]} up; ip addr add 192.168.77.4/24 dev {card[4]}; ip rule add to 192.168.77.0/24 lookup main pref 499; "
               f"ip route add {'224.0.0.0/4'} dev {card[4]} table main", must=False)
-        return " ".join(shell("ip -o -4 addr show", must=False).split())
+        # Android searches for names only on the Wi-Fi it runs itself. So this one kind of packet, UDP port 5353, goes from there to the line
+        # as well, and what comes from the line arrives on the Wi-Fi: as if both were one network. Nothing in it is changed.
+        names = "protocol ip prio 99 u32 match ip protocol 17 0xff match ip dport 5353 0xffff"
+        said = shell(f"for c in wlan0 {card[4]}; do tc qdisc add dev $c clsact; done; ip link set {card[4]} promisc on; "
+                     f"tc filter add dev wlan0 egress {names} action mirred egress mirror dev {card[4]} && "
+                     f"tc filter add dev {card[4]} ingress {names} action mirred ingress redirect dev wlan0 && echo joined", must=False)
+        return " ".join(f"{shell('ip -o -4 addr show', must=False)}; names on both networks: {said}".split())
 
     def sound(self) -> str:
         """The Portal's Wi-Fi address (portal.py) is reached over the card of run.sh."""

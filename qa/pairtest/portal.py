@@ -136,6 +136,14 @@ class Portal:
         self.app.pause(3)
         return " ".join(f"{said} {shell('ip -o -4 addr show', must=False)}; {shell('ip route show table wlan0', must=False)}".split())
 
+    def answers_names(self) -> None:
+        """The phone asks for names from its Wi-Fi address (Phone.line), and may want the answer there."""
+        shell = self.app.device.shell
+        card = shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
+        if len(card) > 4:
+            shell(f"ip route add {PHONE_WIFI}/32 via 192.168.77.4 dev {card[4]} onlink table 77; ip rule add to {PHONE_WIFI}/32 lookup 77 pref 499",
+                  must=False)
+
     def told(self, action: str) -> None:
         status, text = self.fleet.send(f"/perf/calling?action={action}", {})
         if status != 200:

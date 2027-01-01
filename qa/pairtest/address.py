@@ -1,0 +1,304 @@
+# Copyright (c) 2026 Starbright Lab.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""The Portal gets a new address while the phone is paired, as after a new router. Everything goes over the line between the two emulators
+(run.sh), never through the runner: the proof names the address that was called. What the phone sends is read from that line: only where
+to, which path and whether a key was with it. A key itself is never printed or kept."""
+import json
+import re
+import socket
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from nearby import PHONE
+from pairtest import PairTest, holding
+from portal import NAME, WIRE
+from results import Fault, Unproven
+
+NAMES = {"address": ("address/pairs-over-the-line", "address/found-again", "address/still-one-phone", "address/a-command-arrives",
+                     "address/stranger-at-the-old-address", "address/false-name", "address/no-key-to-others"),
+         "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline")}
+PORT = 8723
+FIRST, SECOND, THIRD, FOURTH, FALSE = (f"192.168.77.{n}" for n in (2, 22, 23, 24, 50))
+SOON = 30.0                 # the search starts with the app and takes 8 s at most
+GROUP = ("224.0.0.251", 5353)
+REQUEST = re.compile(rb"^(GET|POST|PUT|DELETE) (/\S*) HTTP/1\.1\r\n")
+
+
+def asked(raw: bytes) -> list:
+    """(seconds since 1970, to whom, path, whether a key was with it) of every request of the phone in a pcap file."""
+    found, at = [], 24
+    part = 1e9 if raw[:4] == b"\x4d\x3c\xb2\xa1" else 1e6
+    while at + 16 <= len(raw):
+        seconds, fraction, length, _ = struct.unpack_from("<IIII", raw, at)
+        frame, at = raw[at + 16:at + 16 + length], at + 16 + length
+        if len(frame) < 54 or frame[12:14] != b"\x08\x00" or frame[23] != 6 or ".".join(map(str, frame[26:30])) != PHONE:
+            continue
+        start = 14 + (frame[14] & 15) * 4
+        data = frame[start + (frame[start + 12] >> 4) * 4:]
+        if first := REQUEST.match(data):
+            head = data.partition(b"\r\n\r\n")[0].lower()
+            found.append((seconds + fraction / part, ".".join(map(str, frame[30:34])), first[2].decode("ascii", "replace").partition("?")[0],
+                          b"\r\nauthorization:" in head or b"\r\ncookie:" in head))
+    return found
+
+
+def announcement(name: str, address: str, port: int) -> bytes:
+    """One mDNS packet: this name offers our service at this address."""
+    def words(*labels) -> bytes:
+        return b"".join(bytes([len(label.encode())]) + label.encode() for label in labels) + b"\0"
+    kind, host = ("_immortal-remote", "_tcp", "local"), ("kit-false", "local")
+
+    def record(owner: bytes, number: int, flush: int, data: bytes) -> bytes:
+        return owner + struct.pack(">HHIH", number, 1 | flush, 120, len(data)) + data
+    return struct.pack(">HHHHHH", 0, 0x8400, 0, 4, 0, 0) + record(words(*kind), 12, 0, words(name, *kind)) + \
+        record(words(name, *kind), 33, 0x8000, struct.pack(">HHH", 0, 0, port) + words(*host)) + record(words(name, *kind), 16, 0x8000, b"\0") + \
+        record(words(*host), 1, 0x8000, socket.inet_aton(address))
+
+
+class Neighbour:
+    """Somebody else at an address on the line: refuses everything, or passes it on to `behind`."""
+    def __init__(self, address: str, behind: str = ""):
+        self.address = address
+        subprocess.run(["sudo", "-n", "ip", "addr", "add", f"{address}/24", "dev", "kitline"], check=True, timeout=20, capture_output=True)
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                status, told = 404, b'{"ok":false,"error":"not_found"}'
+                if behind:
+                    import http.client
+                    line = http.client.HTTPConnection(behind, PORT, timeout=8)
+                    try:
+                        line.request(self.command, self.path, body, {"Content-Type": self.headers.get("Content-Type", "application/json")})
+                        reply = line.getresponse()
+                        status, told = reply.status, reply.read()
+                    except (OSError, http.client.HTTPException):
+                        pass
+                    finally:
+                        line.close()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(told)))
+                self.end_headers()
+                self.wfile.write(told)
+            do_GET = do_POST = answer
+
+            def log_message(self, *_):
+                pass
+        self.server = ThreadingHTTPServer((address, PORT), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.says = None
+
+    def says_it_is(self, name: str) -> None:
+        voice = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        voice.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.address))
+        voice.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        voice.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        voice.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        voice.bind((self.address, GROUP[1]))
+        self.says = threading.Event()
+        text, ended = announcement(name, self.address, PORT), self.says
+
+        def speak():
+            while not ended.wait(1):
+                voice.sendto(text, GROUP)
+            voice.close()
+        threading.Thread(target=speak, daemon=True).start()
+
+    def leave(self) -> None:
+        if self.says:
+            self.says.set()
+        self.server.shutdown()
+        self.server.server_close()
+        subprocess.run(["sudo", "-n", "ip", "addr", "del", f"{self.address}/24", "dev", "kitline"], timeout=20, capture_output=True)
+
+
+class AddressTest(PairTest):
+    neighbour = Neighbour
+    wall = staticmethod(time.time)
+    here = FIRST
+    begun = 0.0
+
+    def run(self, part: str) -> None:
+        self.file = Path(self.phone.out) / "line.pcap"
+        works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.no_key),
+                 "address-old": (self.pairs, self.stays_offline)}[part]
+        try:
+            self.results.group(f"{part}/", lambda: self.all(part, works))
+        finally:
+            self.file.unlink(missing_ok=True)       # it has the keys of this run in it
+
+    def all(self, part: str, works: tuple) -> None:
+        for number, (name, work) in enumerate(zip(NAMES[part], works)):
+            with self.results.check(name, go_on=number > 0) as seen:
+                told = work()
+                if told:
+                    seen.append(told)
+
+    # ---- helpers ----
+
+    def asked(self, since: float = 0.0) -> list:
+        return [a for a in asked(self.file.read_bytes() if self.file.is_file() else b"") if a[0] >= since]
+
+    def phones(self) -> int:
+        """How many phones the Portal knows, without showing any of their keys."""
+        text = self.portal.app.device.shell("cat /data/data/com.immortal.launcher.debug/shared_prefs/remote_pairing.xml", must=False)
+        found = re.search(r'<string name="sessions">(.*?)</string>', text, re.S)
+        return len([line for line in re.split(r"\n|&#10;", found[1]) if line.strip()]) if found else 0
+
+    def saved(self) -> list:
+        """Only the addresses: the list has the keys too."""
+        return [one["endpoint"] for one in json.loads(self.phone.sessions())["sessions"]]
+
+    def move(self, to: str) -> None:
+        """A new address, and a new start, after which the Portal announces itself again."""
+        app = self.portal.app
+        card = app.device.shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
+        if len(card) < 5:
+            raise Unproven("the Portal has no second card")
+        app.stop()
+        app.device.shell(f"ip addr del {self.here}/24 dev {card[4]}; ip addr add {to}/24 dev {card[4]}")
+        self.phone.device.shell("ip neigh flush all", must=False)       # the line is a new one for the phone too
+        self.here = to
+        self.portal.answers_names()                 # the way to the phone went with the old address
+        app.home()
+        self.portal.fleet.connect()
+        self.portal.fleet.phone = ""
+
+    def opened(self) -> float:
+        """The app is ended and started: it searches once, at its start."""
+        self.phone.stop()
+        begun = self.wall()
+        self.phone.open()
+        return begun
+
+    def comes_back(self, begun: float) -> str:
+        try:
+            self.phone.connected(SOON / 2)          # twice as long on this slow machine (PAIRTEST_SLOW)
+        except Fault as error:
+            others = sorted({(a[1], a[2], a[3]) for a in self.asked(begun)})
+            raise Fault(f"{error}; saved: {self.saved()}; asked (to, path, with key): {others[:12]}") from error
+        took = self.wall() - begun
+        if self.saved() != [f"http://{self.here}:{PORT}"]:
+            raise Fault(f"“Connected”, but saved is {self.saved()}, the Portal is at {self.here}")
+        return f"connected {took:.0f} s after the start, without a PIN; saved is {self.here}"
+
+    # ---- the checks ----
+
+    def pairs(self) -> str:
+        phone = self.phone
+        phone.wifi()
+        print(f"the phone's addresses: {phone.line()}", flush=True)
+        self.portal.answers_names()
+        phone.install(self.apks / "candidate.apk", fresh=True)
+        phone.only_at_home()
+        phone.open()
+        phone.press("Add a Portal")
+        phone.wait_for("Pair a Portal")
+        phone.write(0, f"http://{FIRST}:{PORT}")
+        phone.pair(self.portal.pin(), address=False)
+        phone.connected()
+        self.before = self.phones()
+        if not any(a[1] == FIRST and a[3] for a in self.asked()):
+            raise Unproven("it is connected, but the kit does not see the phone's requests on the line")
+        return f"to {FIRST}; the Portal knows {self.before} phone"
+
+    def found_again(self) -> str:
+        self.move(SECOND)
+        return self.comes_back(self.opened())
+
+    def must_be_back(self) -> None:
+        if self.saved() != [f"http://{self.here}:{PORT}"]:
+            raise Unproven(f"the phone did not find the Portal before: {self.saved()}")
+
+    def one_phone(self) -> str:
+        self.must_be_back()
+        now = self.phones()
+        if now != self.before:
+            raise Fault(f"the Portal knew {self.before} phones, now {now}")
+        return f"still {now}"
+
+    def command(self) -> str:
+        self.must_be_back()
+        self.add_to_list("Plums")
+        if not holding(self.portal.has("list"), "Plums"):
+            raise Fault("it did not arrive")
+        return "“Plums” is on the Portal's list"
+
+    def key_went_to(self, since: float) -> set:
+        return {a[1] for a in self.asked(since) if a[3]}
+
+    def stranger(self) -> str:
+        """Somebody else gets the address that the phone still has."""
+        self.must_be_back()
+        old = self.here
+        self.phone.stop()
+        self.move(THIRD)
+        other = self.neighbour(old)
+        try:
+            begun = self.opened()
+            told = self.comes_back(begun)
+            self.phone.pause(5)
+            first = next((a[0] for a in self.asked(begun) if a[1] == THIRD and a[3]), None)
+            if first is None:
+                raise Unproven("connected, but no request with a key to the new address was seen")
+            questions = [a for a in self.asked(begun) if a[1] == old]
+            late = [a[2] for a in questions if a[3] and a[0] > first]
+            if late:
+                raise Fault(f"after the Portal was found, a key still went to the old address: {late[:6]}")
+            if not any(a[2] == "/remote/whereis" and not a[3] for a in questions):
+                raise Unproven(f"the old address was not asked who it is: {[a[2] for a in questions][:8]}")
+            early = sorted({a[2] for a in questions if a[3]})
+            return f"{told}; the old address was asked who it is without a key; with a key before that, as known: {early or 'nothing'}; afterwards nothing"
+        finally:
+            other.leave()
+
+    def false_name(self) -> str:
+        """Somebody else says to be "Kit room" and passes every question on to the real one."""
+        self.must_be_back()
+        self.phone.stop()
+        self.move(FOURTH)
+        other = self.neighbour(FALSE, behind=FOURTH)
+        other.says_it_is(NAME)
+        try:
+            self.phone.pause(3)
+            begun = self.opened()
+            told = self.comes_back(begun)
+            to_it = [a for a in self.asked(begun) if a[1] == FALSE]
+            if any(a[3] for a in to_it):
+                raise Fault("a key went to the false one")
+            if not to_it:
+                raise Unproven(f"{told}, but the phone never asked the false one, so this proves nothing about it")
+            return f"{told}; the false one was asked {len(to_it)} times, never with a key, and not believed"
+        finally:
+            other.leave()
+
+    def no_key(self) -> str:
+        """Over the whole run."""
+        went = self.key_went_to(0.0)
+        allowed = {FIRST, SECOND, THIRD, FOURTH}
+        if not went:
+            raise Unproven("no request with a key was seen at all")
+        if went - allowed:
+            raise Fault(f"a key went to {sorted(went - allowed)}")
+        return f"only to addresses that were the Portal's: {sorted(went)}"
+
+    def stays_offline(self) -> str:
+        """An older Portal does not know the question. If the phone were connected here too, the other part would prove nothing."""
+        self.move(SECOND)
+        begun = self.opened()
+        self.phone.pause(2 * SOON)
+        screen = self.phone.look()
+        if screen.has("Connected") or self.saved() != [f"http://{FIRST}:{PORT}"]:
+            raise Fault(f"connected without the Portal's part? saved: {self.saved()}")
+        if self.key_went_to(begun) - {FIRST}:
+            raise Fault(f"a key went to {self.key_went_to(begun)} without a proof")
+        asked_new = [a for a in self.asked(begun) if a[1] == SECOND]
+        return f"offline after {2 * SOON:.0f} s, as it must be; the new address was asked {len(asked_new)} times, never with a key"

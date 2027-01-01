@@ -10,7 +10,7 @@ from pathlib import Path
 
 from connect import Line, packets
 from pairtest import PairTest
-from portal import NAME
+from portal import NAME, PHONE_WIFI
 from results import Fault, Unproven
 
 NAMES = {"nearby": ("nearby/portal-announces", "nearby/phone-asks-on-the-line", "nearby/app-lists-it", "nearby/opens-it")}
@@ -42,6 +42,7 @@ class NearbyTest(PairTest):
     def announces(self) -> str:
         self.phone.wifi()
         print(f"the phone's addresses: {self.phone.line()}", flush=True)
+        self.portal.answers_names()
         self.phone.install(self.apks / "candidate.apk", fresh=True)
         self.phone.only_at_home()
         self.portal.fresh()                         # a new start: it announces itself again
@@ -59,10 +60,10 @@ class NearbyTest(PairTest):
         told = phone.device.shell("dumpsys servicediscovery | head -n 80", must=False)
         print("dumpsys servicediscovery:", " | ".join(line.strip() for line in told.splitlines() if re.search(r"immortal|eth1|wlan0|iface|interface", line, re.I))[:1500],
               flush=True)
-        count = self.asked_by(PHONE)
+        count = self.asked_by(PHONE) + self.asked_by(PHONE_WIFI)
         if not count:
-            raise Unproven(f"Android on the phone does not ask on the line (its second card, {PHONE})")
-        return f"{count} packets about the service from {PHONE}"
+            raise Unproven(f"no question of the phone's Android reaches the line, neither from {PHONE} nor from {PHONE_WIFI}")
+        return f"{count} packets about the service from the phone"
 
     def row(self, screen):
         return next((n for n in screen.nodes if NAME in n.text and not n.box.empty), None)

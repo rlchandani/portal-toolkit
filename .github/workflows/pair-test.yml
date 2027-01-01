@@ -19,7 +19,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -76,11 +76,13 @@ jobs:
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
             ring | ring-closed | connect | nearby | whereis) parts="[\"$JOBS\"]" ;;
+            address) parts='["address","address-old"]' ;;
             *) parts='["pair","connect"]' ;;
           esac
           # kinds of launcher: as it is; one that can be told to call; and 1.401 with the part that is not released yet (see below)
           case $JOBS in
             whereis) kinds='["whereis"]' ;;
+            address) kinds='["whereis","plain"]' ;;
             updates | nearby) kinds='["plain"]' ;;
             ring | ring-closed | connect) kinds='["calls"]' ;;
             *) kinds='["plain","calls"]' ;;
@@ -237,7 +239,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py && python3 -I qa/pairtest/test_address.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
@@ -279,7 +281,7 @@ jobs:
       - name: Test
         env:
           PART: ${{ matrix.part }}
-          KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || matrix.part == 'whereis' && 'whereis' || 'plain' }}
+          KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || (matrix.part == 'whereis' || matrix.part == 'address') && 'whereis' || 'plain' }}
         run: bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
       - name: Short result
         if: always()
