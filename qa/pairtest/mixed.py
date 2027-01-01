@@ -156,7 +156,10 @@ class MixedTest(DoorbellTest):
         rang = {room.name: self.chimed(room) - was for room, was in zip((self.a, self.b), before)}
         if set(rang.values()) != {1}:
             raise Fault(f"a reminder that was due on both chimed so often: {rang}")
+        self.rang_all = {room.name: self.chimed(room) for room in (self.a, self.b)}
         return f"due on both, each chimed once, {AFTER} s watched"
+
+    rang_all = None             # how often each has chimed by then: no reminder is due after that
 
     # ---- chores ----
 
@@ -263,6 +266,8 @@ class MixedTest(DoorbellTest):
         if (again := self.chimed(off) - before) > 0:
             raise Fault(f"{off.name} came back and chimed {again} times for something old")
         self.post(on, "timers", {"action": "cancel", "id": number})
+        if self.rang_all and (now := {room.name: self.chimed(room) for room in (self.a, self.b)}) != self.rang_all:
+            raise Fault(f"no reminder was due any more, and they chimed: {self.rang_all} before, {now} now")
         return f"{off.name} was off for a minute and has all of it {took:.0f} s after its start; nothing came back, nothing chimed"
 
     # ---- photos ----
