@@ -54,6 +54,7 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         private const val NAME_LENGTH = 40
         private const val MOST_DIGITS = 4
         private const val MOST_NUMBERS = 2
+        private const val MOST_MARKS = 3
         private const val HARMLESS = " '’-&()[]"
 
         /** Those with a name first, so that the others can't push them out. */
@@ -71,6 +72,8 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
             val digits = points.indices.filter { Character.isDigit(points[it]) }
             val numbers = digits.count { it == 0 || !Character.isDigit(points[it - 1]) }
             if (digits.size > MOST_DIGITS || numbers > MOST_NUMBERS) return null
+            // "2" and "87" joined by a letter that looks like a colon or a dot.
+            if (numbers > 1 && (digits.first()..digits.last()).none { points[it].toChar() in HARMLESS }) return null
             val line = if (points.size <= NAME_LENGTH) String(points, 0, points.size) else String(points, 0, NAME_LENGTH - 1).trim() + "…"
             return line.replace(Regex(" +"), " ")
         }
@@ -84,10 +87,18 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
                 Character.DECIMAL_DIGIT_NUMBER -> true
                 // Vowel signs as in Hindi or Thai belong to a script and follow a letter. Marks that fit anywhere, such as
                 // variation selectors, belong to none; European accents are part of their letter after NFKC.
-                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK -> at > 0 && !Character.isDigit(points[at - 1]) &&
-                    points[at - 1] != ' '.code && Character.UnicodeScript.of(point) != Character.UnicodeScript.INHERITED
+                // Thai needs two of them in a row, Hindi three; more would pile up over the address above.
+                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK -> {
+                    val letter = (at downTo 0).firstOrNull { !isMark(points[it]) }
+                    letter != null && at - letter <= MOST_MARKS && Character.isLetter(points[letter]) &&
+                        Character.UnicodeScript.of(point) != Character.UnicodeScript.INHERITED
+                }
                 else -> point < Char.MAX_VALUE.code && point.toChar() in HARMLESS
             }
+        }
+
+        private fun isMark(point: Int): Boolean = Character.getType(point).toByte().let {
+            it == Character.NON_SPACING_MARK || it == Character.COMBINING_SPACING_MARK
         }
 
         private val LOOSE_KOREAN = setOf(Character.UnicodeBlock.HANGUL_JAMO, Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A,

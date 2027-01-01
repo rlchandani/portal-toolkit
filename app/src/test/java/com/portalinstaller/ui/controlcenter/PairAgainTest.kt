@@ -55,8 +55,12 @@ class PairAgainTest {
             "Lisu dot, a letter" to "\uA4F8", "Arabic zero, a digit" to "\u0660", "hyphen" to "-", "space" to " ", "bracket" to ")(", "combining dot" to "\u0323",
             "zero width" to "\u200B", "bidi" to "\u202E", "supplementary selector" to "\uDB40\uDD00", "letter" to "o")
         for ((what, mark) in between) assertEquals(what, null, OfferedPortal.cleanName(listOf("192", "168", "1", "20").joinToString(mark)))
-        for (colon in listOf(":", "：", "\uFE55", "\u02D0", "\uA789", "\u2236", "\u05C3", "\uA4FD", "-", " "))
-            assertEquals("U+%04X".format(colon[0].code), null, OfferedPortal.cleanName("Kitchen 20${colon}8723"))
+        for (colon in listOf(":", "：", "\uFE55", "\u02D0", "\uA789", "\u2236", "\u05C3", "\uA4FD", "\uA4F8", "o"))
+            assertEquals("U+%04X".format(colon[0].code), null, OfferedPortal.cleanName("Kitchen 2${colon}87"))
+        for (good in listOf("-", " ", " (")) assertEquals("Kitchen 2${good}87", OfferedPortal.cleanName("Kitchen 2${good}87"))
+        assertEquals("marks piled up over the address", null, OfferedPortal.cleanName("\u0E01" + "\u0E49".repeat(4)))
+        assertEquals("\u0E01" + "\u0E49".repeat(3), OfferedPortal.cleanName("\u0E01" + "\u0E49".repeat(3)))
+        assertEquals("a mark on a bracket", null, OfferedPortal.cleanName("(\u0E49"))
         for (name in listOf("１９２．１６８．１．２０", "192.168.1", "10-0-0-5", "1 2 3", "Room 12345", "kitchen.local", "http://kitchen", "fe80::1",
             "Kit\uFE0Fchen", "Kit\u034Fchen", "Kit\u3164chen", "Kitchen\n192", "Kitchen\t2", "Kitchen ²½".replace("²", "\u2460\u00BD"), "2\u0E31", "\u0E31", "", "   ", "\u200B"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
