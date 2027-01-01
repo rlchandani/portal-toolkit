@@ -114,33 +114,24 @@ hears() { # a or b: the next emulator
         QEMU_AUDIO_DRV=pa QEMU_PA_SERVER="$KIT_SOUND" QEMU_PA_SINK="ear_$1" QEMU_PA_SOURCE="talk_$1.monitor")
 }
 
-# For now: which way of speaking to the sound server the emulator takes. Each way some seconds only.
+# For now: why the emulator does not find the sound server, and whether it can be spoken to without one.
 ways() {
-    local bin n=0 log way
-    bin=$(ls "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless)
-    sudo -n apt-get install -y -q strace libasound2-plugins > /dev/null 2>&1 || true
-    echo "--- what the emulator says about sound"
-    "$ANDROID_HOME/emulator/emulator" -help-audio 2>&1 | head -20 || true
-    "$ANDROID_HOME/emulator/emulator" -help-allow-host-audio 2>&1 | head -8 || true
-    strings -n 4 "$bin" | grep -E "QEMU_(AUDIO|PA|ALSA)|^(pa|alsa|oss|sdl|wav|none|spice)$|PA context|pa_context|PA_(SERVER|SOURCE|SINK)|XDG_RUNTIME" | sort -u | head -40 || true
-    printf 'pcm.!default { type pulse server "%s" sink "ear_a" source "talk_a.monitor" }\nctl.!default { type pulse server "%s" }\n' "$KIT_SOUND" "$KIT_SOUND" > "$WORK/asoundrc"
+    sudo -n apt-get install -y -q strace > /dev/null 2>&1 || true
+    sudo -n sysctl -q kernel.yama.ptrace_scope=0 || true
+    echo "--- its own remote control"
+    ls "$ANDROID_HOME"/emulator/lib/*.proto || true
+    grep -n -B28 -E "rpc (injectAudio|streamAudio)" "$ANDROID_HOME"/emulator/lib/emulator_controller.proto | cut -c1-160 || true
+    grep -n -A30 -E "^message Audio(Format|Packet)" "$ANDROID_HOME"/emulator/lib/emulator_controller.proto | cut -c1-140 || true
+    "$ANDROID_HOME/emulator/emulator" -help 2>&1 | grep -i grpc || true
     mkdir -p "$ANDROID_AVD_HOME"
-    for way in "QEMU_AUDIO_DRV=pa" "QEMU_AUDIO_DRV=pa QEMU_PA_SERVER=$KIT_SOUND" "A=-audio_pa" "QEMU_AUDIO_DRV=alsa ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$WORK/asoundrc" "A=nothing"; do
-        n=$((n + 1)) log=$OUT/way-$n.txt
-        echo "--- way $n: $way"
-        ( SOUND=(XDG_RUNTIME_DIR="$WORK/run" PULSE_SERVER="$KIT_SOUND" PULSE_LOG=4 PULSE_SINK=ear_a PULSE_SOURCE=talk_a.monitor $way)
-          MORE=(); [[ $way != *-audio_pa ]] || MORE=(-audio pa)
-          start "way$n" 29 5554 1280 800 160 2048 2 ) &
-        sleep 12
-        pactl --server="$KIT_SOUND" list short clients || true
-        pactl --server="$KIT_SOUND" list short source-outputs || true
-        if [ "$n" = 1 ]; then
-            sudo -n timeout 3 strace -f -e trace=connect -p "$(pgrep -n -f "avd way$n")" 2>&1 | grep -v ENOENT | head -5 || true
-        fi
-        pgrep -f "avd way$n" | while read -r pid; do kill "$pid" 2>/dev/null || true; done
-        sleep 4
-        grep -iE "pulse|audio|alsa|\[qemu|memfd|shm|cookie|context" "$OUT/emulator-way$n.log" | head -25 | cut -c1-220 || true
-    done
+    echo "--- what it looks at"
+    hears a
+    ( MORE=(); start way 29 5554 1280 800 160 2048 2 ) &
+    for _ in $(seq 100); do pid=$(pgrep -n -f "qemu-system.*avd way" || true); [ -z "$pid" ] || break; sleep 0.05; done
+    echo "its number: $pid"
+    timeout 12 strace -f -qq -s 200 -e trace=file,connect,socket,memfd_create,pipe,pipe2,clone3,fork -p "$pid" -o "$OUT/trace.txt" || true
+    grep -n -iE "pulse|XDG|/run/|memfd|AF_UNIX|machine-id|cookie" "$OUT/trace.txt" | cut -c1-240 | head -60 || true
+    pgrep -f "avd way" | while read -r pid; do kill "$pid" 2>/dev/null || true; done
 }
 
 card() { # NUMBER: the next emulator's second card
