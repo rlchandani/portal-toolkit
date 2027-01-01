@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 
 import address                                              # noqa: E402
 import connect as connected                                 # noqa: E402
+import duo                                                  # noqa: E402
 import facts                                                # noqa: E402
 import nearby                                               # noqa: E402
 import pairtest                                             # noqa: E402
@@ -29,7 +30,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES}
 
 
 class Log:
@@ -60,11 +61,11 @@ class Log:
             process.wait(10)
 
 
-def judge(results: Results, logs: dict, out: Path) -> None:
-    """`logs`: package -> Log"""
+def judge(results: Results, logs, out: Path) -> None:
+    """`logs`: pairs of package and Log"""
     found = []
     with results.check(LOG[0], go_on=True) as seen:
-        for package, log in logs.items():
+        for package, log in logs:
             dropbox = log.device.shell("dumpsys dropbox --print", seconds=90)
             if "Drop box contents" not in dropbox:
                 raise Unproven("Android's list of crashes cannot be read")
@@ -104,8 +105,43 @@ def arguments():
     return given
 
 
+def two_portals(given) -> int:
+    """The same frame for duo.py: two launchers and no phone; the second one is where the phone is otherwise."""
+    folders = [given.out / name for name in ("launcher", "launcher-b")]
+    for folder in folders:
+        folder.mkdir(parents=True, exist_ok=True)
+    apps = [App(Device(["adb", "-s", serial]), given.launcher, folder) for serial, folder in zip((given.portal, given.phone), folders)]
+    results = Results([*NAMES[given.part], *LOG], given.out,
+                      lambda name: ", ".join(f"{folder.name}/{app.photo(name)}" for app, folder in zip(apps, folders)))
+    signal.signal(signal.SIGTERM, stop)
+    why, logs = "not reached", []
+    try:
+        for app in apps:
+            app.device.rooted()
+        logs = [(portal.PACKAGE, Log(app.device, given.out / f"logcat-{folder.name}.txt")) for app, folder in zip(apps, folders)]
+        rooms = duo.pair_of(*apps)
+        for room in rooms:
+            print(f"{room.name}: launcher {room.prepare(given.launcher)}, {(given.launcher / 'commit').read_text().strip()}", flush=True)
+        for room, other in (rooms, rooms[::-1]):
+            print(room.join(other), flush=True)
+        duo.DuoTest(*rooms, results, given.out).run(given.part)
+        judge(results, logs, given.out)
+    except Stopped as error:
+        why = str(error)
+    except Exception as error:              # noqa: BLE001 - whatever it is, the results must be written
+        why = f"{type(error).__name__}: {error}"
+        print(f"ended early: {why}; last seen: {results.picture('ended early')}", flush=True)
+    finally:
+        for _, log in logs:
+            log.stop()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    return results.finish(why)
+
+
 def main() -> int:
     given = arguments()
+    if given.part in duo.NAMES:
+        return two_portals(given)
 
     def device(serial: str) -> Device:
         return Device(["adb", "-s", serial])
@@ -130,7 +166,7 @@ def main() -> int:
         between = connect(portal_app, handset, room)
         test = address.AddressTest if given.part in address.NAMES else whereis.WhereisTest if given.part in whereis.NAMES else nearby.NearbyTest if given.part in nearby.NAMES else connected.ConnectTest if given.part in connected.NAMES else ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
         test(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
-        judge(results, logs, given.out)
+        judge(results, logs.items(), given.out)
     except Stopped as error:
         why = str(error)
         if between:

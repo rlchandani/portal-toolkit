@@ -64,6 +64,12 @@ class Line:
         count = Counter((p[1], p[2], p[3]) for p in self.since(begun))
         return ", ".join(f"{a} to {b}: {n} {what}" for (a, b, what), n in sorted(count.items()) if {a, b} == {PHONE, PORTAL}) or "nothing"
 
+    def everything(self) -> str:
+        """Who sent how many packets to which port. Household messages are on 50122."""
+        raw = self.path.read_bytes() if self.path.is_file() else b""
+        count = Counter((p[1], p[2], p[3]) for p in packets(raw))
+        return ", ".join(f"{a} to {b}: {n} {what}" for (a, b, what), n in count.most_common(12)) or "nothing"
+
     def media(self, begun: float, source: str) -> list:
         return [p for p in self.since(begun) if p[1] == source and p[3] == "media" and not 64 <= p[5] < 96]    # those are RTCP
 
