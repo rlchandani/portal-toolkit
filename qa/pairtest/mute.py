@@ -22,7 +22,7 @@ from results import Fault, Unproven
 
 NAMES = {"duo-mute": ("duo-mute/is-heard", "duo-mute/mute-and-back", "duo-mute/again-after-hanging-up", "duo-mute/again-after-hanging-up-muted",
                       "duo-mute/muted-while-it-rings", "duo-mute/mute-while-the-camera-opens", "duo-mute/mute-and-back-while-the-camera-opens",
-                      "duo-mute/camera-on-off-mute", "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
+                      "duo-mute/camera-on-off-mute", "duo-mute/camera-off-mute", "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
 RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
 LOUD = 200                  # of 32767: what counts as heard
 LIMIT = 1.0                 # s after hanging up: from then on nothing of the room may go out
@@ -135,7 +135,7 @@ class MuteTest(LongerTest):
 
     def run(self, part: str) -> None:
         works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
-                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.quick_taps, self.stuck_mute, self.stuck_hang_up)
+                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.quick_taps, self.camera_off_mute, self.stuck_mute, self.stuck_hang_up)
         for room in (self.a, self.b):                   # two big screens, a camera and a call are too much for one machine
             room.app.stop()
             room.app.set_size("small", 1.0)
@@ -376,6 +376,26 @@ class MuteTest(LongerTest):
                 break
         if len(times) < 3:
             raise Unproven(f"only {len(times)} tries met the moment in which the camera opens: {told}")
+        if max(times) > MUTED:
+            raise Fault(f"{when}: speech still goes out for up to {max(times):.2f} s; {told} [{self.seen(when)}]")
+        return f"speech goes out for {max(times):.2f} s at most; {told}"
+
+    def camera_off_mute(self) -> str:
+        """The camera has been on for a while. Somebody turns it off and mutes right after that. Every time is told."""
+        told, times, when = [], [], "camera off and Mute, one right after the other"
+        for number in range(1, 4):
+            self.video()
+            self.a.tell("camera&on=1")
+            self.a.app.pause(4)
+            if opening(self.log())[-1][1] == float("inf"):
+                raise Unproven(f"{self.a.name}'s camera gives no picture")
+            self.a.tell("camera&on=0")
+            muted = self.mic(False)
+            self.a.app.pause(LIMIT + self.way + STILL)
+            times.append(self.goes_out(muted))
+            told.append(f"{number}: speech for {times[-1]:.2f} s after Mute")
+            if self.loud(self.clock() - STILL / 2):
+                raise Fault(f"{when}: {self.a.name} is heard in {self.b.name} all the time; {told} [{self.seen(when)}]")
         if max(times) > MUTED:
             raise Fault(f"{when}: speech still goes out for up to {max(times):.2f} s; {told} [{self.seen(when)}]")
         return f"speech goes out for {max(times):.2f} s at most; {told}"
