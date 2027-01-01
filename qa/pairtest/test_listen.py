@@ -17,7 +17,8 @@ sys.dont_write_bytecode = True
 
 import listen               # noqa: E402
 from device import PACKAGE  # noqa: E402
-from results import Results # noqa: E402
+from results import Fault, Results      # noqa: E402
+from screen import Box       # noqa: E402
 
 
 class Android(unittest.TestCase):
@@ -36,6 +37,21 @@ class Android(unittest.TestCase):
         self.assertEqual(listen.overlays(window(0, "ACCESSIBILITY_OVERLAY", "false")), 0)
         self.assertEqual(listen.overlays(window(0, "2032") + window(1, "2032") + window(2, "2038")), 2)
         self.assertEqual(listen.own_windows(window(0, "2032")), [("x", "2032", True)])
+
+
+def button(width, word):
+    """A raw picture of 200 x 80: a dark banner, on it a white button from x = 20, in its middle dark letters this wide."""
+    white, dark = b"\xff\xff\xff\xff", b"\x18\x2c\x39\xff"
+    first = 20 + (width - word) // 2
+    row = b"".join(white if 20 <= x < 20 + width and not first <= x < first + word else dark for x in range(200))
+    return (200).to_bytes(4, "little") + (80).to_bytes(4, "little") + bytes(8) + row * 80, Box(20, 10, 20 + width, 70)
+
+
+class Word(unittest.TestCase):
+    def test_width_of_the_word(self):
+        screen = Box(0, 0, 200, 80)
+        for width, word, seen in ((120, 50, 50), (120, 0, 0), (21, 0, 0), (18, 0, 0)):
+            self.assertEqual(listen.ink(*button(width, word), screen, 10), seen)
 
 
 class Model(listen.ListenTest):
@@ -95,11 +111,41 @@ class Model(listen.ListenTest):
     def home_key(self):
         self.goes("cut" if self.dead else "home")
 
+    def stop_button(self):
+        return None if "no_button" in self.delays else button(self.delays.get("width", 120), self.delays.get("word", 50))[1]
+
     def other_tool(self):
         self.goes("tool")
 
     def frame(self):
         self.goes("frame")
+
+
+class Stop(unittest.TestCase):
+    def outcome(self, **delays):
+        """The tap closes the microphone after `stop` seconds; the listener's own page follows if `told`."""
+        names = list(listen.NAMES["duo-stop"])
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            results = Results(names, Path(folder), lambda _: "x.png")
+            test = Model(results, Path(folder), **delays)
+            app = test.b.app
+            app.size, app.display = "plus", Box(0, 0, 200, 80)
+            app.device.binary.return_value = button(delays.get("width", 120), delays.get("word", 50))[0]
+            app.device.shell.side_effect = lambda command, **_: test.goes("stop") if command.startswith("input tap") else ""
+            app.look.return_value.texts = ["Kit room stopped sharing"]
+            if not delays.get("told", True):
+                app.wait.side_effect = Fault("did not come")
+            test.helper = lambda _: None
+            test.run("duo-stop")
+            return [results.found[name][0] for name in names]
+
+    def test_all(self):
+        self.assertEqual(self.outcome(), ["PASS"] * 3)
+        self.assertEqual(self.outcome(width=21, word=0), ["PASS", "FAIL", "PASS"])      # a strip that still works
+        self.assertEqual(self.outcome(width=60, word=20), ["PASS", "FAIL", "PASS"])
+        self.assertEqual(self.outcome(no_button=1), ["PASS", "FAIL", "FAIL"])
+        self.assertEqual(self.outcome(stop=1e9), ["PASS", "PASS", "FAIL"])
+        self.assertEqual(self.outcome(told=False), ["PASS", "PASS", "FAIL"])
 
 
 def outcome(**delays):

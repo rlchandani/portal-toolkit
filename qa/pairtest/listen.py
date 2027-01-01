@@ -9,14 +9,17 @@ accessibility services while it looks, and the banner is shown by one: so it is 
 there Android's list of windows tells whether the banner is up."""
 import re
 
-from device import CODE, PACKAGE
+from device import CODE, PACKAGE, SCREENS, TMP, Screen, part_of
 from duo import DuoTest, Room
 from results import Fault, Unproven
 
 NAMES = {"duo-listen": ("duo-listen/allowed", "duo-listen/left-by-home", "duo-listen/left-by-another-tool", "duo-listen/left-by-the-frame",
-                        "duo-listen/line-cut-and-left", "duo-listen/short-cut")}
+                        "duo-listen/line-cut-and-left", "duo-listen/short-cut"),
+         "duo-stop": ("duo-stop/allowed", "duo-stop/shows-its-word", "duo-stop/works")}
 SOON = 5.0                  # somebody left: a second or two
 CUT = 85.0                  # nobody can say goodbye any more: the room must find out by itself, but not at every short gap
+WIDE = 48                   # dp: what a finger needs
+WORD = 34                   # dp from the first to the last ink of "Stop" in its usual size, with some room
 SHORT = 30.0                # a gap in the Wi-Fi: the listening goes on after it, and nobody has to allow it again
 BACK = 20.0                 # so long after the gap the sound may take to come again
 SOUND = 4000                # bytes a second that reach the listener; the two launchers' own messages are far fewer
@@ -51,9 +54,20 @@ def overlays(dump: str) -> int:
     return sum(kind in ("ACCESSIBILITY_OVERLAY", "2032") and drawn for _, kind, drawn in own_windows(dump))
 
 
+def ink(raw: bytes, box, screen, edge: int) -> int:
+    """How many pixels lie between the first and the last dark one in the middle of this light button; `edge` of them at its ends do not count."""
+    left, right = box.left + edge, box.right - edge
+    if right <= left:
+        return 0
+    share = (left / screen.width, (box.top + 0.3 * box.height) / screen.height, right / screen.width, (box.top + 0.7 * box.height) / screen.height)
+    head, width, left, top, right, bottom = part_of(raw, share)
+    dark = [x for x in range(left, right) if any(sum(raw[(at := head + (y * width + x) * 4):at + 3]) < 380 for y in range(top, bottom))]
+    return dark[-1] - dark[0] + 1 if dark else 0
+
+
 class ListenTest(DuoTest):
     def run(self, part: str) -> None:
-        works = (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
+        works = (self.allowed, self.word, self.stop) if part == "duo-stop" else (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
                  lambda: self.leaves("the photo frame", self.frame), self.cut, self.short)
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
@@ -73,6 +87,18 @@ class ListenTest(DuoTest):
         shell = room.app.device.shell
         ops = " ".join(shell(f"cmd appops get {PACKAGE} RECORD_AUDIO", must=False).split())[:200]
         return f"appops: {ops}; audio: {recorders(shell('dumpsys audio', must=False))}; windows: {own_windows(shell('dumpsys window windows', must=False))}"
+
+    def stop_button(self):
+        """The box of "Stop" in the listened-to room's banner."""
+        app = self.b.app
+        text = app.device.shell(f"CLASSPATH={TMP}/eyes.jar:/system/framework/uiautomator.jar app_process /system/bin Eyes beside", seconds=40, must=False)
+        try:
+            nodes = Screen(text).nodes
+        except Exception as error:      # noqa: BLE001
+            raise Unproven(f"{self.b.name}'s windows cannot be read: {text[-300:]}") from error
+        if not any("listening to this room" in n.text + n.desc for n in nodes):
+            raise Unproven(f"no banner among {len(nodes)} things on {self.b.name}'s screen; {self.told(self.b)}")
+        return next((n.box for n in nodes if n.text == "Stop" and not n.box.empty), None)
 
     # ---- steps ----
 
@@ -130,10 +156,10 @@ class ListenTest(DuoTest):
         self.a.app.pause(10)
         if not self.microphone(self.b):
             raise Fault("the listening ended by itself within 15 s")
-        self.results.note("LOOK", "duo-listen/allowed", f"launcher/{self.a.app.photo('listens')}, launcher-b/{self.b.app.photo('is listened to')}")
+        self.results.note("LOOK", "duo-listen/allowed" if "duo-listen/allowed" in self.results.plan else "duo-stop/allowed", f"launcher/{self.a.app.photo('listens')}, launcher-b/{self.b.app.photo('is listened to')}")
         return f"{self.b.name} records and shows its banner. Before: {idle}. Now: {self.told(self.b)}"
 
-    def closes(self, how: str, within: float) -> str:
+    def closes(self, how: str, within: float, whose: str = None) -> str:
         """From now on: how long until Android says that B's microphone is closed, and its banner gone."""
         begun, end = self.clock(), within + LONGER
         mic = banner = None
@@ -146,7 +172,7 @@ class ListenTest(DuoTest):
 
         def said(moment) -> str:
             return f"still there after {end:.0f} s" if moment is None else f"after {moment:.1f} s"
-        words = f"{self.a.name} left by {how}: {self.b.name}'s microphone closed {said(mic)}, its banner gone {said(banner)}"
+        words = f"{f'{self.a.name} left by ' if whose is None else whose}{how}: {self.b.name}'s microphone closed {said(mic)}, its banner gone {said(banner)}"
         if mic is None or banner is None or max(mic, banner) > within:
             picture = f"launcher/{self.a.app.photo('left')}, launcher-b/{self.b.app.photo('still open')}"
             raise Fault(f"{words}; {self.told(self.b)} [{picture}]")
@@ -160,6 +186,40 @@ class ListenTest(DuoTest):
             raise Unproven(f"it did not last until {self.a.name} leaves: {self.told(self.b)}")
         go()
         return self.closes(how, SOON)
+
+    def begin(self) -> None:
+        self.quiet()
+        self.listens()
+        if not self.until(lambda: self.windows(self.b) > self.before, 6):
+            raise Unproven(f"no banner: {self.told(self.b)}")
+        self.a.app.pause(2)
+
+    def word(self) -> str:
+        self.begin()
+        app, box = self.b.app, self.stop_button()
+        picture = f"launcher-b/{app.photo('stop button')}"
+        if not box:
+            raise Fault(f"the banner has no Stop button that can be seen [{picture}]")
+        one = SCREENS[app.size][2] / 160
+        wide, high = box.width / one, box.height / one
+        drawn = ink(app.device.binary("exec-out", "screencap"), box, app.display, round(10 * one)) / one
+        words = f"Stop is {wide:.0f} x {high:.0f} dp, its word {drawn:.0f} dp wide"
+        if wide < WIDE or high < WIDE or drawn < WORD:
+            raise Fault(f"{words}; a finger needs {WIDE} x {WIDE} dp, the whole word is at least {WORD} dp [{picture}]")
+        return f"{words} [{picture}]"
+
+    def stop(self) -> str:
+        """Somebody in the listened-to room taps Stop, however small it is."""
+        self.begin()
+        box = self.stop_button()
+        if not box:
+            raise Fault("the banner has no Stop button that can be seen")
+        self.b.app.device.shell("input tap {} {}".format(*box.center))
+        words = self.closes(f"a tap on Stop in {self.b.name}", SOON, whose="")
+        app = self.a.app
+        app.wait(f"{self.a.name} sees that it ended", lambda s: not self.row(s, "Stop"), 5, fault=True)
+        said = [t for t in app.look().texts if self.b.name in t or "stopped" in t.lower() or "ended" in t.lower()][:4]
+        return f"{words}; {self.a.name} shows {said} [launcher/{app.photo('ended there')}]"
 
     def home_key(self) -> None:
         self.a.app.device.shell("input keyevent KEYCODE_HOME")

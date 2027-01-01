@@ -8,9 +8,13 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.Base64;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.Locale;
 
 /**
@@ -19,10 +23,13 @@ import java.util.Locale;
  * text into the field that has the focus: "input text" cannot type an emoji. "dump all" writes every window, the one on top first:
  * Android does not count the open notices as the active window when they lie over a call page. "watch BASE64 MS" looks again and again for some
  * words (one per line) and tells for every look when it began, when it ended, whose window it was and which words were there.
+ * "beside" is "dump all" that leaves the accessibility services at work; otherwise Android ends them while this looks, and with them
+ * every window that they show.
  */
 public final class Eyes {
     public static void main(String[] words) throws Exception {
         int code = 1;
+        if (words[0].equals("beside")) System.exit(beside());
         Class<?> type = Class.forName("com.android.uiautomator.core.UiAutomationShellWrapper");
         Object shell = type.getDeclaredConstructor().newInstance();
         type.getMethod("connect").invoke(shell);
@@ -84,6 +91,27 @@ public final class Eyes {
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null && child.isVisibleToUser()) words(child, outer, out);
+        }
+    }
+
+    private static int beside() throws Exception {
+        HandlerThread thread = new HandlerThread("eyes");
+        thread.start();
+        Object connection = Class.forName("android.app.UiAutomationConnection").getDeclaredConstructor().newInstance();
+        Constructor<UiAutomation> made = UiAutomation.class.getDeclaredConstructor(Looper.class, Class.forName("android.app.IUiAutomationConnection"));
+        made.setAccessible(true);
+        UiAutomation automation = made.newInstance(thread.getLooper(), connection);
+        Method connect = UiAutomation.class.getDeclaredMethod("connect", int.class);
+        connect.setAccessible(true);
+        connect.invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        try {
+            AccessibilityServiceInfo info = automation.getServiceInfo();
+            info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            return dumpAll(automation, info);
+        } finally {
+            Method disconnect = UiAutomation.class.getDeclaredMethod("disconnect");
+            disconnect.setAccessible(true);
+            disconnect.invoke(automation);
         }
     }
 
