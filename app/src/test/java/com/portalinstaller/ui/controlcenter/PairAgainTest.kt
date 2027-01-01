@@ -45,7 +45,7 @@ class PairAgainTest {
             "St. John room", "Guest rm. 2", "Kids/Guest", "Mom + Dad", "Kitchen, upstairs", "Room 2b", "2nd floor 1b", "Floor2 Room3", "Kitchen2",
             "Apt 3B 2nd floor", "My big TV den", "The Big TV", "Mr. & Mrs. Fox", "Bob's bed", "Son's", "Liz's big den", "My den", "Up on top", "Das Büro",
             "Chambre d'été", "Salón", "Sótão 2", "Łazienka", "Dětský pokoj", "Gyerekszoba", "Dormitor băieți", "Phòng khách", "ｋｉｔｃｈｅｎ",
-            "キッチン", "リビングルーム", "寝室とトイレ", "佐々木", "客厅", "거실", "방", "우리 집 큰 방", "Кухня", "Κουζίνα", "المطبخ", "מטבח", "रसोई", "ห้องนั่งเล่น")
+            "キッチン", "リビングルーム", "寝室とトイレ", "佐々木", "客厅", "主卧室", "儿童房", "二楼 客厅", "子供部屋", "お風呂", "二階", "거실", "방", "안방", "큰 방", "아이 방", "부엌", "Детская комната", "Большая спальня", "Комната для гостей", "Дом у моря", "Кухня", "Κουζίνα", "المطبخ", "מטבח", "रसोई", "ห้องนั่งเล่น")
         for (name in shown) assertEquals(name, Normalizer.normalize(name, Normalizer.Form.NFKC), OfferedPortal.cleanName(name))
         assertEquals("Kid's room", OfferedPortal.cleanName("Kid’s room"))
         assertEquals("Living room", OfferedPortal.cleanName("  Living   room "))
@@ -57,7 +57,7 @@ class PairAgainTest {
     @Test fun harmlessNamesThatTheRuleHides() {
         for (name in listOf("Bob's big TV", "Bo's big sis", "GO BIG", "TV", "Bob", "Zoo", "Room 12345", "Living-room [up]", "Bedroom #2", "Room_2", "Nhà bếp", "Çocuk odası",
             "Кухня TV", "TV гостиная", "Кухня 2", "סלון TV", "غرفة TV", "غرفة٢", "रसोई TV", "ห้องนอน TV", "和室A", "안방A", "リビング・キッチン", "子供・客間", "مَطْبَخ", "مـطبخ",
-            "آشپزخانه\u200Cها", "Ho\u02BBokipa"))
+            "آشپزخانه\u200Cها", "Ho\u02BBokipa", "우리 집 큰 방"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
     }
 
@@ -69,6 +69,14 @@ class PairAgainTest {
             "lgZ\u02BClGB\u02BCl\u02BCZO", "Kitchen lgZ\u02BClGB\u02BCl", "lgZ\u0640lGB\u0640l\u0640ZO", "Kitchen lgZ\u0640lGB\u0640l", "Kitchen 1C-C-C-1", "Kitchen 1\u00D6-\u00D6-\u00D6-1",
             "\u041A\u0443\u0445\u043D\u044F \u0417\u041E \u0431 \u0417 \u041E", "Kitchen \u039F \u0399 \u039F", "Kitchen \u0627\u0647 \u0627 \u0647", "Kitchen \u0130"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
+    }
+
+    /** From the last review: groups of up to three letters, alone and after a room. */
+    @Test fun severalShortPiecesOfAnotherScriptAreRefused() {
+        for (groups in listOf("\u0406\u0417\u041E \u0406\u0431\u0412 \u0406\u0406 \u0417\u041E", "\u0406\u0417\u041E \u0406\u0431\u0412 \u0406\u0406", "\u0399\u0398\u0396 \u0399\u03A3\u0392 \u0399\u0399 \u0396\u0398",
+            "\u4E28\u53E3 \u53E3 \u53E3 \u4E28", "\uC774\uC774 \uC774 \uC774 \uC774", "\u0627\u0647\u0627 \u0627\u0647\u0647 \u0627\u0627", "\u101D\u101D \u101D \u101D"))
+            for (room in listOf("", "Kitchen ", "\u041A\u0443\u0445\u043D\u044F ", "\u039A\u03BF\u03C5\u03B6\u03AF\u03BD\u03B1 ", "\u5BA2\u5385 ", "\uAC70\uC2E4 ", "\u0627\u0644\u0645\u0637\u0628\u062E "))
+                assertEquals("$room$groups", null, OfferedPortal.cleanName(room + groups))
     }
 
     @Test fun threePiecesThatReadAsNumbersAreTooMany() {

@@ -60,6 +60,8 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         private const val MOST_MARKS = 3
         private const val MOST_NUMBERS = 2
         private const val WORD_LENGTH = 3
+        private const val SHORT_LENGTH = 3
+        private const val MOST_SHORT = 2
 
         /** Those with a name first, so that the others can't push them out. */
         fun of(found: List<DiscoveredPortal>): List<OfferedPortal> =
@@ -70,8 +72,11 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
          * The name on one short line, or null: then the address is offered. Anybody on the Wi-Fi can announce any name, so one that could pass
          * for an address must not stand beside the real one. Only two kinds of names are shown, everything else is not:
          * - **Latin**: the letters, digits and signs listed below; at most two pieces may pass for a number, and one has to be a real word.
-         * - **Another script**: nothing but letters of that one script and spaces, under the same rule.
+         * - **Another script**: nothing but letters of that one script and spaces, under the same rule, and at most two pieces of three
+         *   letters or fewer: several short ones can look like numbers.
          * This is on purpose a list of what is allowed. What merely looks like something else can't be listed: don't add exceptions here.
+         * What a review may still find in this function is accepted as low, because the real address stands beside every name and pairing
+         * needs the key.
          */
         fun cleanName(raw: String): String? {
             val name = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace('’', '\'').trim(' ')
@@ -82,7 +87,8 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
             val pieces = name.split(BETWEEN_PIECES)
             val numbers = pieces.count { it.isNotEmpty() && (it.any(Char::isDigit) || isDigitLike(it) || !shortWords && letters(it) == 1) }
             val hasWord = pieces.any { letters(it) >= (if (shortWords) 1 else WORD_LENGTH) && !isDigitLike(it) }
-            if (name.count(Char::isDigit) > MOST_DIGITS || numbers > MOST_NUMBERS || !hasWord) return null
+            val short = if (Script.LATIN in scripts) 0 else pieces.count { letters(it) in 1..SHORT_LENGTH }
+            if (name.count(Char::isDigit) > MOST_DIGITS || numbers > MOST_NUMBERS || short > MOST_SHORT || !hasWord) return null
             val line = if (points.size <= NAME_LENGTH) name else String(points, 0, NAME_LENGTH - 1).trim() + "…"
             return line.replace(Regex(" +"), " ")
         }
