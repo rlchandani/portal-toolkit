@@ -152,8 +152,10 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
                 while (at < points.size && isInWord(points[at])) at++
                 val group = points.slice(start until at).filter { Character.isLetterOrDigit(it) }
                 if (group.isEmpty()) continue
-                val isShort = group.size <= SHORT_GROUP
-                val byMore = divider.any { it != ' '.code }
+                // Korean words are short by nature, and none of their letters looks like a digit.
+                val isShort = group.size <= SHORT_GROUP && !group.all { Script.of(it) == Script.HANGUL }
+                // A full stop is allowed before a space only: "Mr. & Mrs. Fox".
+                val byMore = divider.any { it != ' '.code && it != '.'.code }
                 closely = if (!isShort) 0 else if (byMore && short > 0) closely + 1 else 1
                 short = if (isShort) short + 1 else 0
                 if (short > 3 || closely > 2) return true
@@ -161,10 +163,14 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
             return false
         }
 
-        /** Three short groups of ASCII that all read as numbers, whatever is between them: also a letter that looks like a dot, as in "lgZ丶lGB丶l". */
+        /**
+         * Four short groups of ASCII that all read as numbers, whatever is between them: also a letter that looks like a dot, as in
+         * "lgZ丶lGB丶l丶ZO". The s of "Bob's" is no group of its own.
+         */
         private fun readsAsNumbers(points: IntArray): Boolean =
-            points.joinToString("") { if (it < 128 && Character.isLetterOrDigit(it)) it.toChar().toString() else " " }.split(' ')
-                .count { group -> group.length in 1..SHORT_GROUP && group.all { it.isDigit() || it in DIGIT_LOOKALIKES } } > 2
+            String(points, 0, points.size).replace(OWNERS_S, " ")
+                .map { if (it.code < 128 && it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ')
+                .count { group -> group.length in 1..SHORT_GROUP && group.all { it.isDigit() || it in DIGIT_LOOKALIKES } } > 3
 
         /** "Kid's" is one word. */
         private fun isInWord(point: Int): Boolean = Character.isLetterOrDigit(point) || isMark(point) || isOneOf(point, "'’") || point == ZERO_WIDTH_NON_JOINER
@@ -182,6 +188,7 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         /** Groups of an address have up to three digits. */
         private const val SHORT_GROUP = 3
         private const val DIGIT_LOOKALIKES = "OoQDlIiZzSsGgbBq"
+        private val OWNERS_S = Regex("['’]s(?![A-Za-z0-9])")
         private val ARABIC_VOWELS = 0x064B..0x0652
         private val INVISIBLE_KHMER = 0x17B4..0x17B5
 
