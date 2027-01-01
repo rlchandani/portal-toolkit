@@ -80,7 +80,7 @@ def ink(raw: bytes, box, screen, edge: int) -> int:
 
 class ListenTest(DuoTest):
     def run(self, part: str) -> None:
-        works = (self.allowed, self.word, self.stop) if part == "duo-stop" else self.sizes(NAMES[part]) if part == "duo-stop-sizes" else (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
+        works = (self.allowed, self.word, self.stop) if part == "duo-stop" else self.sizes(NAMES[part]) if part == "duo-stop-sizes" else (self.allowed, lambda: self.leaves("the Home button", self.home_button), lambda: self.leaves("another tool", self.other_tool),
                  lambda: self.leaves("the photo frame", self.frame), self.cut, self.short)
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
@@ -292,8 +292,9 @@ class ListenTest(DuoTest):
         said = [t for t in app.look().texts if self.b.name in t or "stopped" in t.lower() or "ended" in t.lower()][:4]
         return f"{words}; {self.a.name} shows {said} [launcher/{app.photo('ended there')}]"
 
-    def home_key(self) -> None:
-        self.a.app.device.shell("input keyevent KEYCODE_HOME")
+    def home_button(self) -> None:
+        """The one at the bottom of the launcher. Android's Home key leaves the page that is open where it is."""
+        self.a.app.press("Home")
 
     def other_tool(self) -> None:
         self.a.app.press("Timers")
@@ -310,8 +311,8 @@ class ListenTest(DuoTest):
             raise Unproven(f"it did not last until the line is cut: {self.told(self.b)}")
         self.line_dead(True)
         try:
-            self.home_key()
-            return self.left("the Home key, with its line cut", CUT)
+            self.home_button()
+            return self.left("the Home button, with its line cut", CUT)
         finally:
             self.line_dead(False)
 

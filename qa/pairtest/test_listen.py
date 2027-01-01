@@ -114,7 +114,7 @@ class Model(listen.ListenTest):
     def goes(self, way):
         self.closing = self.now + self.delays.get(way, 1.0)
 
-    def home_key(self):
+    def home_button(self):
         self.goes("cut" if self.dead else "home")
 
     def stop_button(self):
