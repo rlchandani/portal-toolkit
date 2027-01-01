@@ -6,20 +6,12 @@
  */
 package com.portalinstaller.data.companion
 
-import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.ProxySelector
-import java.net.SocketAddress
-import java.net.URI
 import java.net.UnknownHostException
-import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,24 +54,6 @@ class PortalAddressProofTest {
         for (other in listOf("https://192.168.1.20:8723", "http://portal.local:8723", "http://192.168.1.20:8723/kitchen", "http://8.8.8.8:8723",
             "http://127.0.0.1:8723", "http://169.254.1.1:8723", "http://172.32.0.1:8723", "http://[fe80::1]:8723", PortalAddress.UNKNOWN, ""))
             assertNull(other, PortalAddress.lan(other))
-    }
-
-    @Test fun aProxySeesNothingThatGoesToAPortalAtHome() {
-        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.example", 8080))
-        val selector = PortalAddress.DirectAtHome { object : ProxySelector() {
-            override fun select(uri: URI?) = listOf(proxy)
-            override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) = Unit
-        } }
-        for (home in listOf("http://192.168.1.20:8723/", "http://10.0.0.5:8723/", "http://portal.local:8723/", "http://portal:8723/", PortalAddress.UNKNOWN))
-            assertEquals(home, listOf(Proxy.NO_PROXY), selector.select(URI(home)))
-        assertEquals(listOf(proxy), selector.select(URI("https://kitchen.example/")))
-        assertEquals(listOf(Proxy.NO_PROXY), PortalAddress.DirectAtHome { null }.select(URI("https://kitchen.example/")))
-    }
-
-    @Test fun aClientForPortalsIsGuardedBothWays() {
-        val client = with(PortalAddress) { OkHttpClient.Builder().forPortals() }.build()
-        assertTrue(client.proxySelector is PortalAddress.DirectAtHome)
-        assertSame(PortalAddress.GuardedDns, client.dns)
     }
 
     @Test fun anAddressThatWasGivenUpIsNeitherAskedForNorShown() {

@@ -7,14 +7,18 @@
 package com.portalinstaller.data.companion
 
 import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
+import java.net.Socket
 import java.net.SocketAddress
 import java.net.URI
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Mac
+import javax.net.SocketFactory
 import javax.crypto.spec.SecretKeySpec
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -87,7 +91,8 @@ internal object PortalAddress {
     }
 
     /** Every client that sends a pairing's token is built with this. */
-    fun OkHttpClient.Builder.forPortals(): OkHttpClient.Builder = dns(GuardedDns).proxySelector(DirectAtHome())
+    fun OkHttpClient.Builder.forPortals(usualProxies: () -> ProxySelector? = ProxySelector::getDefault): OkHttpClient.Builder =
+        dns(GuardedDns).proxySelector(NoProxyForHttp(usualProxies)).socketFactory(DirectSockets)
 
     /** For the person; null while it isn't known. */
     fun shown(endpoint: String): String? = endpoint.takeIf { it != UNKNOWN }
@@ -100,17 +105,28 @@ internal object PortalAddress {
     }
 
     /**
-     * A proxy set for the Wi-Fi never sees what goes to a Portal at home: it would get the token, and it would be the one
-     * that looks up the name. An address on the internet that a person typed in still goes the phone's usual way.
+     * Plain http to a Portal never uses a proxy, whatever the Portal's address is called: the token is readable in it.
+     * With https a proxy only passes on what it can't read, so there the phone's usual choice counts.
      */
-    class DirectAtHome(private val usual: () -> ProxySelector? = ProxySelector::getDefault) : ProxySelector() {
-        override fun select(uri: URI?): List<Proxy> {
-            val host = uri?.host.orEmpty()
-            val atHome = isPrivate(host) || host == UNKNOWN_HOST || '.' !in host || host.endsWith(".local", ignoreCase = true)
-            return if (atHome) listOf(Proxy.NO_PROXY) else usual()?.select(uri) ?: listOf(Proxy.NO_PROXY)
-        }
+    class NoProxyForHttp(private val usual: () -> ProxySelector? = ProxySelector::getDefault) : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> =
+            if (uri?.scheme.equals("https", ignoreCase = true)) usual()?.select(uri) ?: listOf(Proxy.NO_PROXY) else listOf(Proxy.NO_PROXY)
+
         override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) {
             usual()?.connectFailed(uri, address, error)
         }
+    }
+
+    /** A plain Java socket may ask the phone for a SOCKS proxy on its own; these don't. */
+    private object DirectSockets : SocketFactory() {
+        override fun createSocket(): Socket = Socket(Proxy.NO_PROXY)
+        override fun createSocket(host: String?, port: Int): Socket =
+            createSocket().apply { connect(InetSocketAddress(host, port)) }
+        override fun createSocket(host: InetAddress?, port: Int): Socket =
+            createSocket().apply { connect(InetSocketAddress(host, port)) }
+        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+            createSocket().apply { bind(InetSocketAddress(localHost, localPort)); connect(InetSocketAddress(host, port)) }
+        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
+            createSocket().apply { bind(InetSocketAddress(localAddress, localPort)); connect(InetSocketAddress(address, port)) }
     }
 }
