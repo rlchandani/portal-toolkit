@@ -25,7 +25,8 @@ NAMES = {"address": ("address/pairs-over-the-line", "address/found-again", "addr
                      "address/stranger-at-the-old-address", "address/false-name", "address/portal-not-restarted", "address/app-stays-open",
                      "address/app-stays-open-network-away", "address/household-key-not-to-one-without", "address/household-key-not-to-another-home",
                      "address/no-key-to-others"),
-         "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline")}
+         "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline"),
+         "address-key": ("address-key/pairs-over-the-line", "address-key/not-to-one-without", "address-key/not-to-another-home")}
 PORT = 8723
 FIRST, SECOND, THIRD, FOURTH, FALSE = (f"192.168.77.{n}" for n in (2, 22, 23, 24, 50))
 MORE = [f"192.168.77.{n}" for n in range(30, 36)]       # one for each further move: never one that somebody else had
@@ -142,7 +143,8 @@ class AddressTest(PairTest):
         self.file, self.were, self.more = Path(self.phone.out) / "line.pcap", {FIRST}, list(MORE)
         works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.portal_runs_on,
                              self.app_open, self.app_open_away, self.household_without, self.household_another, self.no_key),
-                 "address-old": (self.pairs, self.stays_offline)}[part]
+                 "address-old": (self.pairs, self.stays_offline),
+                 "address-key": (self.pairs, lambda: self.key_only(WITHOUT), lambda: self.key_only(ANOTHER))}[part]
         try:
             self.results.group(f"{part}/", lambda: self.all(part, works))
         finally:
@@ -354,6 +356,28 @@ class AddressTest(PairTest):
             if self.saved() != [f"http://{self.here}:{PORT}"]:      # so that the next check has a phone that knows its Portal
                 self.opened()
                 self.phone.pause(20)
+
+    def key_only(self, says: dict) -> str:
+        """The same for an app that does not look for its Portal: the Portal goes, the stranger comes and goes, the Portal returns."""
+        self.phone.stop()
+        self.move(self.more.pop(0))
+        other = self.neighbour(FIRST, household=says)
+        try:
+            begun = self.opened()
+            self.phone.pause(30)
+            reached = sorted({(a[2], "with the pairing's key" if a[3] else "without a key") for a in self.asked(begun) if a[1] == FIRST})
+            if "with the household key" in other.given:
+                raise Fault(f"the phone gave the household's key to a stranger at the old address ({other.given.count('with the household key')} times)")
+            if not reached:
+                raise Unproven("the phone never spoke to the stranger, so this proves nothing")
+        finally:
+            other.leave()
+            self.phone.stop()
+            self.move(FIRST)
+        self.opened()
+        self.phone.connected()
+        about = "was asked about the household key" if any(path == "/remote/household" for path, _ in reached) else "was never asked about the household key"
+        return f"he {about} and got none; what reached him: {reached}; the Portal is back, and the phone connected"
 
     def household_without(self) -> str:
         return self.household(WITHOUT)

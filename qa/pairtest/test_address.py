@@ -94,6 +94,8 @@ class Model(address.AddressTest):
             if "believes-false" in self.wrong:
                 self.at, self.on = FALSE, True
                 return
+        if self.still:
+            return
         self.sends(self.here, "/remote/whereis", False)
         if "no-search" in self.wrong or self.old and "believes-old-portal" not in self.wrong:
             return
@@ -101,7 +103,7 @@ class Model(address.AddressTest):
         if "sticks" in self.wrong:
             self.sends(old, "/remote/nowplaying", True)
 
-    old = False
+    old = still = False
 
     def settle(self, place, behind="", household=None):
         self.others[place], self.gave = behind, []
@@ -114,7 +116,7 @@ class Model(address.AddressTest):
         return 2 if "pairs-anew" in self.wrong and self.here != FIRST else 1
 
     def saved(self):
-        if self.live and self.at != self.here and "only-at-start" not in self.wrong and not self.old:
+        if self.live and self.at != self.here and "only-at-start" not in self.wrong and not self.old and not self.still:
             self.search()
         return [f"http://{self.at}:{address.PORT}"]
 
@@ -127,7 +129,7 @@ def outcome(*wrong, part="address"):
     with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
         results = Results(list(address.NAMES[part]), Path(folder), lambda _: "x.png")
         test = Model(Path(folder), results, *wrong)
-        test.old = part == "address-old"
+        test.old, test.still = part == "address-old", part == "address-key"
         test.run(part)
         return {name.partition("/")[2]: word for name, (word, _) in results.found.items()}
 
@@ -141,6 +143,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(set(outcome().values()), {"PASS"})
         self.assertEqual(set(outcome(part="address-old").values()), {"PASS"})
         self.assertEqual(address.FOURTH, FOURTH)
+        self.assertEqual(set(outcome(part="address-key").values()), {"PASS"})
+        self.assertEqual(list(outcome("gives-key", part="address-key").values()), ["PASS", "FAIL", "FAIL"])
 
     def test_every_fault_is_found(self):
         for fault, name in FAULTS.items():
