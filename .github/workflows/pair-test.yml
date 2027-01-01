@@ -22,7 +22,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix, duo-mix-update, duo-stays, duo-dialled ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix, duo-mix-update, duo-mix-ticks, duo-stays, duo-dialled ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)

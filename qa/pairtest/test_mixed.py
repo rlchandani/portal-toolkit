@@ -133,6 +133,31 @@ class Model(mixed.MixedTest):
                 answer = {"timer": {"id": body.get("id", number)}}
         return answer
 
+    # ---- ticks: both have the same set of them, if all is well ----
+
+    def ticks_begin(self):
+        self.done, self.stars = {self.a: False, self.b: False}, {self.a: 0, self.b: 0}
+        return self.tapped(self.a, True)
+
+    def board(self, room):
+        return self.done[room], f"{self.stars[room]} / {mixed.GOAL} ★"
+
+    def same_ticks(self):
+        pass
+
+    def tap_tile(self, *rooms):
+        for room in rooms[:1]:
+            for r in (self.a, self.b):
+                if self.wrong == "no ticks" and r is not room:
+                    continue
+                self.done[r] = not self.done[r]
+                self.stars[r] = mixed.STARS * self.done[r] * (2 if self.wrong == "twice" and len(rooms) > 1 else 1)
+
+    def ticks_stay(self):
+        if self.wrong == "forgets ticks":
+            self.done[self.b], self.stars[self.b] = False, 0
+        return super().ticks_stay()
+
     def chimed(self, room):
         return room.chimes
 
@@ -201,6 +226,8 @@ class Mixed(unittest.TestCase):
                                   ("duo-mix-lists", "stays behind", "PPPPPPFF"), ("duo-mix-lists", "rings again", "PPPPPPFF"),
                                   ("duo-mix-photos", "", "PPPPPP"), ("duo-mix-photos", "one way", "FNNNNN"), ("duo-mix-photos", "shares anyway", "PF"),
                                   ("duo-mix-photos", "comes back", "PF"), ("duo-mix-photos", "no trash", "PPPFFP"), ("duo-mix-photos", "forgets", "PPPPPF"),
+                                  ("duo-mix-ticks", "", "PPPPPP"), ("duo-mix-ticks", "no ticks", "FNNNNN"), ("duo-mix-ticks", "twice", "PPPPPF"),
+                                  ("duo-mix-ticks", "forgets ticks", "PPPF"),
                                   ("duo-mix-update", "", "PPPPP"), ("duo-mix-update", "keeps", "PPPPP"), ("duo-mix-update", "same", "NNNNN"),
                                   ("duo-mix-update", "update loses", "PF"), ("duo-mix-update", "old ones return", "PF"),
                                   ("duo-mix-update", "takes the neighbour's", "PF"),

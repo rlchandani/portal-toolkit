@@ -7,9 +7,11 @@
 both ways round, also when one was off meanwhile; nothing rings twice; and no photo goes that nobody deleted. All of it is made up. It is
 changed through the same door as the phone app's, and read on both."""
 import hashlib
+import json
 import random
 import re
 import struct
+import threading
 import zlib
 
 from device import PACKAGE
@@ -24,7 +26,9 @@ NAMES = {"duo-mix-listen": ("duo-mix-listen/allowed", "duo-mix-listen/stop-at-th
          "duo-mix-photos": ("duo-mix-photos/come-across", "duo-mix-photos/deleted-not-shared", "duo-mix-photos/after-a-restart", "duo-mix-photos/deleted-on-the-first",
                             "duo-mix-photos/deleted-on-the-second", "duo-mix-photos/settings-stay"),
          "duo-mix-update": ("duo-mix-update/both-older", "duo-mix-update/first-updated", "duo-mix-update/deleted-on-the-older", "duo-mix-update/deleted-on-the-newer",
-                            "duo-mix-update/both-updated")}
+                            "duo-mix-update/both-updated"),
+         "duo-mix-ticks": ("duo-mix-ticks/ticked-on-the-first", "duo-mix-ticks/taken-back-on-the-second", "duo-mix-ticks/ticked-on-the-second",
+                           "duo-mix-ticks/after-a-restart", "duo-mix-ticks/taken-back-on-the-first", "duo-mix-ticks/ticked-on-both-at-once")}
 SOON = 30.0                 # s: a change, when both are there (15 are meant; these machines are slow)
 SETTING = 100.0             # s: a setting is told every minute
 LATER = 20 * 60.0           # s: after one was off
@@ -33,6 +37,7 @@ STILL = 150.0               # s: so long nothing may change after something that
 ALBUM, TRASH = "/sdcard/Pictures/Immortal", ".photosync-trash"
 DUE, AFTER = 45, 75         # s until a reminder is due, and after it
 ADDED, FEW = 4, 1
+CHORE, STARS, GOAL = "Feed the fish", 2, 10
 JUDGES = "1.424"            # from this version on a launcher marks that it has judged what it shares as deleted, and follows nobody without the mark
 
 
@@ -54,7 +59,9 @@ class MixedTest(DoorbellTest):
                  "duo-mix-photos": (self.come_across, self.not_shared, self.restarted, lambda: self.shared(self.a, self.b),
                                     lambda: self.shared(self.b, self.a), self.settings_stay),
                  "duo-mix-update": (self.both_older, lambda: self.updated(self.a), lambda: self.shared(self.b, self.a), lambda: self.shared(self.a, self.b),
-                                    lambda: self.updated(self.b))}[part]
+                                    lambda: self.updated(self.b)),
+                 "duo-mix-ticks": (self.ticks_begin, lambda: self.tapped(self.b, False), lambda: self.tapped(self.b, True), self.ticks_stay,
+                                   lambda: self.tapped(self.a, False), self.at_once)}[part]
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
         finally:
@@ -189,6 +196,85 @@ class MixedTest(DoorbellTest):
         self.post(there, "chores", {"action": "chore_delete", "id": chore})
         took.append(self.comes("the chore's end", here, lambda: digest(here) != was and digest(here) == digest(there)))
         return f"kid and chore, and its end after {', '.join(f'{t:.0f}' for t in took)} s; the same board on both"
+
+    # ---- a child ticks a chore, on Home ----
+
+    def board(self, room) -> tuple:
+        """(whether the tile is ticked, the line with the stars) as a child sees it."""
+        texts = room.app.look().texts
+        tile = next((t for t in texts if t.startswith(f"{CHORE}, {STARS} stars, ")), "")
+        return tile.endswith(", done") if tile else None, next((t for t in texts if t.endswith("★") and " / " in t), "")
+
+    def is_ticked(self, room, ticked: bool) -> bool:
+        return self.board(room) == (ticked, f"{STARS if ticked else 0} / {GOAL} ★")
+
+    def tap_tile(self, *rooms) -> None:
+        taps = []
+        for room in rooms:
+            screen = room.app.look()
+            box = next((n.box for n in screen.nodes if n.desc.startswith(f"{CHORE}, ") and not n.box.empty), None)
+            if not box:
+                raise Unproven(f"no tile for the chore on {room.name}: {screen.texts[:14]}")
+            taps.append(threading.Thread(target=room.app.device.shell, args=("input tap {} {}".format(*box.center),)))
+        for tap in taps:
+            tap.start()
+        for tap in taps:
+            tap.join()
+
+    def same_ticks(self) -> None:
+        """Both have the same record, and in it the chore is done once at most."""
+        digests = [room.has("chores")["digest"] for room in (self.a, self.b)]
+        if len(set(digests)) != 1:
+            raise Fault(f"the two records of chores differ: {digests}")
+
+    def tapped(self, room, ticked: bool) -> str:
+        other = self.b if room is self.a else self.a
+        self.tap_tile(room)
+        what = "a tick" if ticked else "a tick taken back"
+        took = [self.comes(what, room, lambda: self.is_ticked(room, ticked)), self.comes(what, other, lambda: self.is_ticked(other, ticked))]
+        self.a.app.pause(5)
+        for one in (self.a, self.b):
+            if not self.is_ticked(one, ticked):
+                raise Fault(f"{what} on {room.name} did not last on {one.name}: {self.board(one)}")
+        self.same_ticks()
+        return f"{what} on {room.name}: on {other.name} {took[1]:.0f} s later; both show {self.board(other)[1]}"
+
+    def ticks_begin(self) -> str:
+        widget = {"id": 0, "package": "", "class": "", "spanX": 2, "spanY": 4, "kind": "chores", "customId": "chores:kit", "explicitSize": True, "page": 0, "column": 0, "row": 0}
+        for room in (self.a, self.b):
+            room.app.stop()
+            room.app.write_prefs("immortal_home_widgets", {"widgets": json.dumps([widget]), "dashboard_cards_migrated": True, "ha_widget_dropped": True})
+            room.app.home()
+            room.fleet.connect()
+        self.begin_both()
+        self.post(self.a, "chores", {"action": "kid_save", "kid": {"id": "kitkid01", "name": "Mila", "avatar": "🦊", "color": 1, "goal": GOAL, "reward": ""}})
+        self.post(self.a, "chores", {"action": "chore_save", "chore": {"id": "kitchore01", "title": CHORE, "pic": "bowl", "kid": "kitkid01", "stars": STARS, "repeat": "daily"}})
+        for room in (self.a, self.b):
+            self.comes("the chore on Home", room, lambda room=room: self.is_ticked(room, False))
+        return self.tapped(self.a, True)
+
+    def ticks_stay(self) -> str:
+        for room in (self.a, self.b):
+            room.app.stop()
+            room.app.home()
+            room.fleet.connect()
+        self.a.app.pause(30)
+        for room in (self.a, self.b):
+            self.comes("the tick after a new start", room, lambda room=room: self.is_ticked(room, True))
+        self.same_ticks()
+        return f"both started anew: still ticked, {self.board(self.a)[1]} and {self.board(self.b)[1]}"
+
+    def at_once(self) -> str:
+        """Two children, two Portals, the same chore: it counts once. Who was first is for the two to settle."""
+        self.tap_tile(self.a, self.b)
+        self.a.app.pause(15)
+        boards = [self.board(room) for room in (self.a, self.b)]
+        if boards[0] != boards[1] or boards[0] not in ((True, f"{STARS} / {GOAL} ★"), (False, f"0 / {GOAL} ★")):
+            raise Fault(f"ticked on both at once, and they show {boards}")
+        self.same_ticks()
+        how = "counts once" if boards[0][0] else "the second tap came after the first tick had arrived, and took it back"
+        self.results.note("REPORT", "duo-mix-ticks/ticked-on-both-at-once", how)
+        return f"ticked on both at once: {how}; both show {boards[0][1]}"
 
     # ---- a timer ----
 
