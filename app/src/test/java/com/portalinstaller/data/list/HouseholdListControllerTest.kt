@@ -6,7 +6,10 @@
  */
 package com.portalinstaller.data.list
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -186,6 +189,18 @@ class HouseholdListControllerTest {
         assertEquals("fifty are there, ten still wait", 60, c.state.value.view.open.size)
         assertEquals(10, store.queue.size)
         assertEquals("Away from home. 10 changes waiting to send.", c.state.value.status.text)
+    }
+
+    @Test fun whatWasJustTypedIsSavedAlthoughThePageGoesAway() = runTest {
+        fa.reachable = false; la.reachable = false
+        val owner = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = HouseholdListController(scope = owner, portals = { listOf(fa, la) }, store = store, device = { "Phone" }, clock = { 1_000L + seq },
+            network = { network }, newAid = { "a${++seq}" }, dispatcher = StandardTestDispatcher(testScheduler))
+        c.start(); advanceUntilIdle()
+        c.add("Milk")
+        owner.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf("Milk"), store.queue.mapNotNull { it.text })
     }
 
     @Test fun duplicateAddIsCaughtLocally() = runTest {

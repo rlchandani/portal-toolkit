@@ -9,7 +9,9 @@ package com.portalinstaller.data.list
 import com.portalinstaller.data.companion.CompanionDevice
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -158,7 +160,7 @@ class HouseholdListController(
 
     private fun setNoRoom(next: NoRoom?) {
         noRoom = next
-        scope.launch { withContext(writer) { store.saveNoRoom(next) } }
+        save { store.saveNoRoom(next) }
         publish()
     }
 
@@ -172,7 +174,15 @@ class HouseholdListController(
 
     private fun persistQueue() {
         val copy = queue
-        scope.launch { withContext(writer) { store.saveQueue(copy) } }
+        save { store.saveQueue(copy) }
+    }
+
+    /**
+     * Also when the page's owner is just going away: what was typed has to be on disk. Started at once, so that the writes keep the order
+     * in which they were asked for.
+     */
+    private fun save(write: () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(writer + NonCancellable) { write() } }
     }
 
     private fun currentView(): ListView = HouseholdListApply.view(snapshot?.items.orEmpty(), queue, ghosts, device())
