@@ -360,6 +360,13 @@ class Phone(App):
         self.write(1, pin)
         self.tap(self.wait("“Pair” can be pressed", lambda s: lowest(s.buttons("Pair"))))
 
+    def pairing_address(self) -> str:
+        """What stands in the address field of the open pairing dialog."""
+        def fields(screen):
+            found = sorted((n for n in screen.nodes if n.kind.endswith("EditText") and not n.box.empty), key=lambda n: n.box.top)
+            return found if len(found) > 1 else None
+        return self.wait("the pairing dialog with its two fields", fields)[0].text
+
     def connected(self, seconds: float = 30) -> None:
         self.wait("“Connected” in the header", lambda s: s.has("Connected") or "Connected," in " ".join(s.texts), seconds, fault=True)
 

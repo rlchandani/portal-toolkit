@@ -21,12 +21,14 @@ from pairtest import PairTest, holding
 from phone import WIRE as PHONE_WIRE
 from portal import NAME, WIRE
 from results import Fault, Unproven
+from whereis import proof
 
 NAMES = {"address": ("address/pairs-over-the-line", "address/found-again", "address/still-one-phone", "address/a-command-arrives",
                      "address/stranger-at-the-old-address", "address/false-name", "address/portal-not-restarted", "address/app-stays-open",
                      "address/household-key-not-to-one-without", "address/household-key-not-to-another-home",
                      "address/app-stays-open-network-away", "address/no-key-to-others"),
          "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline"),
+         "address-token": ("address-token/pairs-over-the-line", "address-token/is-not-followed", "address-token/pair-again-names-no-address"),
          "address-gap": ("address-gap/pairs-over-the-line", "address-gap/app-stays-open-network-away"),
          "address-key": ("address-key/pairs-over-the-line", "address-key/not-to-one-without", "address-key/not-to-another-home")}
 PORT = 8723
@@ -138,8 +140,10 @@ def announcement(name: str, address: str, port: int) -> bytes:
 
 class Neighbour:
     """Somebody else at an address on the line: refuses everything, or passes it on to `behind`; with `household` he says this when he is
-    asked about the household's key. Of a key that he is given only the fact is kept."""
-    def __init__(self, address: str, behind: str = "", household: dict = None, port: int = PORT):
+    asked about the household's key. Of a key that he is given only the fact is kept. With `knows` he takes the pairing's key from the
+    phone's own requests, proves with it that he is the Portal `knows["id"]` at his own address, and refuses everything else as a Portal
+    does that has ended the pairing. That key stays in this process."""
+    def __init__(self, address: str, behind: str = "", household: dict = None, port: int = PORT, knows: dict = None):
         self.address, self.given = address, []
         given = self.given
         subprocess.run(["sudo", "-n", "ip", "addr", "add", f"{address}/24", "dev", "kitline"], check=True, timeout=20, capture_output=True)
@@ -155,6 +159,15 @@ class Neighbour:
                     status, told = 200, json.dumps(household).encode()
                     if self.command == "POST":
                         given.append("with the household key" if b'"key"' in body else "without a key")
+                if knows is not None:
+                    status, told = 401, b'{"ok":false,"error":"unauthorized"}'
+                    if (sent := self.headers.get("Authorization") or "").startswith("Bearer "):
+                        knows["token"] = sent[7:]
+                    if self.path == "/remote/whereis" and "token" in knows:
+                        nonce = json.loads(body)["n"]
+                        here = proof("here", knows["token"], nonce, address, PORT, knows["id"])
+                        status, told = 200, json.dumps({"ok": True, "id": knows["id"], "here": here}).encode()
+                        knows["proved"] = [*knows.get("proved", []), address]
                 if behind:
                     import http.client
                     line = http.client.HTTPConnection(behind, PORT, timeout=8)
@@ -213,6 +226,7 @@ class AddressTest(PairTest):
         works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.portal_runs_on,
                              self.app_open, self.household_without, self.household_another, self.app_open_away, self.no_key),
                  "address-gap": (self.pairs, self.app_open_away),
+                 "address-token": (self.pairs, self.not_followed, self.no_address_offered),
                  "address-old": (self.pairs, self.stays_offline),
                  "address-key": (self.pairs, lambda: self.key_only(WITHOUT), lambda: self.key_only(ANOTHER))}[part]
         try:
@@ -474,6 +488,47 @@ class AddressTest(PairTest):
         self.phone.connected()
         about = "was asked about the household key" if any(path == "/remote/household" for path, _ in reached) else "was never asked about the household key"
         return f"he {about} and got none; what reached him: {reached}; the Portal is back, and the phone connected"
+
+    def not_followed(self) -> str:
+        """The real Portal is silent. Somebody at its old address has the pairing's key and proves himself with it, there and at a second
+        address, where he also says to be "Kit room"."""
+        phone, app = self.phone, self.portal.app
+        self.knows = {"id": next(one["id"] for one in json.loads(phone.sessions())["sessions"])}
+        phone.stop()
+        card = app.device.shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
+        app.device.shell(f"ip addr del {FIRST}/24 dev {card[4]}")
+        phone.device.shell(f"ip neigh flush dev {phone.card}", must=False)
+        self.strangers = [self.neighbour(FIRST, knows=self.knows), self.neighbour(FALSE, knows=self.knows)]
+        self.strangers[1].says_it_is(NAME)
+        phone.pause(3)
+        begun = self.opened()
+        phone.pause(SOON)
+        if "token" not in self.knows:
+            raise Unproven("the phone sent the stranger no key, so he had nothing to prove himself with")
+        asked = [a for a in self.asked(begun) if a[1] == FALSE]
+        if self.saved() != [f"http://{FIRST}:{PORT}"]:
+            raise Fault(f"the phone moved to {self.saved()}")
+        if any(a[3] for a in asked):
+            raise Fault("a key went to the second address")
+        return f"saved is still {FIRST}; the second address was asked {len(asked)} times, never with a key; he proved himself at {self.knows.get('proved', 'none')}"
+
+    def no_address_offered(self) -> str:
+        """Both addresses are his. So the field for the address must be empty; picking one from the list is the person's own doing."""
+        phone = self.phone
+        try:
+            phone.top()
+            phone.press("Pair again")
+            phone.pause(12)                         # a search of the dialog's own would have ended by now
+            there = phone.pairing_address()
+            self.results.note("LOOK", "address-token/pair-again-names-no-address", phone.evidence("pair again"))
+            if there:
+                raise Fault(f"“Pair again” fills in {there}, which is the stranger's")
+            return "“Pair again” opens with an empty address"
+        finally:
+            for one in self.strangers:
+                one.leave()
+
+    strangers = ()
 
     def household_without(self) -> str:
         return self.household(WITHOUT)

@@ -80,6 +80,22 @@ class Stranger(unittest.TestCase):
             self.assertEqual(other.given, ["without a key", "with the household key"])
 
 
+    def test_he_proves_himself_with_a_key_he_was_sent(self):
+        knows = {"id": "portal-id"}
+        with mock.patch.object(address.subprocess, "run"):
+            other = address.Neighbour("127.0.0.1", port=0, knows=knows)
+            self.addCleanup(other.leave)
+            line = http.client.HTTPConnection(*other.server.server_address, timeout=5)
+            self.addCleanup(line.close)
+            told = []
+            for path, head in (("/remote/whereis", {}), ("/remote/companion", {"Authorization": "Bearer abc"}), ("/remote/whereis", {})):
+                line.request("POST", path, b'{"n":"00ff"}', head)
+                reply = line.getresponse()
+                told.append((reply.status, json.loads(reply.read())))
+            self.assertEqual([status for status, _ in told], [401, 401, 200])
+            self.assertEqual(told[2][1]["here"], address.proof("here", "abc", "00ff", "127.0.0.1", address.PORT, "portal-id"))
+
+
 class Model(address.AddressTest):
     """The phone's search in a few lines."""
     def __init__(self, folder, results, *wrong):
@@ -169,6 +185,37 @@ def outcome(*wrong, part="address"):
 
 FAULTS = {"no-search": "found-again", "pairs-anew": "still-one-phone", "deaf": "a-command-arrives", "sticks": "stranger-at-the-old-address",
           "key-to-false": "false-name", "believes-false": "false-name"}
+
+
+class Token(unittest.TestCase):
+    def outcome(self, *wrong):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            results = Results(list(address.NAMES["address-token"]), Path(folder), lambda _: "x.png")
+            test = Model(Path(folder), results, "only-at-start", *wrong)
+            test.phone.sessions.return_value = '{"sessions":[{"id":"portal-id"}]}'
+            test.portal.app.device.shell.return_value = "/sys/class/net/eth1/address"
+            test.phone.pairing_address.return_value = f"http://{FIRST}:8723" if "fills-in" in wrong else ""
+
+            def settle(place, knows):
+                knows.update(token="abc")
+                test.others[place] = ""
+                return mock.Mock()
+            test.neighbour = settle
+
+            def opened():
+                if "follows" in wrong:
+                    test.at = FALSE
+                test.sends(FALSE, "/remote/whereis", "key-to-second" in wrong)
+                return 0.0
+            test.opened = opened
+            test.run("address-token")
+            return [word for word, _ in results.found.values()]
+
+    def test_all(self):
+        self.assertEqual(self.outcome(), ["PASS"] * 3)
+        self.assertEqual(self.outcome("follows")[1], "FAIL")
+        self.assertEqual(self.outcome("key-to-second")[1], "FAIL")
+        self.assertEqual(self.outcome("fills-in")[2], "FAIL")
 
 
 class Flow(unittest.TestCase):
