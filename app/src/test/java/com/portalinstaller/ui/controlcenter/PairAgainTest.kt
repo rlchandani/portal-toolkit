@@ -49,6 +49,33 @@ class PairAgainTest {
         assertTrue(long.length <= 40 && long.endsWith("…"))
     }
 
+    @Test fun everydayNamesWithAFewMoreMarksAreShown() {
+        for (name in listOf("St. John room", "Guest rm.", "Kids/Guest", "Bedroom #2", "Mom + Dad", "Room_2", "Kitchen, upstairs", "Room 2b", "和室A", "寝室とトイレ", "안방A",
+            "リビング・キッチン", "آشپزخانه‌ها", "مَطْبَخ"))
+            assertEquals(name, Normalizer.normalize(name, Normalizer.Form.NFKC), OfferedPortal.cleanName(name))
+    }
+
+    @Test fun aNameOfTheShapeOfAnAddressIsNotShownWhateverItsSigns() {
+        for (name in listOf("l9Z\u30FBlGB\u30FBl\u30FBZO", "lO\u30FBO\u30FBO\u30FBS", "l9Z. lGB. l. ZO", "lgZ lGB l ZO", "lgZ lGB l", "lgZ-lGB-l", "lO O O S",
+            "\u30AB\u30FB\u30AD\u30FB\u30AF\u30FB\u30B1", "\u0417\u041E \u0431 \u0417 \u041E", "\u0627\u0647 \u0627 \u0647 \u0627", "ab cd ef gh", "Kitchen lgZ.lGB.l.ZO", "Kitchen ab/cd/ef",
+            "lgZ\uA78FlGB\uA78Fl\uA78FZO", "lgZ\u4E36lGB\u4E36l\u4E36ZO", "1O,O,O,l", "1O_O_O_l", "1O. O. O. l", "1O\u30FBO\u30FBO\u30FBl",
+            "Kitchen\u0903", "Kitchen\u02D08723", "___", "- -", "'", "Kit\u0640chen", "Kit\uA78Fchen", "Kit\u01C3chen", "Kit\u02D0chen", "Kit\u30FBchen", "a\u30FBb"))
+            assertEquals(name, null, OfferedPortal.cleanName(name))
+    }
+
+    @Test fun realNamesOfShortWordsAreShown() {
+        for (name in listOf("The Big TV", "Mom & Dad", "Bob's bed", "Kid's room", "TV", "My den", "Son's", "GO BIG", "リビング・キッチン", "子供・客間", "コーナー・ルーム", "佐々木", "Nhà bếp",
+            "Das Büro", "Кухня TV", "TV гостиная", "סלון TV", "غرفة TV", "रसोई TV", "ห้องนอน TV", "2nd floor 1b", "Floor2 Room3", "Apt 3B 2nd floor", "シャワー・トイレ",
+            "Ho\u02BBokipa", "مـطبخ", "Up on top", "Guest rm. 2", "St. John room"))
+            assertEquals(name, Normalizer.normalize(name, Normalizer.Form.NFKC), OfferedPortal.cleanName(name))
+    }
+
+    @Test fun lettersAndMarksCanNotPoseAsPartsOfAnAddress() {
+        for (name in listOf("l9Z-l68-l-ZO", "Kitchen.2", "Room 2.", ". Kitchen", "a.b", "St..", "Kitchen 2,87", "Kitchen 2/87", "Kitchen 2_87", "Kitchen 2#87",
+            "K\u0456tchen", "Kit\uA4F8chen", "\uA4F8\uA4F9", "\u13DEitchen", "Kit\u200Cchen", "\u1780\u17B4", "2\u30FB87", "Kit\u0652chen", "2\uD800\uDC2087"))
+            assertEquals(name, null, OfferedPortal.cleanName(name))
+    }
+
     @Test fun whateverIsInvisibleOrCouldBeAnAddressIsNotShown() {
         val between = mapOf("dot" to ".", "variation selector" to "\uFE0F", "grapheme joiner" to "\u034F", "Hangul filler" to "\u3164", "half-width filler" to "\uFFA0",
             "Jamo fillers" to "\u115F\u1160", "middle dot" to "·", "full-width dot" to "．", "ideographic stop" to "。", "one-dot leader" to "\u2024",
