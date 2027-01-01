@@ -18,14 +18,16 @@ from pathlib import Path
 
 from nearby import PHONE
 from pairtest import PairTest, holding
+from phone import WIRE as PHONE_WIRE
 from portal import NAME, WIRE
 from results import Fault, Unproven
 
 NAMES = {"address": ("address/pairs-over-the-line", "address/found-again", "address/still-one-phone", "address/a-command-arrives",
                      "address/stranger-at-the-old-address", "address/false-name", "address/portal-not-restarted", "address/app-stays-open",
-                     "address/app-stays-open-network-away", "address/household-key-not-to-one-without", "address/household-key-not-to-another-home",
-                     "address/no-key-to-others"),
+                     "address/household-key-not-to-one-without", "address/household-key-not-to-another-home",
+                     "address/app-stays-open-network-away", "address/no-key-to-others"),
          "address-old": ("address-old/pairs-over-the-line", "address-old/stays-offline"),
+         "address-gap": ("address-gap/pairs-over-the-line", "address-gap/app-stays-open-network-away"),
          "address-key": ("address-key/pairs-over-the-line", "address-key/not-to-one-without", "address-key/not-to-another-home")}
 PORT = 8723
 FIRST, SECOND, THIRD, FOURTH, FALSE = (f"192.168.77.{n}" for n in (2, 22, 23, 24, 50))
@@ -55,6 +57,70 @@ def asked(raw: bytes) -> list:
             found.append((seconds + fraction / part, ".".join(map(str, frame[30:34])), first[2].decode("ascii", "replace").partition("?")[0],
                           b"\r\nauthorization:" in head or b"\r\ncookie:" in head))
     return found
+
+
+def dns(data: bytes) -> tuple:
+    """("asks" or "answers", the addresses in it) of an mDNS packet; only what the kit needs."""
+    def skip(at: int) -> int:
+        while data[at]:
+            if data[at] >= 192:
+                return at + 2
+            at += data[at] + 1
+        return at + 1
+    _, flags, questions, *more = struct.unpack_from(">HHHHHH", data)
+    at, found = 12, []
+    for _ in range(questions):
+        at = skip(at) + 4
+    for _ in range(sum(more)):
+        at = skip(at)
+        number, _, _, length = struct.unpack_from(">HHIH", data, at)
+        at += 10
+        if number == 1 and length == 4:
+            found.append(".".join(map(str, data[at:at + 4])))
+        at += length
+    return "answers" if flags & 0x8000 else "asks", tuple(sorted(set(found)))
+
+
+def names(raw: bytes) -> list:
+    """(seconds since 1970, from, "asks" or "answers", the addresses in it) of every mDNS packet about our service in a pcap file."""
+    found, at = [], 24
+    part = 1e9 if raw[:4] == b"\x4d\x3c\xb2\xa1" else 1e6
+    while at + 16 <= len(raw):
+        seconds, fraction, length, _ = struct.unpack_from("<IIII", raw, at)
+        frame, at = raw[at + 16:at + 16 + length], at + 16 + length
+        if len(frame) < 54 or frame[12:14] != b"\x08\x00" or frame[23] != 17 or b"_immortal-remote" not in frame:
+            continue
+        start = 14 + (frame[14] & 15) * 4
+        if 5353 not in struct.unpack_from(">HH", frame, start):
+            continue
+        try:
+            found.append((seconds + fraction / part, ".".join(map(str, frame[26:30])), *dns(frame[start + 8:])))
+        except (IndexError, struct.error):
+            found.append((seconds + fraction / part, ".".join(map(str, frame[26:30])), "unreadable", ()))
+    return found
+
+
+def ask_for_service(source: str = "192.168.77.1", seconds: float = 4) -> list:
+    """Asks everybody on the line for our service, from the runner. Who answers, and with which addresses."""
+    question = struct.pack(">HHHHHH", 7, 0, 1, 0, 0, 0) + b"\x10_immortal-remote\x04_tcp\x05local\0" + struct.pack(">HH", 12, 1)
+    voice, heard = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
+    try:
+        voice.bind((source, 0))
+        voice.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(source))
+        voice.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        voice.sendto(question, GROUP)
+        until = time.monotonic() + seconds
+        while (left := until - time.monotonic()) > 0:
+            voice.settimeout(left)
+            data, where = voice.recvfrom(9000)
+            heard.append((where[0], *dns(data)))
+    except (TimeoutError, IndexError, struct.error):
+        pass
+    except OSError as error:
+        heard.append(("the kit", f"cannot ask: {error}", ()))
+    finally:
+        voice.close()
+    return heard
 
 
 def announcement(name: str, address: str, port: int) -> bytes:
@@ -142,7 +208,8 @@ class AddressTest(PairTest):
     def run(self, part: str) -> None:
         self.file, self.were, self.more = Path(self.phone.out) / "line.pcap", {FIRST}, list(MORE)
         works = {"address": (self.pairs, self.found_again, self.one_phone, self.command, self.stranger, self.false_name, self.portal_runs_on,
-                             self.app_open, self.app_open_away, self.household_without, self.household_another, self.no_key),
+                             self.app_open, self.household_without, self.household_another, self.app_open_away, self.no_key),
+                 "address-gap": (self.pairs, self.app_open_away),
                  "address-old": (self.pairs, self.stays_offline),
                  "address-key": (self.pairs, lambda: self.key_only(WITHOUT), lambda: self.key_only(ANOTHER))}[part]
         try:
@@ -319,14 +386,36 @@ class AddressTest(PairTest):
         self.opened()                               # a search of its own start must not count for this one
         self.phone.connected()
         self.move(self.more.pop(0), restart=False, away=away)
-        begun, want = self.wall(), [f"http://{self.here}:{PORT}"]
+        begun, want, moments = self.wall(), [f"http://{self.here}:{PORT}"], [120.0, 360.0] if away else []
         while self.saved() != want:
+            if moments and self.wall() - begun > moments[0]:
+                self.who_speaks(f"{moments.pop(0):.0f} s after the new address", begun)
             if self.wall() - begun > OPEN:
+                self.who_speaks("at the end", begun)
                 raise Fault(f"the open app did not find the Portal within {OPEN:.0f} s: {self.saved()}")
             self.phone.pause(2)
         took = self.wall() - begun
         self.phone.connected()
         return f"found {took:.0f} s after the Portal had its new address, with the app open all the time, no PIN"
+
+    def who_speaks(self, when: str, since: float) -> None:
+        """For a Portal that is not found: who asks and who answers on the line, minute by minute, and whether both can hear it at all."""
+        print(f"-- {when}: the runner asks for the service itself and hears {ask_for_service() or 'nothing'}", flush=True)
+        minutes = {}
+        for at, source, what, where in names(self.file.read_bytes() if self.file.is_file() else b""):
+            key = (int((at - since) // 60), source, what, where)
+            minutes[key] = minutes.get(key, 0) + 1
+        for (minute, source, what, where), count in sorted(minutes.items()):
+            if minute >= -3:
+                print(f"   minute {minute}: {source} {what} {count} times{' with ' + ', '.join(where) if where else ''}", flush=True)
+        card = "$(basename $(dirname $(grep -l {} /sys/class/net/*/address)))"
+        for who, device, commands in (
+                ("Portal", self.portal.app.device, (f"ip maddr show dev {card.format(WIRE)}", "ip route show table 77", "ip rule", "ip -o addr show")),
+                ("phone", self.phone.device, ("tc -s filter show dev wlan0 egress", f"tc -s filter show dev {card.format(PHONE_WIRE)} ingress",
+                                              "ip maddr show dev wlan0", "ip -o addr show"))):
+            for command in commands:
+                told = device.shell(command, must=False)
+                print(f"   {who}: {command.partition(' $(')[0]}: {' | '.join(line.strip() for line in told.splitlines())[:1100]}", flush=True)
 
     def app_open(self) -> str:
         return self.stays_open(0)

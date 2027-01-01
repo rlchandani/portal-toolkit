@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 import address              # noqa: E402
 from address import FALSE, FIRST, FOURTH, PHONE, SECOND     # noqa: E402
 from results import Fault, Results                          # noqa: E402
-from test_connect import HEAD                               # noqa: E402
+from test_connect import HEAD, packet                       # noqa: E402
 from test_pairtest import node, screen                      # noqa: E402
 
 
@@ -40,6 +40,16 @@ class Packets(unittest.TestCase):
             segment(8, PHONE, FIRST, b"") + b"half a pack"
         self.assertEqual(address.asked(raw), [(5, FIRST, "/remote/list", True), (6, SECOND, "/remote/whereis", False)])
         self.assertNotIn("secret", str(address.asked(raw)))
+
+    def test_names(self):
+        def udp(when, source, data):
+            raw = packet(when, source, "224.0.0.251", data)
+            return raw[:50] + struct.pack(">HH", 5353, 5353) + raw[54:]
+        question = struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0) + b"\x10_immortal-remote\x04_tcp\x05local\0" + struct.pack(">HH", 12, 1)
+        raw = HEAD + udp(5, "10.0.2.16", question) + udp(6, FIRST, address.announcement("Kit room", SECOND, 8723)) + \
+            udp(7, FIRST, b"_immortal-remote") + udp(8, FIRST, b"something else")
+        self.assertEqual([n[:3] for n in address.names(raw)][:2], [(5, "10.0.2.16", "asks"), (6, FIRST, "answers")])
+        self.assertEqual(([n[3] for n in address.names(raw)][:2], len(address.names(raw))), ([(), (SECOND,)], 3))
 
     def test_announcement(self):
         text = address.announcement("Kit room", FALSE, 8723)
@@ -65,7 +75,7 @@ class Model(address.AddressTest):
         self.live, self.gave = True, []
         phone.stop.side_effect = lambda: setattr(self, "live", False)
         self.portal.has.side_effect = lambda _: {} if "deaf" in wrong else {"items": [{"text": "Plums"}]}
-        self.add_to_list = lambda _: None
+        self.add_to_list = self.who_speaks = lambda *_: None
         self.neighbour = self.settle
 
     def wall(self):
@@ -144,6 +154,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(set(outcome(part="address-old").values()), {"PASS"})
         self.assertEqual(address.FOURTH, FOURTH)
         self.assertEqual(set(outcome(part="address-key").values()), {"PASS"})
+        self.assertEqual(set(outcome(part="address-gap").values()), {"PASS"})
         self.assertEqual(list(outcome("gives-key", part="address-key").values()), ["PASS", "FAIL", "FAIL"])
 
     def test_every_fault_is_found(self):
