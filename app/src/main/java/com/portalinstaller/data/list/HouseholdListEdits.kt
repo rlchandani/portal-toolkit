@@ -31,6 +31,16 @@ internal class HouseholdListEdits(private val stamp: (ListOp, String?, String?, 
         return Edit("Added $text.", listOf(act(ListOp.ADD, id, text)), listOf(act(ListOp.REMOVE, id)))
     }
 
+    /** What found no room is added once more, all at once and with one Undo. */
+    fun addAgain(view: ListView, names: List<String>): Edit {
+        val edits = names.map { add(view, it) }.filter { it.actions.isNotEmpty() }
+        return when (edits.size) {
+            0 -> Edit(if (names.size == 1) "${names[0]} is already on the list." else "They are already on the list.")
+            1 -> edits[0]
+            else -> Edit("Added ${edits.size} things.", edits.flatMap { it.actions }, edits.flatMap { it.inverse })
+        }
+    }
+
     fun toggle(item: ListItem): Edit = if (item.done)
         Edit("Put ${item.text} back on the list.", listOf(act(ListOp.UNTICK, item.id)), listOf(act(ListOp.TICK, item.id)))
     else Edit("Ticked ${item.text}.", listOf(act(ListOp.TICK, item.id)), listOf(act(ListOp.UNTICK, item.id)))
@@ -68,7 +78,7 @@ internal class HouseholdListEdits(private val stamp: (ListOp, String?, String?, 
     fun clearDone(view: ListView): Edit? {
         if (view.done.isEmpty()) return null
         val n = view.done.size
-        return Edit("Cleared $n done item${if (n > 1) "s" else ""}.", listOf(act(ListOp.CLEAR_DONE, ids = view.done.map { it.id })),
+        return Edit("Cleared $n done item${if (n > 1) "s" else ""}.", view.done.map { it.id }.chunked(HouseholdListQueue.CLEAR_PART).map { act(ListOp.CLEAR_DONE, ids = it) },
             view.done.map { act(ListOp.RESTORE, it.id) }, view.done)
     }
 }

@@ -25,6 +25,9 @@ class HouseholdListControllerTest {
         override fun saveQueue(actions: List<PendingAction>) { queue = actions }
         override fun loadSnapshot() = snapshot
         override fun saveSnapshot(snapshot: ListSnapshot) { this.snapshot = snapshot }
+        var noRoom: NoRoom? = null
+        override fun loadNoRoom() = noRoom
+        override fun saveNoRoom(noRoom: NoRoom?) { this.noRoom = noRoom }
     }
 
     private val fa = FakeListPortal("Family Area")
@@ -77,32 +80,87 @@ class HouseholdListControllerTest {
         assertEquals("Up to date with both Portals", c.state.value.status.text)
     }
 
-    @Test fun aFullListSaysSo() = runTest {
+    @Test fun whatFoundNoRoomStaysInSightUntilItIsDismissed() = runTest {
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Eggs"); advanceUntilIdle()
         fa.refuseAdds = "full"; la.refuseAdds = "full"
         c.add("Milk"); advanceUntilIdle()
-        assertEquals("The list is full: no room for Milk. What was removed still takes up room for up to 30 days.", c.state.value.snack!!.text)
-        assertEquals("there is nothing to take back", false, c.state.value.snack!!.undoable)
+        assertEquals(NoRoom(listOf("Milk"), true, 1), c.state.value.noRoom)
+        assertNull("no longer said to be added", c.state.value.snack)
         assertEquals(listOf("Eggs"), c.state.value.view.open.map { it.text })
         assertTrue(store.queue.isEmpty())
+        c.sync(); advanceUntilIdle()
+        assertEquals(listOf("Milk"), c.state.value.noRoom!!.names)
+        assertEquals("kept on the phone", c.state.value.noRoom, store.noRoom)
+        c.dismissNoRoom(); advanceUntilIdle()
+        assertNull(c.state.value.noRoom); assertNull(store.noRoom)
+    }
+
+    @Test fun whatFoundNoRoomCanBeAddedAgainAtOnce() = runTest {
+        fa.reachable = false; la.reachable = false
+        val c = controller(); c.start(); advanceUntilIdle()
+        listOf("Lemons", "Yogurt", "Rice").forEach { c.add(it); advanceUntilIdle() }
+        fa.reachable = true; la.reachable = true; fa.refuseAdds = "full"; la.refuseAdds = "full"
+        c.onNetworkAvailable(); advanceUntilIdle()
+        assertEquals(listOf("Lemons", "Yogurt", "Rice"), c.state.value.noRoom!!.names)
+        assertNull("none of them was sent", c.state.value.snack?.takeIf { it.text.startsWith("Sent") })
+        fa.refuseAdds = null; la.refuseAdds = null
+        c.addNoRoomAgain(); advanceUntilIdle()
+        assertEquals(setOf("Lemons", "Yogurt", "Rice"), c.state.value.view.open.map { it.text }.toSet())
+        assertNull(c.state.value.noRoom)
+        assertEquals("Added 3 things.", c.state.value.snack!!.text)
     }
 
     @Test fun anOlderPortalThatOnlySaysInvalidIsNotSilentEither() = runTest {
         fa.refuseAdds = "invalid"; la.refuseAdds = "invalid"
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Milk"); advanceUntilIdle()
-        assertEquals("Couldn’t add Milk. The list may be full.", c.state.value.snack!!.text)
+        assertEquals(NoRoom(listOf("Milk"), false, 0), c.state.value.noRoom)
     }
 
-    @Test fun whatWaitedAndFoundNoRoomIsNotCalledSent() = runTest {
-        fa.reachable = false; la.reachable = false
+    @Test fun aRefusalLeavesTheUndoOfANewerChange() = runTest {
         val c = controller(); c.start(); advanceUntilIdle()
-        listOf("Lemons", "Yogurt", "Rice", "Tea").forEach { c.add(it); advanceUntilIdle() }
+        c.add("Eggs"); advanceUntilIdle()
+        fa.refuseAdds = "full"; la.refuseAdds = "full"
+        fa.whileAnswering = { c.remove(HouseholdListIds.itemId("Eggs")) }
+        c.add("Milk"); advanceUntilIdle()
+        assertEquals(listOf("Milk"), c.state.value.noRoom!!.names)
+        assertEquals("Removed Eggs.", c.state.value.snack!!.text)
+        c.undo(); advanceUntilIdle()
+        assertEquals("restore", fa.posts.last().getJSONArray("actions").getJSONObject(0).getString("op"))
+    }
+
+    @Test fun clearingInTheSameBatchCountsAsRoom() = runTest {
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Eggs"); advanceUntilIdle()
+        c.toggle(HouseholdListIds.itemId("Eggs")); advanceUntilIdle()
+        fa.reachable = false; la.reachable = false
+        c.add("Milk"); advanceUntilIdle()
+        c.clearDone(); advanceUntilIdle()
         fa.reachable = true; la.reachable = true; fa.refuseAdds = "full"; la.refuseAdds = "full"
-        c.onNetworkAvailable(); advanceUntilIdle()
-        assertEquals("The list is full: no room for Lemons, Yogurt and 2 more. What was removed still takes up room for up to 30 days.", c.state.value.snack!!.text)
-        assertTrue(store.queue.isEmpty())
+        c.sync(); advanceUntilIdle()
+        val n = c.state.value.noRoom!!
+        assertEquals("There was no room for Milk. There may be some now.", HouseholdListStatus.noRoom(n, c.state.value.view.open.size, 0))
+    }
+
+    @Test fun undoAfterClearingAWholeListBringsEverythingBack() = runTest {
+        fa.items = (1..HouseholdListStatus.LIST_MAX).map { i -> org.json.JSONObject().put("id", "h$i").put("text", "Thing $i").put("done", true)
+            .put("order", i.toDouble()).put("addedBy", "P").put("addedAt", 1L).put("updatedAt", 1L) }
+        la.reachable = false
+        val c = controller(); c.start(); advanceUntilIdle()
+        assertEquals(HouseholdListStatus.LIST_MAX, c.state.value.view.done.size)
+        c.clearDone(); advanceUntilIdle()
+        assertTrue(c.state.value.view.done.isEmpty() && fa.items.isEmpty())
+        val cleared = fa.posts.flatMap { p -> p.getJSONArray("actions").let { a -> (0 until a.length()).map(a::getJSONObject) } }
+            .filter { it.getString("op") == "clear_done" }.map { it.getJSONArray("ids").length() }
+        assertEquals("a Portal takes at most 600 at once", listOf(300, 300), cleared)
+        fa.reachable = false
+        c.undo(); advanceUntilIdle()
+        assertEquals("all are back at once, before any Portal answers", HouseholdListStatus.LIST_MAX, c.state.value.view.done.size)
+        assertEquals(HouseholdListStatus.LIST_MAX, HouseholdListQueue.decode(HouseholdListQueue.encode(store.queue)).size)
+        fa.reachable = true
+        c.sync(); advanceUntilIdle()
+        assertEquals(HouseholdListStatus.LIST_MAX, fa.items.size)
     }
 
     @Test fun duplicateAddIsCaughtLocally() = runTest {

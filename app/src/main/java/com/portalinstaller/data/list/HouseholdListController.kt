@@ -46,6 +46,7 @@ class HouseholdListController(
     private var unreached = emptyList<String>()
     private var ended = emptyList<CompanionDevice>()
     private var undo: UndoPlan? = null
+    private var noRoom: NoRoom? = null
     private var syncing = false
     private var syncAgain = false
     private var snackSeq = 0L
@@ -53,6 +54,7 @@ class HouseholdListController(
 
     fun start() = scope.launch {
         val (savedQueue, savedSnapshot) = withContext(dispatcher) { store.loadQueue() to store.loadSnapshot() }
+        noRoom = withContext(dispatcher) { store.loadNoRoom() }
         queue = savedQueue
         snapshot = savedSnapshot
         waited = savedQueue.map { it.aid }.toSet() // left over from last time: they did wait
@@ -129,18 +131,38 @@ class HouseholdListController(
         ended = outcome.ended
         val sentAfterWaiting = outcome.acked.count { it in waited && it !in outcome.refused }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
-        val refusal = refusalText(sending.filter { it.aid in outcome.refused }, outcome.refused)
-        if (refusal != null) snack(refusal, undoable = false) // it was shown as added, so this matters more than what was sent
-        else if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
+        if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
+        if (outcome.refused.isNotEmpty()) keepRefused(sending, outcome.refused)
         publish()
     }
 
-    private fun refusalText(adds: List<PendingAction>, refused: Map<String, ActionStatus>): String? {
-        val names = adds.mapNotNull { it.text }
-        if (names.isEmpty()) return null
-        if (refused.values.none { it == ActionStatus.FULL }) return HouseholdListStatus.notTaken(names)
-        val items = snapshot?.items.orEmpty()
-        return HouseholdListStatus.noRoom(names, items.size, items.count { it.done })
+    /** They were shown as added. The offer to take that back goes, but never the one for a newer change. */
+    private fun keepRefused(sending: List<PendingAction>, refused: Map<String, ActionStatus>) {
+        val names = sending.filter { it.aid in refused }.mapNotNull { it.text }
+        if (names.isEmpty()) return
+        // What the same batch cleared after the refusal is room already.
+        val firstRefused = sending.indexOfFirst { it.aid in refused }
+        val cleared = sending.drop(firstRefused).sumOf { if (it.op == ListOp.CLEAR_DONE) it.ids.size else if (it.op == ListOp.REMOVE) 1 else 0 }
+        val now = NoRoom(names, refused.values.any { it == ActionStatus.FULL }, snapshot?.items.orEmpty().size + cleared)
+        setNoRoom(noRoom?.and(now) ?: now)
+        if (undo?.cancel?.let { it.isNotEmpty() && refused.keys.containsAll(it) } == true) {
+            undo = null
+            mutable.update { it.copy(snack = null) }
+        }
+    }
+
+    private fun setNoRoom(next: NoRoom?) {
+        noRoom = next
+        scope.launch { withContext(dispatcher) { store.saveNoRoom(next) } }
+        publish()
+    }
+
+    fun dismissNoRoom() = setNoRoom(null)
+
+    fun addNoRoomAgain() {
+        val names = noRoom?.names ?: return
+        setNoRoom(null)
+        perform(edits.addAgain(currentView(), names))
     }
 
     private fun persistQueue() {
@@ -161,10 +183,11 @@ class HouseholdListController(
         mutable.update { s ->
             s.copy(loaded = loaded ?: s.loaded, view = view, pending = queue.size, syncing = syncing,
                 status = HouseholdListStatus.line(reached, unreached, queue.size, network(), ended.map { it.name }),
+                noRoom = noRoom,
                 pairAgain = if (reached.isEmpty()) ended else emptyList(),
                 usedBefore = snapshot?.usedBefore.orEmpty().filterNot { HouseholdListIds.norm(it) in open })
         }
     }
 
-    private companion object { const val MAX_GHOSTS = 100 }
+    private companion object { const val MAX_GHOSTS = HouseholdListParser.MAX_ITEMS }
 }

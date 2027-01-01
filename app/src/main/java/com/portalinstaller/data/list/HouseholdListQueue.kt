@@ -12,7 +12,10 @@ import org.json.JSONObject
 /** JSON form of the pending queue, for storage and for the /remote/list POST body. */
 object HouseholdListQueue {
     const val CHUNK = 50
-    const val MAX_QUEUE = 500
+    /** Undo of "Clear done" queues one change for each thing, so a whole list ([HouseholdListParser.MAX_ITEMS]) fits more than twice. */
+    const val MAX_QUEUE = 2_000
+    /** Things in one "Clear done": a Portal refuses more than 600 at once. */
+    const val CLEAR_PART = 300
 
     /** The contract form: an add carries its text only (the Portal derives the id from it). */
     fun wire(a: PendingAction): JSONObject = JSONObject().put("aid", a.aid).put("op", a.op.wire).put("at", a.at).apply {

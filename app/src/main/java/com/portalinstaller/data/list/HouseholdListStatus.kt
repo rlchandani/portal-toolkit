@@ -35,19 +35,24 @@ object HouseholdListStatus {
     /** Things one list can hold, ticked ones included: the Portals' own limit. */
     const val LIST_MAX = 600
 
-    /** New items found no room. [live] and [done]: things on the list now; below the limit it is the removed ones that fill it. */
-    fun noRoom(names: List<String>, live: Int, done: Int): String = "The list is full: no room for ${some(names)}. " + when {
-        live < LIST_MAX -> "What was removed still takes up room for up to 30 days."
-        done > 0 -> "“Clear done” makes room."
-        else -> "Remove something to make room."
+    /**
+     * Names everything that found no room, and what helps as the list is now. Never a promise: how much of the room removed things
+     * still take for 30 days is known to the Portals only.
+     */
+    fun noRoom(n: NoRoom, live: Int, done: Int): String {
+        val names = all(n.names)
+        return when {
+            !n.full -> "Couldn’t add $names. The list may be full."
+            live < n.listed -> "There was no room for $names. There may be some now."
+            live < LIST_MAX -> "The list is full: no room for $names. What was removed still takes up room for up to 30 days."
+            done > 0 && live - done + n.names.size <= LIST_MAX -> "The list is full: no room for $names. “Clear done” usually makes room."
+            else -> "The list is full: no room for $names. Remove something to make room."
+        }
     }
 
-    /** A Portal before Hearthpane 1.425 doesn't say why it didn't take them. */
-    fun notTaken(names: List<String>): String = "Couldn’t add ${some(names)}. The list may be full."
-
-    /** "Rice", "Rice and Tea", "Rice, Tea and 3 more". */
-    private fun some(names: List<String>): String =
-        if (names.size <= 2) names.joinToString(" and ") else "${names[0]}, ${names[1]} and ${names.size - 2} more"
+    /** "Rice", "Rice and Tea", "Rice, Tea and Milk". */
+    private fun all(names: List<String>): String =
+        if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " and " + names.last()
 
     private fun changes(n: Int) = if (n == 1) "1 change" else "$n changes"
 

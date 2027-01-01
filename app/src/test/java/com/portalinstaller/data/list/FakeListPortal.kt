@@ -23,6 +23,8 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
     var rejectWith: Int? = null
     /** What it answers to an add instead of taking it: "full" since Hearthpane 1.425, "invalid" before. */
     var refuseAdds: String? = null
+    /** Happens on the phone while this Portal is still answering. */
+    var whileAnswering: () -> Unit = {}
     private var removed = listOf<JSONObject>()
 
     private fun state(): JSONObject = JSONObject().put("ok", true).put("revision", "%012x".format(items.size + 0xabc))
@@ -40,6 +42,7 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
         if (ended) throw CompanionException(CompanionError("unauthorized", "ended", 401))
         rejectWith?.let { throw CompanionException(CompanionError("bad_actions", "bad", it)) }
         posts += body
+        whileAnswering.also { whileAnswering = {} }()
         val results = JSONArray()
         val actions = body.getJSONArray("actions")
         for (i in 0 until actions.length()) {

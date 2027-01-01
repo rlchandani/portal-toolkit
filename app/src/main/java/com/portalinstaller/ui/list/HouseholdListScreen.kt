@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
@@ -30,6 +34,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,7 +57,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.portalinstaller.data.list.HouseholdListController
 import com.portalinstaller.data.list.HouseholdListFormat
 import com.portalinstaller.data.list.HouseholdListRowText
+import com.portalinstaller.data.list.HouseholdListStatus
 import com.portalinstaller.data.list.HouseholdListUiState
+import com.portalinstaller.data.list.NoRoom
 import com.portalinstaller.data.list.StatusKind
 import com.portalinstaller.ui.common.rememberUse24Hours
 import com.portalinstaller.ui.controlcenter.pairAgainItems
@@ -79,6 +88,7 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
     var doneOpen by rememberSaveable { mutableStateOf(false) }
     val now = remember(state) { System.currentTimeMillis() }
     SnackEffect(state, controller, snackbar)
+    val drag = remember { RowDrag() }
     val rows = RowActions(controller::toggle, { sheetId = it }, controller::remove, controller::move)
     val meta = { item: com.portalinstaller.data.list.ListItem ->
         rowText.meta(item, item.id in state.view.waiting, item.id in state.dismissedNotes, now)
@@ -87,19 +97,18 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(onRefresh = controller::sync)
             PullToRefreshBox(isRefreshing = state.syncing, onRefresh = controller::sync, modifier = Modifier.weight(1f)) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { StatusLineRow(state) }
-                    statusBanner(state.status.kind)?.let { text -> item { Banner(text) } }
-                    pairAgainItems(state.pairAgain, onPairAgain)
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+                    part { StatusLineRow(state) }
+                    statusBanner(state.status.kind)?.let { text -> part { Banner(text) } }
+                    pairAgainItems(state.pairAgain, onPairAgain, Modifier.padding(bottom = ListGap))
                     val open = state.view.open; val done = state.view.done
                     when {
-                        open.isEmpty() && done.isEmpty() -> item { EmptyState("Nothing on the list", "Add something and it shows up on both Portals.") }
-                        open.isEmpty() -> item { EmptyState("Everything’s ticked off", null) }
-                        else -> item { OpenItemsCard(open, meta, rows) }
+                        open.isEmpty() && done.isEmpty() -> part { EmptyState("Nothing on the list", "Add something and it shows up on both Portals.") }
+                        open.isEmpty() -> part { EmptyState("Everything’s ticked off", null) }
+                        else -> openRows(open, meta, rows, drag)
                     }
                     if (done.isNotEmpty()) {
-                        item {
+                        part {
                             Row(Modifier.fillMaxWidth().clickable { doneOpen = !doneOpen }.padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 ListGlyph(if (doneOpen) "down" else "chevron", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
@@ -108,12 +117,13 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
                             }
                         }
                         if (doneOpen) {
-                            item { DoneItemsCard(done, meta, rows) }
-                            item { FilledTonalButton(onClick = controller::clearDone) { Text("Clear done") } }
+                            doneRows(done, meta, rows)
+                            part { FilledTonalButton(onClick = controller::clearDone) { Text("Clear done") } }
                         }
                     }
                 }
             }
+            state.noRoom?.let { NoRoomCard(it, state, controller::addNoRoomAgain, controller::dismissNoRoom) }
             ListAddBar(state.usedBefore, controller::add)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
@@ -125,6 +135,28 @@ internal fun HouseholdListContent(state: HouseholdListUiState, controller: House
             SheetActions(onRename = controller::rename, onMoveTop = { controller.moveToTop(it); close() },
                 onRemove = { controller.remove(it); close() }, onUseAlt = { controller.useAlt(it); close() },
                 onDismissNote = controller::dismissNote, onClose = close))
+    }
+}
+
+private fun LazyListScope.part(content: @Composable () -> Unit) = item { Box(Modifier.padding(bottom = ListGap)) { content() } }
+
+/** Everything that found no room, by name, above the field it was typed in, until it is added again or dismissed. Read out when it appears. */
+@Composable
+private fun NoRoomCard(noRoom: NoRoom, state: HouseholdListUiState, onAgain: () -> Unit, onDismiss: () -> Unit) {
+    val done = state.view.done.size
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(22.dp))
+        .padding(start = 18.dp, top = 18.dp, end = 10.dp, bottom = 6.dp)) {
+        // Many names scroll in here, so that the buttons and the field stay on a small screen.
+        Row(Modifier.padding(end = 8.dp).heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
+            ListGlyph("info", WaitAmber)
+            Spacer(Modifier.size(12.dp))
+            Text(HouseholdListStatus.noRoom(noRoom, state.view.open.size + done, done), style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
+            TextButton(onClick = onAgain) { Text("Add again") }
+        }
     }
 }
 

@@ -16,6 +16,8 @@ interface HouseholdListStore {
     fun saveQueue(actions: List<PendingAction>)
     fun loadSnapshot(): ListSnapshot?
     fun saveSnapshot(snapshot: ListSnapshot)
+    fun loadNoRoom(): NoRoom?
+    fun saveNoRoom(noRoom: NoRoom?)
 }
 
 /** App-private SharedPreferences; the snapshot is stored in the Portal's own JSON shape. */
@@ -29,9 +31,25 @@ class PrefsHouseholdListStore(context: Context) : HouseholdListStore {
         ?.let { runCatching { JSONObject(it) }.getOrNull() }?.let(HouseholdListParser::snapshot)
     override fun saveSnapshot(snapshot: ListSnapshot) { prefs.edit().putString(SNAPSHOT, HouseholdListSnapshotCodec.encode(snapshot).toString()).apply() }
 
+    override fun loadNoRoom(): NoRoom? = prefs.getString(NO_ROOM, null)?.let(NoRoomCodec::decode)
+    override fun saveNoRoom(noRoom: NoRoom?) { prefs.edit().putString(NO_ROOM, noRoom?.let(NoRoomCodec::encode)).commit() }
+
     private companion object {
+        const val NO_ROOM = "no_room"
         const val QUEUE = "queue"
         const val SNAPSHOT = "snapshot"
+    }
+}
+
+/** The names typed here are kept like the queue: they are on no Portal. */
+object NoRoomCodec {
+    fun encode(n: NoRoom): String = JSONObject().put("names", JSONArray(n.names)).put("full", n.full).put("listed", n.listed).toString()
+
+    fun decode(raw: String): NoRoom? {
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val rows = json.optJSONArray("names") ?: return null
+        val names = (0 until rows.length()).mapNotNull { (rows.opt(it) as? String)?.let(HouseholdListIds::cleanText) }
+        return if (names.isEmpty()) null else NoRoom(names, json.optBoolean("full"), json.optInt("listed"))
     }
 }
 

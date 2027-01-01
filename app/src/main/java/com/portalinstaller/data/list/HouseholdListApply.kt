@@ -37,7 +37,7 @@ object HouseholdListApply {
 
     private fun apply(rows: Map<String, Row>, a: PendingAction, device: String): Map<String, Row> {
         if (a.op == ListOp.ADD) return add(rows, a, device)
-        if (a.op == ListOp.CLEAR_DONE) return a.ids.fold(rows) { acc, id -> update(acc, id) { it.copy(removed = true) } }
+        if (a.op == ListOp.CLEAR_DONE) return rows + a.ids.mapNotNull { id -> rows[id]?.let { id to it.copy(removed = true) } }
         val id = a.id ?: return rows
         return update(rows, id) { row ->
             val item = row.item

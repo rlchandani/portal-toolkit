@@ -64,6 +64,17 @@ data class PendingAction(
 /** [FULL]: no room for a new item. A Portal before Hearthpane 1.425 says [INVALID] for that too. */
 enum class ActionStatus { APPLIED, DUPLICATE, MISSING, INVALID, FULL }
 
+/**
+ * New things no Portal took, by name, until the person says what to do with them. [full]: a Portal said why; older ones don't.
+ * [listed]: how many things the list held then.
+ */
+data class NoRoom(val names: List<String>, val full: Boolean, val listed: Int) {
+    fun and(later: NoRoom): NoRoom =
+        NoRoom((names + later.names).distinctBy(HouseholdListIds::norm).takeLast(MAX_NAMES), later.full || full, later.listed)
+
+    private companion object { const val MAX_NAMES = 100 }
+}
+
 /** What the phone shows: the last Portal state with the queued changes applied on top. */
 data class ListView(
     val open: List<ListItem>,

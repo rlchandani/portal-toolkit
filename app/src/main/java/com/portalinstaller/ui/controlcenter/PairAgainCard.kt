@@ -6,12 +6,14 @@
  */
 package com.portalinstaller.ui.controlcenter
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.DiscoveredPortal
 import com.portalinstaller.data.companion.PortalAddress
@@ -117,8 +119,8 @@ internal fun PairAgainCard(name: String, trouble: PortalTrouble, enabled: Boolea
 }
 
 /** On a page that no Portal can fill: one card for each Portal in [ended], instead of "Can't reach your Portals". */
-internal fun LazyListScope.pairAgainItems(ended: List<CompanionDevice>, onPairAgain: (String) -> Unit) {
+internal fun LazyListScope.pairAgainItems(ended: List<CompanionDevice>, onPairAgain: (String) -> Unit, modifier: Modifier = Modifier) {
     items(ended, key = { "pair-${it.id}" }) { device ->
-        PairAgainCard(device.name, PortalTrouble.PAIRING_ENDED) { onPairAgain(device.id) }
+        Box(modifier) { PairAgainCard(device.name, PortalTrouble.PAIRING_ENDED) { onPairAgain(device.id) } }
     }
 }

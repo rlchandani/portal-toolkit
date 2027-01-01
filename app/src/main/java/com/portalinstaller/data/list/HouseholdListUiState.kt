@@ -21,6 +21,8 @@ data class HouseholdListUiState(
     val snack: ListSnack? = null,
     /** Notes the person already acknowledged here (shown once). */
     val dismissedNotes: Set<String> = emptySet(),
+    /** Things that found no room. They stay here until they are added again or dismissed. */
+    val noRoom: NoRoom? = null,
     /** No Portal took the list, and these ended this phone's pairing. */
     val pairAgain: List<CompanionDevice> = emptyList(),
 )

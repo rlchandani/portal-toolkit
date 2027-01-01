@@ -70,7 +70,9 @@ class HouseholdListSyncTest {
     @Test fun anAddThatOnePortalTookIsNotRefused() = runTest {
         val full = FakeListPortal("Family Area").apply { refuseAdds = "full" }
         for (order in listOf(listOf(full, FakeListPortal("Living Area")), listOf(FakeListPortal("Living Area"), full))) {
-            assertTrue(HouseholdListSync.run(order, listOf(milk), "P", null).refused.isEmpty())
+            val out = HouseholdListSync.run(order, listOf(milk), "P", null)
+            assertTrue(out.refused.isEmpty())
+            assertEquals("the list that has it is shown", listOf("Milk"), out.snapshot!!.items.map { it.text })
         }
     }
 

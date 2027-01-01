@@ -56,12 +56,24 @@ class HouseholdListStatusTest {
         assertEquals("Sent 1 change to Family Area.", HouseholdListStatus.sent(1, listOf("Family Area")))
     }
 
-    @Test fun aFullListNamesWhatMakesRoom() {
+    @Test fun aFullListNamesEverythingAndWhatMakesRoom() {
         val full = HouseholdListStatus.LIST_MAX
-        assertEquals("The list is full: no room for Milk. “Clear done” makes room.", HouseholdListStatus.noRoom(listOf("Milk"), full, 3))
-        assertEquals("The list is full: no room for Milk and Tea. Remove something to make room.",
-            HouseholdListStatus.noRoom(listOf("Milk", "Tea"), full, 0))
+        fun said(live: Int, done: Int, names: List<String> = listOf("Milk"), known: Boolean = true) =
+            HouseholdListStatus.noRoom(NoRoom(names, known, full), live, done)
+        assertEquals("The list is full: no room for Milk. “Clear done” usually makes room.", said(full, 3))
+        assertEquals("The list is full: no room for Milk and Tea. Remove something to make room.", said(full, 0, listOf("Milk", "Tea")))
+        assertEquals("There was no room for Milk, Tea, Rice and Eggs. There may be some now.", said(full - 1, 0, listOf("Milk", "Tea", "Rice", "Eggs")))
+        assertEquals("one cleared thing is no place for two", "The list is full: no room for Milk and Tea. Remove something to make room.",
+            said(full, 1, listOf("Milk", "Tea")))
         assertEquals("clearing would not help here", "The list is full: no room for Milk. What was removed still takes up room for up to 30 days.",
-            HouseholdListStatus.noRoom(listOf("Milk"), full - 1, 3))
+            HouseholdListStatus.noRoom(NoRoom(listOf("Milk"), true, 20), 20, 3))
+        assertEquals("Couldn’t add Milk. The list may be full.", said(full, 3, known = false))
+    }
+
+    @Test fun whatFoundNoRoomSurvivesARestart() {
+        val n = NoRoom(listOf("Milk", "Tea"), true, 600)
+        assertEquals(n, NoRoomCodec.decode(NoRoomCodec.encode(n)))
+        assertEquals(null, NoRoomCodec.decode("nonsense"))
+        assertEquals(listOf("Milk", "Tea", "Rice"), n.and(NoRoom(listOf("milk", "Rice"), false, 10)).names)
     }
 }

@@ -54,15 +54,17 @@ data class SyncOutcome(
  */
 object HouseholdListSync {
     suspend fun run(portals: List<ListPortal>, queue: List<PendingAction>, device: String, expectedRevision: String?): SyncOutcome {
-        var snapshot: ListSnapshot? = null
+        val lists = mutableListOf<Pair<Int, ListSnapshot>>()
         val acked = HashSet<String>(); val dropped = HashSet<String>()
         val reached = mutableListOf<String>(); val unreached = mutableListOf<String>()
         val ended = mutableListOf<CompanionDevice>()
         val answers = HashMap<String, Set<ActionStatus>>()
         for (portal in portals) {
             try {
-                val last = send(portal, queue, device, expectedRevision, acked, dropped, answers) ?: portal.get()
-                if (snapshot == null) snapshot = HouseholdListParser.snapshot(last)
+                val mine = HashMap<String, ActionStatus>()
+                val last = send(portal, queue, device, expectedRevision, acked, dropped, mine) ?: portal.get()
+                mine.forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
+                HouseholdListParser.snapshot(last)?.let { lists += mine.values.count(::isRefusal) to it }
                 reached += portal.name
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -70,14 +72,17 @@ object HouseholdListSync {
                 if (PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED) ended += portal.device else unreached += portal.name
             }
         }
-        return SyncOutcome(snapshot, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
+        // One Portal may have taken what another had no room for: show the list that has the most of what was sent.
+        return SyncOutcome(lists.minByOrNull { it.first }?.second, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
     }
+
+    private fun isRefusal(status: ActionStatus) = status == ActionStatus.FULL || status == ActionStatus.INVALID
 
     private fun refused(queue: List<PendingAction>, answers: Map<String, Set<ActionStatus>>): Map<String, ActionStatus> =
         queue.filter { it.op == ListOp.ADD }.mapNotNull { add ->
             val all = answers[add.aid].orEmpty()
             when {
-                all.isEmpty() || all.any { it != ActionStatus.FULL && it != ActionStatus.INVALID } -> null
+                all.isEmpty() || all.any { !isRefusal(it) } -> null
                 ActionStatus.FULL in all -> add.aid to ActionStatus.FULL
                 else -> add.aid to ActionStatus.INVALID
             }
@@ -85,7 +90,7 @@ object HouseholdListSync {
 
     private suspend fun send(portal: ListPortal, queue: List<PendingAction>, device: String, expected: String?,
                              acked: MutableSet<String>, dropped: MutableSet<String>,
-                             answers: MutableMap<String, Set<ActionStatus>>): JSONObject? {
+                             answers: MutableMap<String, ActionStatus>): JSONObject? {
         var last: JSONObject? = null
         for (chunk in HouseholdListQueue.chunks(queue)) {
             val body = JSONObject().put("device", device).put("actions", JSONArray(chunk.map(HouseholdListQueue::wire)))
@@ -93,7 +98,7 @@ object HouseholdListSync {
             try {
                 val response = portal.post(body)
                 if (response.has("results")) acked += chunk.map { it.aid }
-                HouseholdListParser.results(response).forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
+                answers += HouseholdListParser.results(response)
                 last = response
             } catch (error: CompanionException) {
                 if (error.error.status !in REJECTED) throw error

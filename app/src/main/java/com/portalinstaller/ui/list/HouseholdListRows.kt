@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,52 +64,73 @@ internal class RowActions(
     val onMove: (id: String, beforeId: String?) -> Unit,
 )
 
-/** The open items card: swipe a row left to remove, long-press and drag to reorder. */
-@Composable
-internal fun OpenItemsCard(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions) {
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var rowHeight by remember { mutableFloatStateOf(1f) }
-    ListCard {
-        items.forEachIndexed { index, item ->
-            val dragging = draggingId == item.id
-            val drag = Modifier.pointerInput(item.id, items) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { draggingId = item.id; dragY = 0f },
-                    onDragCancel = { draggingId = null; dragY = 0f },
-                    onDragEnd = {
-                        val target = (index + (dragY / rowHeight).roundToInt()).coerceIn(0, items.lastIndex)
-                        val rest = items.filter { it.id != item.id }
-                        if (target != index) actions.onMove(item.id, rest.getOrNull(target)?.id)
-                        draggingId = null; dragY = 0f
-                    },
-                    onDrag = { change, amount -> change.consume(); dragY += amount.y },
-                )
+/** The row being dragged. One for the whole list, as rows come and go. */
+internal class RowDrag {
+    var id by mutableStateOf<String?>(null)
+    var y by mutableFloatStateOf(0f)
+    fun end() { id = null; y = 0f }
+}
+
+/**
+ * The open things as one card of lazy rows: swipe a row left to remove, long-press and drag to reorder. A ticked row gets
+ * another key under Done, so that the list doesn't jump there after it.
+ */
+internal fun LazyListScope.openRows(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions, drag: RowDrag) {
+    itemsIndexed(items, key = { _, it -> "open-${it.id}" }, contentType = { _, _ -> "row" }) { index, item ->
+        var height by remember { mutableFloatStateOf(1f) }
+        val dragging = drag.id == item.id
+        val gesture = Modifier.pointerInput(item.id, items) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { drag.id = item.id; drag.y = 0f },
+                onDragCancel = drag::end,
+                onDragEnd = {
+                    val target = (index + (drag.y / height).roundToInt()).coerceIn(0, items.lastIndex)
+                    val rest = items.filter { it.id != item.id }
+                    if (target != index) actions.onMove(item.id, rest.getOrNull(target)?.id)
+                    drag.end()
+                },
+                onDrag = { change, amount -> change.consume(); drag.y += amount.y },
+            )
+        }
+        CardRow(index, items.lastIndex, Modifier.zIndex(if (dragging) 1f else 0f)) {
+            Box(Modifier.graphicsLayer { translationY = if (dragging) drag.y else 0f }
+                .onSizeChanged { if (it.height > 0) height = it.height.toFloat() }) {
+                SwipeToRemove(item, actions) { ItemRow(item, meta(item), actions, gesture, lifted = dragging) }
             }
-            Box(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragY else 0f }
-                .onSizeChanged { if (it.height > 0) rowHeight = it.height.toFloat() }) {
-                SwipeToRemove(item, actions) { ItemRow(item, meta(item), actions, drag, lifted = dragging) }
-            }
-            if (index < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
 
-@Composable
-internal fun DoneItemsCard(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions) {
-    ListCard {
-        items.forEachIndexed { index, item ->
+internal fun LazyListScope.doneRows(items: List<ListItem>, meta: (ListItem) -> RowMeta, actions: RowActions) {
+    itemsIndexed(items, key = { _, it -> "done-${it.id}" }, contentType = { _, _ -> "row" }) { index, item ->
+        CardRow(index, items.lastIndex) {
             SwipeToRemove(item, actions) { ItemRow(item, meta(item), actions, Modifier, lifted = false) }
-            if (index < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
 
 @Composable
 internal fun ListCard(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(26.dp))
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(CardCorner))
         .padding(vertical = 4.dp)) { content() }
 }
+
+/** One row of a card whose corners are on its first and last row; the gap to what comes next is under the last one. */
+@Composable
+private fun CardRow(index: Int, last: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val top = if (index == 0) CardCorner else 0.dp
+    val bottom = if (index == last) CardCorner else 0.dp
+    Column(modifier.fillMaxWidth().padding(bottom = if (index == last) ListGap else 0.dp)
+        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(top, top, bottom, bottom))
+        .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == last) 4.dp else 0.dp)) {
+        content()
+        if (index < last) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+private val CardCorner = 26.dp
+/** Between the parts of the page. Under each part instead of a spacing of the list, which would also part the rows of a card. */
+internal val ListGap = 12.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
