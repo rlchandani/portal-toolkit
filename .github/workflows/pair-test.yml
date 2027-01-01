@@ -16,6 +16,9 @@ on:
         description: Portal launcher, a released version (1.397) or a full commit of portal-prime
         required: true
         default: '1.397'
+      second:
+        description: Two Portals of different versions (duo-...), the launcher of the second one; empty is the same as the first
+        default: ''
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
@@ -43,6 +46,7 @@ jobs:
     outputs:
       phone: ${{ steps.pick.outputs.phone }}
       launcher: ${{ steps.pick.outputs.launcher }}
+      second: ${{ steps.pick.outputs.second }}
       parts: ${{ steps.pick.outputs.parts }}
       kinds: ${{ steps.pick.outputs.kinds }}
       only: ${{ steps.pick.outputs.only }}
@@ -52,6 +56,7 @@ jobs:
         env:
           PHONE: ${{ inputs.phone || github.sha }}
           LAUNCHER: ${{ inputs.launcher }}
+          SECOND: ${{ inputs.second }}
           JOBS: ${{ inputs.jobs }}
           ONLY: ${{ inputs.only }}
           TIMES: ${{ inputs.times }}
@@ -74,6 +79,12 @@ jobs:
             LAUNCHER=$(git ls-remote https://github.com/rlchandani/portal-prime "refs/tags/hearthpane-v$LAUNCHER" "refs/tags/hearthpane-v$LAUNCHER^{}" | tail -n 1 | cut -f1)
           fi
           [[ $LAUNCHER =~ $full ]] || { echo "::error::launcher: no such release, and not a full commit"; exit 1; }
+          if [[ $SECOND =~ ^[0-9]\.[0-9]{3}$ ]]; then
+            SECOND=$(git ls-remote https://github.com/rlchandani/portal-prime "refs/tags/hearthpane-v$SECOND" "refs/tags/hearthpane-v$SECOND^{}" | tail -n 1 | cut -f1)
+          fi
+          SECOND=${SECOND:-$LAUNCHER}
+          [[ $SECOND =~ $full ]] || { echo "::error::second: no such release, and not a full commit"; exit 1; }
+          [[ $SECOND == "$LAUNCHER" || $JOBS == duo-* ]] || { echo "::error::second: only for duo-..."; exit 1; }
           case $JOBS in
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
@@ -86,13 +97,13 @@ jobs:
           case $JOBS in
             whereis | address-gap) kinds='["whereis"]' ;;
             address) kinds='["whereis","plain"]' ;;
-            duo-*) kinds='["duo"]' ;;
+            duo-*) if [ "$SECOND" = "$LAUNCHER" ]; then kinds='["duo"]'; else kinds='["duo","second"]'; fi ;;
             updates | nearby | address-key | address-token) kinds='["plain"]' ;;
             ring | ring-closed | connect) kinds='["calls"]' ;;
             *) kinds='["plain","calls"]' ;;
           esac
           echo "kinds=$kinds" >> "$GITHUB_OUTPUT"
-          printf 'phone=%s\nlauncher=%s\nparts=%s\nonly=%s\ntimes=%s\n' "$PHONE" "$LAUNCHER" "$parts" "$ONLY" "$TIMES" | tee -a "$GITHUB_OUTPUT"
+          printf 'phone=%s\nlauncher=%s\nsecond=%s\nparts=%s\nonly=%s\ntimes=%s\n' "$PHONE" "$LAUNCHER" "$SECOND" "$parts" "$ONLY" "$TIMES" | tee -a "$GITHUB_OUTPUT"
 
   # The published launcher has no x86_64 libraries, so its commit is built once more for the emulator and kept in the cache.
   launcher:
@@ -105,7 +116,7 @@ jobs:
         kind: ${{ fromJSON(needs.choose.outputs.kinds) }}
     env:
       # the patch fits only on this commit, 1.401, whatever launcher was asked for
-      COMMIT: ${{ matrix.kind == 'whereis' && 'd99e7430b311e20292ef8711ac55e85c6a72346f' || needs.choose.outputs.launcher }}
+      COMMIT: ${{ matrix.kind == 'whereis' && 'd99e7430b311e20292ef8711ac55e85c6a72346f' || matrix.kind == 'second' && needs.choose.outputs.second || needs.choose.outputs.launcher }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -115,7 +126,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: launcher
-          key: launcher-x86_64-${{ (matrix.kind == 'calls' || matrix.kind == 'duo') && 'calls-' || '' }}${{ matrix.kind == 'whereis' && hashFiles('phone/qa/pairtest/whereis-on-1401.patch') || '' }}${{ env.COMMIT }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
+          key: launcher-x86_64-${{ (matrix.kind == 'calls' || matrix.kind == 'duo' || matrix.kind == 'second') && 'calls-' || '' }}${{ matrix.kind == 'whereis' && hashFiles('phone/qa/pairtest/whereis-on-1401.patch') || '' }}${{ env.COMMIT }}-${{ hashFiles('phone/qa/pairtest/*.java') }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
@@ -135,7 +146,7 @@ jobs:
       - name: Build it for x86_64
         if: steps.kept.outputs.cache-hit != 'true'
         env:
-          CALLS: ${{ matrix.kind == 'calls' || matrix.kind == 'duo' }}
+          CALLS: ${{ matrix.kind == 'calls' || matrix.kind == 'duo' || matrix.kind == 'second' }}
           WHEREIS: ${{ matrix.kind == 'whereis' }}
         run: |
           set +o pipefail
@@ -303,11 +314,14 @@ jobs:
           (cd voice && zip -q bare.apk classes.dex)
           "$tools/zipalign" -f -p 4 voice/bare.apk voice/aligned.apk
           "$tools/apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --ks-key-alias kit --out files/launcher-duo/voice.apk voice/aligned.apk
+          [ ! -d files/launcher-second ] || cp files/launcher-duo/voice.apk files/launcher-second/
       - name: Test
         env:
           PART: ${{ matrix.part }}
           KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || (matrix.part == 'whereis' || matrix.part == 'address' || matrix.part == 'address-gap') && 'whereis' || startsWith(matrix.part, 'duo-') && 'duo' || 'plain' }}
-        run: bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
+        run: |
+          [ ! -d files/launcher-second ] || export SECOND_LAUNCHER=files/launcher-second
+          bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
       - name: Short result
         if: always()
         run: |

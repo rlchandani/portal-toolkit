@@ -105,7 +105,9 @@ def arguments():
         parser.add_argument(name, required=True)
     for name in ("--launcher", "--apks", "--out"):
         parser.add_argument(name, type=Path, required=True)
+    parser.add_argument("--second", type=Path, help="the launcher of the second Portal, if it is another one")
     given = parser.parse_args()
+    given.second = given.second or given.launcher
     if not all(serial.startswith("emulator-") for serial in (given.portal, given.phone)):
         parser.error("only emulators: this test changes settings and deletes the phone app")
     return given
@@ -116,7 +118,8 @@ def two_portals(given) -> int:
     folders = [given.out / name for name in ("launcher", "launcher-b")]
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
-    apps = [App(Device(["adb", "-s", serial]), given.launcher, folder) for serial, folder in zip((given.portal, given.phone), folders)]
+    builds = (given.launcher, given.second)
+    apps = [App(Device(["adb", "-s", serial]), build, folder) for serial, build, folder in zip((given.portal, given.phone), builds, folders)]
     results = Results([*NAMES[given.part], *LOG], given.out,
                       lambda name: ", ".join(f"{folder.name}/{app.photo(name)}" for app, folder in zip(apps, folders)))
     signal.signal(signal.SIGTERM, stop)
@@ -126,8 +129,8 @@ def two_portals(given) -> int:
             app.device.rooted()
         logs = [(portal.PACKAGE, Log(app.device, given.out / f"logcat-{folder.name}.txt")) for app, folder in zip(apps, folders)]
         rooms = duo.pair_of(*apps)
-        for room in rooms:
-            print(f"{room.name}: launcher {room.prepare(given.launcher)}, {(given.launcher / 'commit').read_text().strip()}", flush=True)
+        for room, build in zip(rooms, builds):
+            print(f"{room.name}: launcher {room.prepare(build)}, {(build / 'commit').read_text().strip()}", flush=True)
         for room, other in (rooms, rooms[::-1]):
             print(room.join(other), flush=True)
         test = next(kind for kind, names in ((listen.ListenTest, listen.NAMES), (turn.TurnTest, turn.NAMES), (doorbell.DoorbellTest, doorbell.NAMES),

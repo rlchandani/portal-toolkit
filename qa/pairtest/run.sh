@@ -119,7 +119,7 @@ case $what in
         if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; else start phone 34 5556 1080 2400 420 3072 3; fi
         up 5554 5556
         PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \
-            --launcher "$launcher" --apks "$apks" --out "$OUT"
+            --launcher "$launcher" --second "${SECOND_LAUNCHER:-$launcher}" --apks "$apks" --out "$OUT"
         ;;
     one)
         api=$1 OUT=$2
