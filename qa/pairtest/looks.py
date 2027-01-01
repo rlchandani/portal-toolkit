@@ -5,6 +5,7 @@
 
 """Pictures of a connected video call in every size: with the camera on and off, while somebody is added, and a drop-in from a room with a
 long name. That all buttons are there, whole, and no word lies over another is measured; whether a word is cut with “…” is for the eye."""
+from device import SCREENS
 from longer import LongerTest
 from results import Fault, Unproven
 
@@ -13,7 +14,15 @@ ADDS = (("plus", 1.0), ("small", 1.0))
 ROOMS = {20: "Kit room of 20 chars", 28: "Kit room of twenty-eight, so"}
 NAMES = {"duo-looks": (*(f"duo-looks/call-{size}-{scale}" for size, scale in CALLS), *(f"duo-looks/add-{size}-{scale}" for size, scale in ADDS),
                        *(f"duo-looks/drop-in-from-{length}" for length in ROOMS))}
-WORDS = ("Mute", "Unmute", "Camera off", "Camera on", "Auto frame", "To phone", "Volume", "Add person", "End")      # under the buttons
+WORDS = ("Mute", "Unmute", "Camera off", "Camera on", "Auto frame", "To phone", "Volume", "Add person", "End",       # under the buttons
+         "Nobody can see you")                          # in the own picture, above its label
+GAP = 4                                                 # dp between two words side by side, else they read as one
+
+
+def close(one, other, gap: float) -> bool:
+    """In one line with less than `gap` between them, or one over the other."""
+    return (min(one.bottom, other.bottom) - max(one.top, other.top) > 2 and
+            max(one.left, other.left) - min(one.right, other.right) < gap)
 
 
 class LooksTest(LongerTest):
@@ -50,8 +59,9 @@ class LooksTest(LongerTest):
         words = [n for n in self.screen(self.b).nodes if n.text in WORDS and not n.box.empty]
         if len(words) < 5:
             raise Unproven(f"{where}: only {[n.text for n in words]} can be measured")
-        if over := [(a.text, b.text) for i, a in enumerate(words) for b in words[i + 1:] if a.text != b.text and a.box.overlap(b.box, 0)]:
-            raise Fault(f"{where}: one word lies over the other: {over} [launcher-b/{self.b.app.photo(where)}]")
+        gap = GAP * SCREENS[self.b.app.size][2] / 160
+        if near := [(a.text, b.text) for i, a in enumerate(words) for b in words[i + 1:] if a.text != b.text and close(a.box, b.box, gap)]:
+            raise Fault(f"{where}: one word lies over the other, or less than {GAP} dp beside it: {near} [launcher-b/{self.b.app.photo(where)}]")
         if out := [n.text for n in words if not n.box.inside(self.b.app.display)]:
             raise Fault(f"{where}: not whole on the screen: {out} [launcher-b/{self.b.app.photo(where)}]")
         return f"{len(words)} words apart"

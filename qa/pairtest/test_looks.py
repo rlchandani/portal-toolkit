@@ -70,7 +70,7 @@ class Model(looks.LooksTest):
         rows = ""
         for i, word in enumerate(words):
             left = 20 + i * 140
-            wide = 160 if self.wrong == "touch" and self.b.app.scale == 1.3 and word.startswith("Camera") else 110
+            wide = {"touch": 160, "nearly": 138}.get(self.wrong, 110) if self.b.app.scale == 1.3 and word.startswith("Camera") else 110
             rows += (f'<node text="" content-desc="{word}" class="x" clickable="true" enabled="true" bounds="[{left},600][{left + 90},690]"/>'
                      f'<node text="{word}" content-desc="" class="x" clickable="false" enabled="true" bounds="[{left},700][{left + wide},730]"/>')
         if self.adding:
@@ -90,7 +90,7 @@ class Looks(unittest.TestCase):
 
     def test_all(self):
         self.assertEqual([len(name) for name in looks.ROOMS.values()], list(looks.ROOMS))
-        for wrong, seen in (("", "PPPPPPPPPPP"), ("touch", "PPFPPFPPPPP"), ("no end", "FFFFFFFPPFF"), ("no list", "PPPPPPPNNPP")):
+        for wrong, seen in (("", "PPPPPPPPPPP"), ("touch", "PPFPPFPPPPP"), ("nearly", "PPFPPFPPPPP"), ("no end", "FFFFFFFPPFF"), ("no list", "PPPPPPPNNPP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, self.said)
         self.assertEqual(self.long, 28)
