@@ -21,7 +21,7 @@ from screen import Box, Screen
 PACKAGE = "com.immortal.launcher.debug"
 CODE = "com.immortal.launcher"          # the classes keep this name in a debug build
 TMP = "/data/local/tmp"
-SCREENS = {"plus": (2160, 1440, 180)}        # width, height, density: a Portal+; phone.py adds the phone
+SCREENS = {"plus": (2160, 1440, 180), "small": (1280, 800, 160), "upright": (800, 1280, 160)}     # width, height, density: a Portal+, the small Portal both ways; phone.py adds the phone
 SLOW = float(os.environ.get("PAIRTEST_SLOW", "1"))        # every wait is this much longer on a slow machine
 
 

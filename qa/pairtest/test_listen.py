@@ -122,21 +122,25 @@ class Model(listen.ListenTest):
 
 
 class Stop(unittest.TestCase):
-    def outcome(self, **delays):
+    def outcome(self, part="duo-stop", **delays):
         """The tap closes the microphone after `stop` seconds; the listener's own page follows if `told`."""
-        names = list(listen.NAMES["duo-stop"])
+        names = list(listen.NAMES[part])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             results = Results(names, Path(folder), lambda _: "x.png")
             test = Model(results, Path(folder), **delays)
             app = test.b.app
-            app.size, app.display = "plus", Box(0, 0, 200, 80)
+            app.size, app.scale, app.display = "plus", 1.0, Box(0, 0, 200, 80)
+
+            def set_size(size, scale):
+                app.size, app.scale = size, scale
+            app.set_size.side_effect = set_size
             app.device.binary.return_value = button(delays.get("width", 120), delays.get("word", 50))[0]
             app.device.shell.side_effect = lambda command, **_: test.goes("stop") if command.startswith("input tap") else ""
             app.look.return_value.texts = ["Kit room stopped sharing"]
             if not delays.get("told", True):
                 app.wait.side_effect = Fault("did not come")
             test.helper = lambda _: None
-            test.run("duo-stop")
+            test.run(part)
             return [results.found[name][0] for name in names]
 
     def test_all(self):
@@ -146,6 +150,11 @@ class Stop(unittest.TestCase):
         self.assertEqual(self.outcome(no_button=1), ["PASS", "FAIL", "FAIL"])
         self.assertEqual(self.outcome(stop=1e9), ["PASS", "PASS", "FAIL"])
         self.assertEqual(self.outcome(told=False), ["PASS", "PASS", "FAIL"])
+
+    def test_sizes(self):
+        self.assertEqual(len(listen.LONG), 40)
+        self.assertEqual(self.outcome("duo-stop-sizes"), ["PASS"] * 14)
+        self.assertEqual(self.outcome("duo-stop-sizes", width=21, word=0), ["PASS"] + ["FAIL"] * 13)
 
 
 def outcome(**delays):

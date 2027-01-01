@@ -15,7 +15,11 @@ from results import Fault, Unproven
 
 NAMES = {"duo-listen": ("duo-listen/allowed", "duo-listen/left-by-home", "duo-listen/left-by-another-tool", "duo-listen/left-by-the-frame",
                         "duo-listen/line-cut-and-left", "duo-listen/short-cut"),
-         "duo-stop": ("duo-stop/allowed", "duo-stop/shows-its-word", "duo-stop/works")}
+         "duo-stop": ("duo-stop/allowed", "duo-stop/shows-its-word", "duo-stop/works"),
+         "duo-stop-sizes": ("duo-stop-sizes/allowed", *(f"duo-stop-sizes/{size}-{scale}-{name}" for name in ("short", "long")
+                                                        for size in ("plus", "small", "upright") for scale in (1.0, 1.3)),
+                            "duo-stop-sizes/after-ten-minutes")}
+LONG = "Kit room with forty letters in its name."     # 40
 SOON = 5.0                  # somebody left: a second or two
 CUT = 85.0                  # nobody can say goodbye any more: the room must find out by itself, but not at every short gap
 WIDE = 48                   # dp: what a finger needs
@@ -67,7 +71,7 @@ def ink(raw: bytes, box, screen, edge: int) -> int:
 
 class ListenTest(DuoTest):
     def run(self, part: str) -> None:
-        works = (self.allowed, self.word, self.stop) if part == "duo-stop" else (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
+        works = (self.allowed, self.word, self.stop) if part == "duo-stop" else self.sizes(NAMES[part]) if part == "duo-stop-sizes" else (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
                  lambda: self.leaves("the photo frame", self.frame), self.cut, self.short)
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
@@ -112,7 +116,10 @@ class ListenTest(DuoTest):
         a, b = self.a.app, self.b.app
         b.home()
         a.home("tools")
-        a.press("Intercom")
+        # Tools comes back with the tool that was open last, and that one cannot be pressed in the list
+        a.wait("Intercom, or its button", lambda s: self.row(s, "Listen") or a.button(s, "Intercom"), 10)
+        if not self.row(a.look(), "Listen"):
+            a.press("Intercom")
         a.wait(f"{self.b.name} on the Intercom page", lambda s: self.row(s, "Listen"), 20)
         a.tap(self.row(a.look(), "Listen"))
         b.wait(f"“{self.a.name} wants to listen in”", lambda s: s.has(f"{self.a.name} wants to listen in"), 15, fault=True)
@@ -156,7 +163,7 @@ class ListenTest(DuoTest):
         self.a.app.pause(10)
         if not self.microphone(self.b):
             raise Fault("the listening ended by itself within 15 s")
-        self.results.note("LOOK", "duo-listen/allowed" if "duo-listen/allowed" in self.results.plan else "duo-stop/allowed", f"launcher/{self.a.app.photo('listens')}, launcher-b/{self.b.app.photo('is listened to')}")
+        self.results.note("LOOK", next(name for name in self.results.plan if name.endswith("/allowed")), f"launcher/{self.a.app.photo('listens')}, launcher-b/{self.b.app.photo('is listened to')}")
         return f"{self.b.name} records and shows its banner. Before: {idle}. Now: {self.told(self.b)}"
 
     def closes(self, how: str, within: float, whose: str = None) -> str:
@@ -194,8 +201,37 @@ class ListenTest(DuoTest):
             raise Unproven(f"no banner: {self.told(self.b)}")
         self.a.app.pause(2)
 
+    def sizes(self, names: tuple) -> tuple:
+        def at(size: str, scale: float, name: str):
+            def work() -> str:
+                if name != self.a.name:
+                    self.a.name = name
+                    self.a.app.stop()
+                    self.a.app.write_prefs("fleet_agent", {"enabled": True, "token": self.a.fleet.token, "name": name})
+                if (self.b.app.size, self.b.app.scale) != (size, scale):
+                    self.b.app.set_size(size, scale)
+                return self.word()
+            return work
+        cases = [name.partition("/")[2].split("-") for name in names[1:-1]]
+        return (self.allowed, *(at(size, float(scale), LONG if name == "long" else self.a.name) for size, scale, name in cases), self.late)
+
+    def late(self) -> str:
+        """The time in the banner gets longer at 10:00: the room's clock is put on by ten minutes."""
+        self.b.app.set_size("plus", 1.0)
+        self.begin()
+        shell = self.b.app.device.shell
+        shell("date @$(($(date +%s) + 600))")
+        try:
+            self.a.app.pause(3)
+            return self.measure()
+        finally:
+            shell("date @$(($(date +%s) - 600))")
+
     def word(self) -> str:
         self.begin()
+        return self.measure()
+
+    def measure(self) -> str:
         app, box = self.b.app, self.stop_button()
         picture = f"launcher-b/{app.photo('stop button')}"
         if not box:
