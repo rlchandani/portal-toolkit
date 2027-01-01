@@ -135,6 +135,12 @@ class MuteTest(LongerTest):
     def run(self, part: str) -> None:
         works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
                  lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.stuck_mute, self.stuck_hang_up)
+        for room in (self.a, self.b):                   # two big screens, a camera and a call are too much for one machine
+            room.app.stop()
+            room.app.set_size("small", 1.0)
+            room.app.write_prefs("hearthpane_calling", {"quality": "save"})
+            room.app.home()
+            room.fleet.connect()
         self.hear()
         self.sound = self.sound or Sound(*PORTS)
         try:
@@ -187,13 +193,33 @@ class MuteTest(LongerTest):
     def seen(self, name: str) -> str:
         return f"launcher/{self.a.app.photo(name)}, launcher-b/{self.b.app.photo(name)}"
 
+    def silence(self) -> None:
+        """What was said before is over in the other room too."""
+        self.sound.speaks = False
+        begun = self.clock()
+        if not self.until(lambda: self.clock() - begun > 1 and not self.loud(self.clock() - 1), 8):
+            raise Unproven(f"nobody speaks, and {self.b.name} is not silent: {self.loudest(self.clock() - 1):.0f}")
+
+    def attached(self) -> bool:
+        """The emulator's microphone has to be taken anew whenever the Portal has begun to record. Whether A is heard then."""
+        self.sound.speaks = True
+        for _ in range(4):
+            self.sound.anew(True)
+            self.a.app.pause(1.5)
+            if self.comes(self.clock(), 6) is not None:
+                return True
+        return False
+
     def measure_way(self) -> None:
         """From a silence on: how long the first sound needs."""
-        self.sound.speaks = False
-        self.a.app.pause(1.5)
-        if self.loud(self.clock() - 0.5):
-            raise Unproven(f"nobody speaks, and {self.b.name} is not silent: {self.loudest(self.clock() - 0.5):.0f}")
-        self.way = self.must_be_heard("after a silence")
+        if not self.attached():
+            raise Unproven(f"{self.a.name}'s microphone cannot be reached: {self.states()}; {told(self.sizes(1))}; {self.sound.troubles[-3:]}")
+        self.silence()
+        self.sound.speaks, begun = True, self.clock()
+        first = self.comes(begun, 8)
+        if first is None:
+            raise Unproven(f"{self.a.name} was heard, and is not any more: {self.states()}")
+        self.way = first - begun
         self.a.app.pause(1)
 
     def silent_after(self, when: str, moment: float) -> float:
@@ -217,26 +243,13 @@ class MuteTest(LongerTest):
         self.begins()
         self.answered(self.a, self.b)
         self.a.app.pause(2)
-        self.sound.speaks, tried = True, []
-        for real in (None, True, False, True):          # the microphone may have to be taken while the Portal records
-            if real is not None:
-                self.sound.anew(real)
-                self.a.app.pause(2)
-            came = self.comes(self.clock(), 8)
-            line = self.sizes(1)
-            tried.append(f"{real}: {'heard' if came else 'nothing'}, loudest {self.loudest(self.clock() - 3):.0f}, {told(line)}")
-            if came:
-                break
-        else:
-            raise Unproven(f"no sound comes from {self.a.name}'s microphone to {self.b.name}'s loudspeaker: {tried}; "
-                           f"{len(self.sound.since(0))} steps came; {self.sound.troubles[-3:]}")
         self.measure_way()
         begun = self.clock()
         self.a.app.pause(5)
         part = len(self.loud(begun)) / max(1, len(self.sound.since(begun)))
         if part < 0.2:
             raise Unproven(f"speech is heard in {part:.0%} of the time only")
-        return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks; {tried}"
+        return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks"
 
     def mute_and_back(self) -> str:
         self.begins()
@@ -256,8 +269,10 @@ class MuteTest(LongerTest):
         self.a.tell("hangup")
         self.until(lambda: not self.b.phase(), 5)
         told = self.answered(self.a, self.b)
-        came = self.must_be_heard("in the second call", seconds=8)
-        return f"{'muted, ' if muted else ''}hung up and called again ({told}): heard after {came:.1f} s"
+        when = f"in the second call{', after hanging up while muted' if muted else ''}"
+        if not self.attached():
+            raise Fault(f"{when}: {self.a.name} speaks and is not heard in {self.b.name}; {self.states()} [{self.seen(when)}]")
+        return f"{'muted, ' if muted else ''}hung up and called again ({told}): heard"
 
     def while_it_rings(self) -> str:
         """B calls A; A is muted while it rings, and then answers."""
@@ -268,15 +283,28 @@ class MuteTest(LongerTest):
         self.mic(False)
         self.a.accept()
         self.live()
-        return self.stays_silent("muted while it rang, then answered")
+        self.a.app.pause(2)
+        self.sound.anew(True)
+        self.a.app.pause(1.5)
+        return self.stays_silent("muted while it rang, then answered", attached=False)
 
-    def stays_silent(self, when: str) -> str:
+    def stays_silent(self, when: str, attached: bool = True) -> str:
         if self.a.calling().get("call", {}).get("micOn") is not False:
             raise Fault(f"{when}: {self.a.name} is not muted any more: {self.states()} [{self.seen(when)}]")
         self.sound.speaks = True
-        self.way = 0.0
-        self.silent_after(when, self.clock())
-        back = self.must_be_heard(f"{when}; Mute is taken back", self.mic(True))
+        if attached:
+            self.silent_after(when, self.clock())
+        else:                                           # the way is not measured yet
+            self.a.app.pause(2 * LIMIT + STILL)
+            if self.loud(self.clock() - STILL):
+                raise Fault(f"{when}: {self.a.name} is heard in {self.b.name}; {self.states()} [{self.seen(when)}]")
+        taken = self.mic(True)
+        first = self.comes(taken, 8)
+        if first is None:
+            if attached or not self.attached():
+                raise Fault(f"{when}, and Mute is taken back: {self.a.name} is not heard in {self.b.name}; {self.states()} [{self.seen(when)}]")
+            raise Unproven(f"{when}: silent, but the microphone was not reached before Mute was taken back, so this says nothing")
+        back = first - taken
         return f"{when}: silent, and heard {back:.1f} s after Mute is taken back"
 
     def video(self) -> None:
@@ -380,4 +408,4 @@ class MuteTest(LongerTest):
         return words
 
     def log(self) -> str:
-        return self.a.app.device.shell("logcat -d -b main -v epoch -s HearthpaneCallMedia KitMute", must=False, seconds=60)
+        return self.a.app.device.shell("logcat -d -b main -v epoch -t 6000 -s HearthpaneCallMedia KitMute", must=False, seconds=60)

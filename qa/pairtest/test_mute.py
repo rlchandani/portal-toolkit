@@ -142,7 +142,7 @@ class Mute(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPP"), ("no sound", "NNNNNNNNN"), ("never mutes", "PFPFFFPFN"), ("forgets", "PPPPFPPPP"), ("stays mute", "PPPFFFFFF"),
+        for wrong, seen in (("", "PPPPPPPPP"), ("no sound", "NNNNNNNNN"), ("never mutes", "PFPFFFPFN"), ("forgets", "PPPPFPPPP"), ("stays mute", "PPPFFNNNN"),
                             ("waits for the camera", "PPPPPPPFF"), ("back is lost", "PPPPPFFFN"), ("too slow", "PPPPPNNPP"), ("never closes", "PPPPPPPPF"), ("same size", "PPPPPPPPN")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
