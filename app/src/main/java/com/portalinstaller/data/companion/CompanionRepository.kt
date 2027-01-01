@@ -8,6 +8,8 @@ package com.portalinstaller.data.companion
 
 import android.content.Context
 import android.net.Uri
+import com.portalinstaller.share.PhoneNetwork
+import com.portalinstaller.share.ShareHub
 import java.util.UUID
 import java.util.ArrayDeque
 import java.security.MessageDigest
@@ -54,6 +56,8 @@ class CompanionRepository(
     private val troubles: PortalTroubleBoard = PortalTroubleBoard(),
     /** Portals that didn't copy photos from each other lately. */
     sharingMemory: SharingMemory = SharingMemory(),
+    /** Looks for Portals that have a new address; null disables it (tests, previews). */
+    private val finder: PortalFinder? = null,
 ) {
     private val mutableState = MutableStateFlow(ControlCenterState())
     val state: StateFlow<ControlCenterState> = mutableState.asStateFlow()
@@ -84,6 +88,11 @@ class CompanionRepository(
     private data class CachedImage(val bytes: ByteArray, val savedAt: Long)
     private val imageCache = LinkedHashMap<ImageKey, CachedImage>(64, 0.75f, true)
     private var imageCacheBytes = 0L
+    /** Portals this phone failed to use since the last search, and those the last search was about. */
+    private val unreachable = mutableSetOf<String>()
+    private var searchedFor = emptySet<String>()
+    private var searchedAt: Long? = null
+    private var searchJob: Job? = null
 
     val ready: Job = scope.launch {
         try {
@@ -91,6 +100,7 @@ class CompanionRepository(
             synchronized(lock) { sessions = saved }
             provisionHousehold(saved)
             restoreActivePortal(saved)
+            if (saved.isNotEmpty()) lookForMovedPortals()
             mutableState.update { it.copy(devices = saved.map { session -> session.device }) }
             try {
                 val selectedIds = withContext(io) { store.loadSelectedIds() }
@@ -842,6 +852,8 @@ class CompanionRepository(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             update(selected) { it.copy(error = errorOf(error), lastResult = null, connection = failureConnection(error, it.connection)) }
+            if (owns(selected) && state.value.connection in setOf(CompanionConnection.OFFLINE, CompanionConnection.UNAUTHORIZED))
+                lookForMovedPortals(selected.session.device.id)
         } finally {
             synchronized(lock) {
                 if (owns(selected) && showBusy) {
@@ -850,6 +862,53 @@ class CompanionRepository(
                 }
             }
         }
+    }
+
+    /** One search at a time; again at once only for a Portal the last one wasn't about, else after [SEARCH_AGAIN_MS]. */
+    private fun lookForMovedPortals(failed: String? = null) {
+        val finder = finder ?: return
+        val job = synchronized(lock) {
+            if (failed != null) unreachable += failed
+            val recent = searchedAt?.let { clock() - it in 0 until SEARCH_AGAIN_MS } == true
+            if (searchJob?.isActive == true || recent && searchedFor.containsAll(unreachable)) return
+            scope.launch(start = CoroutineStart.LAZY) { search(finder) }.also { searchJob = it }
+        }
+        job.start()
+    }
+
+    private suspend fun search(finder: PortalFinder) {
+        do {
+            val (saved, failed) = synchronized(lock) { sessions to unreachable.toSet().also { unreachable.clear() } }
+            val moved: Map<String, String>? = try { finder.find(saved, failed) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { android.util.Log.w(ACTIVE_TAG, "looking for moved Portals failed", error); emptyMap() }
+            if (moved == null) return // not on Wi-Fi: the next failure tries again
+            synchronized(lock) { searchedFor = failed + moved.keys; searchedAt = clock() }
+            if (moved.isNotEmpty()) move(saved, moved)
+        } while (synchronized(lock) { !searchedFor.containsAll(unreachable) })
+    }
+
+    /** All in one write, so that two Portals that changed places never share an address. */
+    private suspend fun move(asked: List<CompanionSession>, moved: Map<String, String>) {
+        val changed = persistenceMutex.withLock {
+            val old = synchronized(lock) { sessions }
+            val targets = old.filter { now -> now.device.id in moved && asked.any {
+                // Paired again or removed meanwhile: what the search found isn't about this pairing.
+                it.device.id == now.device.id && it.token == now.token && it.device.endpoint == now.device.endpoint
+            } }
+            val candidate = old.map { session -> if (session !in targets) session
+                else CompanionSession(session.device.copy(endpoint = moved.getValue(session.device.id)), session.token) }
+            if (targets.isEmpty()) return
+            try { withContext(io + NonCancellable) { store.save(candidate) } }
+            catch (error: Exception) { android.util.Log.w(ACTIVE_TAG, "a new Portal address could not be saved", error); return }
+            synchronized(lock) { sessions = candidate }
+            mutableState.update { it.copy(devices = candidate.map { saved -> saved.device }) }
+            targets.map { it.device.id }.toSet()
+        }
+        // It was asked at an address that isn't its own any more.
+        changed.filter { moved[it] != PortalAddress.UNKNOWN }.forEach { troubles.answered(it) }
+        val open = synchronized(lock) { current?.device?.id }
+        if (open != null && open in changed) selectDevice(open)
     }
 
     private suspend fun refreshTicket(selected: Ticket) {
@@ -1021,10 +1080,14 @@ class CompanionRepository(
     companion object {
         private const val HOUSEHOLD_TAG = "PortalHousehold"
         private const val ACTIVE_TAG = "PortalActive"
+        private const val SEARCH_AGAIN_MS = 5 * 60_000L
 
         fun create(context: Context): CompanionRepository = CompanionRepository(CompanionClient(), FileCompanionSessionStore.create(context),
             discovery = NsdCompanionDiscovery(context.applicationContext), preloadManagement = false,
             household = PrefsHouseholdKeySource(context), pairLabel = android.os.Build.MODEL,
-            troubles = PortalTroubleBoard.shared, sharingMemory = SharingMemory.get(context))
+            troubles = PortalTroubleBoard.shared, sharingMemory = SharingMemory.get(context),
+            // Its own browser: the pairing dialog's may be running.
+            finder = PortalFinder(CompanionClient(), NsdCompanionDiscovery(context.applicationContext),
+                onWifi = { ShareHub.currentNetwork(context.applicationContext) == PhoneNetwork.WIFI }))
     }
 }

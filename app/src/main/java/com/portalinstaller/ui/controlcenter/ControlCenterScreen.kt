@@ -95,6 +95,7 @@ import com.portalinstaller.data.companion.CompanionPlayback
 import com.portalinstaller.data.companion.CompanionConnection
 import com.portalinstaller.data.companion.ControlCenterState
 import com.portalinstaller.data.companion.PortalTrouble
+import com.portalinstaller.data.companion.PortalAddress
 import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.data.companion.SettingsDomain
 import com.portalinstaller.data.companion.CompanionTargets
@@ -149,7 +150,7 @@ fun ControlCenterScreen() {
     var pairAddress by rememberSaveable { mutableStateOf("") }
     val troubles by PortalTroubleBoard.shared.state.collectAsStateWithLifecycle()
     val pairAgain: (String?) -> Unit = { id ->
-        pairAddress = state.devices.firstOrNull { it.id == id }?.endpoint.orEmpty()
+        pairAddress = state.devices.firstOrNull { it.id == id }?.endpoint?.let(PortalAddress::shown).orEmpty()
         pairingAgain = true
         pairDialog = true
     }
@@ -525,7 +526,7 @@ fun ControlCenterScreen() {
                                         Text("Enable Phone remote in Hearthpane, then use the address and six-digit PIN shown on your Portal.")
                                         Button(onClick = addPortal) { Text("Add a Portal") }
                                         state.devices.forEach { saved ->
-                                            ActionRow(saved.name, saved.endpoint, "home") { vm.selectDevice(saved.id) }
+                                            ActionRow(saved.name, PortalAddress.shown(saved.endpoint) ?: "New address not found yet", "home") { vm.selectDevice(saved.id) }
                                         }
                                     }
                                 } else {

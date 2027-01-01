@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import com.portalinstaller.data.companion.PortalAddress
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,7 +20,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class OkHttpCallHttp(
     private val base: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS)
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build(),
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .dns(PortalAddress.GuardedDns).build(),
 ) : CallHttp {
     override suspend fun post(url: String, token: String, householdHeader: String, body: String, timeoutMs: Long): CallHttpResponse =
         withContext(Dispatchers.IO) {

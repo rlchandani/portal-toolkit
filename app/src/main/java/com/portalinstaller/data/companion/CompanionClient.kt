@@ -52,7 +52,7 @@ class OkHttpCompanionTransport(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build(),
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).dns(PortalAddress.GuardedDns).build(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : CompanionTransport {
     override suspend fun execute(request: CompanionRequest): CompanionResponse = withContext(io) {
@@ -121,6 +121,21 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
         val result = request(endpoint, null, "pair", body)
         if (result.optString("token").isBlank()) throw CompanionException(CompanionError("missing_token", "Portal did not return a pairing session."))
         return result
+    }
+
+    /** Is [session]'s Portal at [endpoint]? Nothing of the pairing is sent, only a proof that it exists. */
+    internal suspend fun asksWhereabouts(session: CompanionSession, endpoint: String): AddressAnswer {
+        val address = PortalAddress.lan(endpoint) ?: return AddressAnswer.REFUSED
+        val nonce = PortalAddressProof.newNonce()
+        val body = JSONObject().put("n", nonce).put("ask", PortalAddressProof.ask(session.token, nonce, address.host, address.port))
+        val response = try {
+            transport.execute(CompanionRequest("POST", "http://${address.host}:${address.port}/remote/${PortalAddressProof.ROUTE}",
+                body = body.toString(), maxResponseBytes = PortalAddressProof.MAX_ANSWER_BYTES))
+        } catch (_: IOException) { return AddressAnswer.SILENT }
+        val answer = runCatching { JSONObject(response.body) }.getOrNull()
+        val right = response.status == 200 && answer != null &&
+            PortalAddressProof.isRight(answer, session.token, nonce, address.host, address.port, session.device.id)
+        return if (right) AddressAnswer.PROVEN else AddressAnswer.REFUSED
     }
 
     suspend fun get(session: CompanionSession, route: String): JSONObject = request(session.device.endpoint, session.token, route)

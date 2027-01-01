@@ -37,6 +37,9 @@ across restarts. Viewing another Portal does not change those destinations.
 See [multi-Portal controls](companion-multi-portal-2026-10-09.md) for scope, retries and cancellation.
 With exactly one saved Portal, the phone reconnects automatically on startup.
 
+A Portal that gets a new address from the router is found again by its name, without a
+PIN, when the app is opened on the home Wi-Fi. Both sides prove the pairing first; the
+token is not sent to an address that hasn't. An older Hearthpane needs the PIN.
 Local addresses default to port 8723. Existing private HTTPS endpoints and VPN
 addresses may be entered explicitly. This app does not create an Internet relay.
 
