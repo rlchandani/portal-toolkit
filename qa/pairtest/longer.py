@@ -100,6 +100,8 @@ class LongerTest(BusyTest):
         where = "during a drop-in"
         seen = self.until(lambda: (words := self.shown()) and TIMER in " ".join(words) and words, 6) or self.shown()
         picture = f"launcher-b/{self.b.app.photo('timer in a drop-in')}"
+        if self.covered():
+            raise Fault(f"{where} a timer ends, and a card lies over the whole page: {seen[:10]} [{picture}]")
         gone = [b for b in ("End", "Drop-in from") if not any(b in w for w in seen)]
         if gone:
             raise Fault(f"{where} a timer ends, and {gone} cannot be reached: {seen[:10]} [{picture}]")
@@ -181,7 +183,7 @@ class LongerTest(BusyTest):
         screen = self.screen(self.b)
         picture = f"launcher-b/{self.b.app.photo(where)}"
         self.results.note("LOOK", next(n for n in self.results.plan if n.endswith(where)), f"every word, button and picture whole? {picture}")
-        if self.card(screen.texts):
+        if self.card(screen.texts) or self.covered():
             raise Fault(f"{where}: the card for the door lies over the page [{picture}]")
         if missing := [label for label in labels if not screen.buttons("", matches=lambda text: text.startswith(label))]:
             raise Fault(f"{where}: {missing} cannot be reached: {screen.texts[:16]} [{picture}]")

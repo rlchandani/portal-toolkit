@@ -78,6 +78,13 @@ def ink(raw: bytes, box, screen, edge: int) -> int:
     return dark[-1] - dark[0] + 1 if dark else 0
 
 
+def covers(dump: str) -> bool:
+    """Whether a window of the launcher lies over everything and fills the screen. It catches every touch, also where the page shines
+    through; and the page under it can still be among what is told of the screen."""
+    return any(PACKAGE in block and re.search(r"\bty=(ACCESSIBILITY_OVERLAY|2032)\b", block) and "(fillxfill)" in block and "mHasSurface=true" in block
+               for block in re.split(r"(?m)^\s*Window #\d+ ", dump)[1:])
+
+
 class ListenTest(DuoTest):
     def run(self, part: str) -> None:
         works = (self.allowed, self.word, self.stop) if part == "duo-stop" else self.sizes(NAMES[part]) if part == "duo-stop-sizes" else (self.allowed, lambda: self.leaves("the Home button", self.home_button), lambda: self.leaves("another tool", self.other_tool),
@@ -95,6 +102,9 @@ class ListenTest(DuoTest):
 
     def windows(self, room: Room) -> int:
         return overlays(room.app.device.shell("dumpsys window windows", must=False))
+
+    def covered(self) -> bool:
+        return covers(self.b.app.device.shell("dumpsys window windows"))
 
     def told(self, room: Room) -> str:
         shell = room.app.device.shell

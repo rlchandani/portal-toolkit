@@ -87,7 +87,7 @@ class DoorbellTest(ListenTest):
         """The call's page is not covered, and it tells of the door."""
         seen = self.until(lambda: (words := self.shown()) and self.of_door(words) and words, SOON) or self.shown()
         picture = f"launcher-b/{self.b.app.photo('door ' + where)}"
-        if self.card(seen):
+        if self.card(seen) or self.covered():
             raise Fault(f"{where}, the card lies over the whole page: {seen[:6]} [{picture}]")
         gone = [b for b in buttons if not any(b in w for w in seen)]
         if gone:
@@ -117,9 +117,13 @@ class DoorbellTest(ListenTest):
             self.helper(room)
         self.hear()
         self.quiet()
+        if self.covered():
+            raise Unproven("something covers Home before anybody rings")
         self.rings("camera.kit_door")
         if not self.until(lambda: self.card(self.shown()), SOON):
             raise Fault(f"no card on Home: {self.shown()[:10]}")
+        if not self.covered():
+            raise Unproven(f"the card is there, and Android's list of windows does not tell it: {self.told(self.b)}")
         seen = self.shown()
         if "Open camera" not in seen:
             raise Fault(f"the card on Home has no Open camera: {seen[:10]}")

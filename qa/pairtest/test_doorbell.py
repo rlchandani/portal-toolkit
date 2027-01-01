@@ -79,6 +79,9 @@ class Model(doorbell.DoorbellTest):
             page = (["Kit room"] if self.wrong == "buttons" else page) + ["11:02 · Doorbell"] + camera
         return [mock.Mock(text=word, desc="", box=Box(0, 0, 9, 9)) for word in page]
 
+    def covered(self):
+        return any(n.text == "Dismiss" for n in self.nodes(None)) or self.wrong == "hides" and self.page == "ring"
+
     def dismissed(self):
         self.door = None
 
@@ -112,7 +115,7 @@ class Doorbell(unittest.TestCase):
 
     def test_all(self):
         for wrong, seen in (("", "PPPPPP"), ("covers", "PFPFPP"), ("silent", "PFPFPF"), ("forgets", "PPFPFP"), ("short", "PPFPFP"),
-                            ("camera", "PPPPPF"), ("buttons", "PFPFPP"), ("lost", "NNNNNN"), ("other bar", "PPPNNP")):
+                            ("camera", "PPPPPF"), ("buttons", "PFPFPP"), ("lost", "NNNNNN"), ("hides", "PFPPPP"), ("other bar", "PPPNNP")):
             with self.subTest(wrong):
                 self.assertEqual("".join(self.outcome(wrong)), seen)
 

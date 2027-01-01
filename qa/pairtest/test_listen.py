@@ -58,6 +58,16 @@ class Word(unittest.TestCase):
             self.assertEqual(listen.ink(*button(width, word), screen, 10), seen)
 
 
+class Covers(unittest.TestCase):
+    def test_covers(self):
+        def window(size, kind="2032", surface="true"):
+            return f"  Window #1 Window{{a u0 {PACKAGE}}}:\n    mAttrs={{(0,0)({size}) ty={kind} fmt=TRANSLUCENT}}\n    mHasSurface={surface}\n"
+        self.assertTrue(listen.covers(window("fillxfill")))
+        self.assertFalse(listen.covers(window("wrapxwrap")))                            # a banner
+        self.assertFalse(listen.covers(window("fillxfill", "BASE_APPLICATION")))        # a page
+        self.assertFalse(listen.covers(window("fillxfill", surface="false")))
+
+
 class Model(listen.ListenTest):
     """Seconds until the microphone closes after each way of leaving, from `delays`."""
     def __init__(self, results, out, **delays):

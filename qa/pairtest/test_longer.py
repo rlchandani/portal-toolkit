@@ -98,6 +98,9 @@ class Model(longer.LongerTest):
             things.append(("11:02 · Doorbell", 50, 60 if self.wrong == "line over" else 200, 500, 290, False))
         return page(*things or [("Home", 0, 1200, 90, 1280, True)])
 
+    def covered(self):
+        return self.wrong in ("covers", "hides") and self.mode == "drop" and (self.rung is not None or self.door)
+
     def nodes(self, room):
         return self.screen(room).nodes
 
@@ -129,7 +132,7 @@ class Longer(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for part, wrong, seen in (("duo-timer", "", "PPP"), ("duo-timer", "covers", "PFP"), ("duo-timer", "dead stop", "FNN"), ("duo-timer", "rings on", "FNN"),
+        for part, wrong, seen in (("duo-timer", "", "PPP"), ("duo-timer", "covers", "PFP"), ("duo-timer", "hides", "PFP"), ("duo-small", "hides", "PPF"), ("duo-timer", "dead stop", "FNN"), ("duo-timer", "rings on", "FNN"),
                                   ("duo-timer", "one ring", "NNN"), ("duo-timer", "door lost", "PFP"),
                                   ("duo-late", "", "P"), ("duo-late", "one only", "F"), ("duo-late", "short", "F"),
                                   ("duo-small", "", "PPP"), ("duo-small", "overlap", "FNN"), ("duo-small", "thin", "PFF"), ("duo-small", "covers", "PPF"),
