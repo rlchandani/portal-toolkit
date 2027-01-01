@@ -30,7 +30,7 @@ class PortalAddressProofTest {
     }
 
     @Test fun onlyTheSavedPortalsAnswerToThisQuestionFromThisAddressIsRight() {
-        fun right(answer: JSONObject = JSONObject().put("id", id).put("here", here), token: String = this.token, nonce: String = this.nonce,
+        fun right(answer: JSONObject = JSONObject().put("id", this.id).put("here", here), token: String = this.token, nonce: String = this.nonce,
             host: String = this.host, port: Int = 8723, id: String = this.id) = PortalAddressProof.isRight(answer, token, nonce, host, port, id)
         assertTrue(right())
         assertFalse("another pairing", right(token = "f".repeat(32)))
