@@ -56,7 +56,15 @@ class Device:
     def rooted(self) -> None:
         self.run("root", must=False)
         time.sleep(2)
-        self.run("wait-for-device", seconds=60)
+        # the restart can leave the emulator "offline" for good when it comes right after the start: only a new connection helps then
+        for again in range(3):
+            try:
+                self.run("wait-for-device", seconds=20)
+                break
+            except Unproven:
+                if again == 2:
+                    raise
+                self.run("reconnect", "offline", must=False)
         if self.shell("id -u") != "0":
             raise Unproven("no root on this image")
 

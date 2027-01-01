@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 
+import device               # noqa: E402
 import duo                  # noqa: E402
 from results import Results # noqa: E402
 
@@ -93,6 +94,32 @@ class Flow(unittest.TestCase):
             with self.subTest(wrong):
                 self.assertEqual(outcome(wrong)[name], "FAIL")
         self.assertEqual(set(outcome("deaf").values()), {"NOT RUN"})      # the line is the kit's, not the launcher's
+
+
+class Root(unittest.TestCase):
+    def rooted(self, silent):
+        """Every word to adb, with this many waits that get no answer."""
+        said, left = [], [silent]
+
+        def run(*words, **_):
+            said.append(words[0])
+            if words[0] == "wait-for-device" and left[0]:
+                left[0] -= 1
+                raise device.Unproven("no answer")
+            return "0"
+
+        one = device.Device(["adb"])
+        with mock.patch.object(one, "run", run), mock.patch.object(device.time, "sleep"):
+            try:
+                one.rooted()
+            except device.Unproven:
+                said.append("gave up")
+        return said
+
+    def test_connects_again_when_the_restart_left_it_offline(self):
+        self.assertNotIn("reconnect", self.rooted(0))
+        self.assertEqual(self.rooted(1), ["root", "wait-for-device", "reconnect", "wait-for-device", "shell"])
+        self.assertEqual(self.rooted(3)[-1], "gave up")
 
 
 if __name__ == "__main__":

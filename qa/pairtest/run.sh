@@ -22,6 +22,8 @@ finish() {
     for pid in ${PIDS[@]+"${PIDS[@]}"}; do kill "$pid" 2>/dev/null || true; done
     for pid in ${PIDS[@]+"${PIDS[@]}"}; do wait "$pid" 2>/dev/null || true; done
     rm -rf "$WORK"
+    # what went over the line stays on this machine
+    [ -z "${OUT:-}" ] || rm -f "$OUT/line.pcap"
 }
 trap finish EXIT
 
