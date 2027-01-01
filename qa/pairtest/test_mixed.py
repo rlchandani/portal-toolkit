@@ -62,6 +62,9 @@ class Model(mixed.MixedTest):
     def version(self, room):
         return self.versions[room]
 
+    def judged(self, room):
+        return self.versions[room] >= mixed.JUDGES
+
     def install(self, room):
         self.versions[room] = "2"
         if self.wrong == "update loses":

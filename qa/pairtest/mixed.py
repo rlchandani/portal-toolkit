@@ -8,9 +8,11 @@ both ways round, also when one was off meanwhile; nothing rings twice; and no ph
 changed through the same door as the phone app's, and read on both."""
 import hashlib
 import random
+import re
 import struct
 import zlib
 
+from device import PACKAGE
 from doorbell import DoorbellTest
 from listen import SOON as AT_ONCE
 from results import Fault, Unproven
@@ -31,6 +33,7 @@ STILL = 150.0               # s: so long nothing may change after something that
 ALBUM, TRASH = "/sdcard/Pictures/Immortal", ".photosync-trash"
 DUE, AFTER = 45, 75         # s until a reminder is due, and after it
 ADDED, FEW = 4, 1
+JUDGES = "1.424"            # from this version on a launcher marks that it has judged what it shares as deleted, and follows nobody without the mark
 
 
 def png(seed: int) -> bytes:
@@ -356,7 +359,12 @@ class MixedTest(DoorbellTest):
 
     def follows(self, deleter, other) -> bool:
         """Whether `other` takes a shared deletion from `deleter`."""
-        return True
+        return self.version(other) < JUDGES or self.version(deleter) >= JUDGES
+
+    def judged(self, room) -> bool:
+        """Whether the mark is in its record."""
+        record = room.app.device.shell(f"cat /data/data/{PACKAGE}/files/photo_sync/state.json", must=False)
+        return re.search(r'"judged"\s*:\s*1\b', record) is not None
 
     def shared(self, here, there) -> str:
         """Deletions are shared: one photo is deleted here."""
@@ -422,6 +430,8 @@ class MixedTest(DoorbellTest):
         told = [(self.has_set(r, "photoSync"), self.has_set(r, "photoSyncDeletes")) for r in (self.a, self.b)]
         if set(told) != {(True, True)}:
             raise Fault(f"photo sync and shared deletions were on, and after the update of {room.name}: {told}")
+        if self.judged(room) != (self.version(room) >= JUDGES):
+            raise Fault(f"the record of {room.name}, now {self.version(room)}, has {'the' if self.judged(room) else 'no'} mark that its deletions were judged")
         return f"{room.name} from {was} to {self.version(room)}: for {STILL * 2:.0f} s no photo went and none came back; both still share photos and deletions"
 
     def settings_stay(self) -> str:
