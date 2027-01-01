@@ -70,14 +70,19 @@ class AlarmTest(LongerTest):
         b = self.b.app
         for room in (self.a, self.b):
             room.end_call()
+        b.device.shell("input keyevent KEYCODE_WAKEUP")
+        if self.rings():
+            self.dismissed()
         b.stop()
+        b.write_prefs("immortal_alarm_ledger", {})      # a ringing alarm outlasts a restart, and would light the screen again
         now, offset = b.now()
         due = -(-(now + 75_000) // 60_000) * 60_000
         minute = (due // 60_000 + offset) % 1440
         b.write_prefs("immortal_alarms_more", {"alarms": json.dumps([{"id": 1, "enabled": True, "hour": minute // 60, "minute": minute % 60,
                                                                      "label": LABEL, "days": [1, 2, 3, 4, 5, 6, 7]}])})
-        b.device.shell("input keyevent KEYCODE_WAKEUP")
         self.quiet()
+        if self.rings():
+            raise Unproven("the alarm of the try before still rings")
         self.answered(self.a, self.b)
         if not self.microphone(self.b):
             raise Unproven(f"{self.b.name} is in a call and does not record: {self.told(self.b)}")
@@ -104,7 +109,7 @@ class AlarmTest(LongerTest):
         self.b.app.pause(5)
         picture = f"launcher-b/{self.b.app.photo('alarm in a call')}"
         states = {room.name: room.phase() or room.calling().get("ended") for room in (self.a, self.b)}
-        if set(states.values()) != {"LIVE"}:
+        if any(state != "LIVE" for state in states.values()):
             raise Fault(f"the alarm alone ends the call: {states} [{picture}]")
         return f"the alarm rings and the call goes on [{picture}]"
 
@@ -117,8 +122,8 @@ class AlarmTest(LongerTest):
             except (Unproven, Fault) as error:
                 told.append(f"{number}: no call ({str(error)[:60]})")
                 continue
-            self.b.app.device.shell(f"while [ $(($(date +%s%N) / 1000000)) -lt {due - round((aim + KEY) * 1000)} ]; do :; done; input keyevent KEYCODE_POWER",
-                                    seconds=150)
+            # Android 10's "date" knows whole seconds only
+            self.b.app.device.shell(f"while [ $(date +%s) -lt {due // 1000 - 2} ]; do :; done; sleep {2 - aim - KEY:.2f}; input keyevent KEYCODE_POWER", seconds=150)
             self.wait_until(due + round(ENDED * 1000))
             log = self.b.app.device.shell("logcat -d -b main,system,events -v epoch | grep -E 'PowerManagerService|power_screen_broadcast|am_on_(paused|stop)_called'",
                                           must=False, seconds=60)

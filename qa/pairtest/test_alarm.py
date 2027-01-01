@@ -58,6 +58,7 @@ class Model(alarm.AlarmTest):
         room = mock.Mock(app=app)
         room.name = "Kit den"
         room.phase.side_effect = lambda: self.mode
+        room.calling.return_value = {"ended": {"peer": "Kit room", "reason": "HUNG_UP"}}
         super().__init__(room, room, results, out)
         self.wrong, self.now, self.mode, self.open, self.line, self.log, self.tries = wrong, 0.0, "", False, mock.Mock(), "", 0
 
