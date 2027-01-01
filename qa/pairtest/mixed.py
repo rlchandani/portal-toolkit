@@ -234,7 +234,12 @@ class MixedTest(DoorbellTest):
             raise Unproven(f"{room.name} does not take {key}: {str(answer)[:200]}")
 
     def has_set(self, room, key: str) -> bool:
-        return room.setting("screensaver", key)
+        """Also of a setting that is out of sight now: whether deletions are shared is shown only while photos are."""
+        for part in room.has("settings?domain=screensaver&includeInactive=1")["settings"]["domains"]:
+            for control in part["controls"]:
+                if control["key"] == key:
+                    return control["value"]
+        raise Unproven(f"screensaver.{key} is not there")
 
     def travels(self, here, there, key: str, value: bool) -> float:
         if self.has_set(here, key) != value:
