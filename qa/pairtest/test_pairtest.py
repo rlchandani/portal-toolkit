@@ -438,6 +438,12 @@ class Way(unittest.TestCase):
             self.assertNotIn("abc", text)
             self.assertIn("REMOVED", text)
 
+    def test_the_size_of_all_settings(self):
+        with mock.patch.dict(self.ANSWERS, {"/remote/settings": {"ok": True}}):
+            self.ask("/remote/settings")
+            self.ask("/remote/settings?domain=calling")
+        self.assertEqual(self.way.sizes, [(len(json.dumps({"ok": True})), "not packed")])
+
     def test_the_launcher_away(self):
         self.way.port = 1
         self.assertRaises((OSError, http.client.HTTPException), self.ask, "/remote/timers")

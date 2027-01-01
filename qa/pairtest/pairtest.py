@@ -354,3 +354,6 @@ class PairTest:
             if count < 10:
                 raise Unproven(f"only {count} answers were seen")
             seen.append(f"{count} answers of {self.launcher_name}")
+            if sizes := getattr(self.between, "sizes", []):
+                self.results.note("REPORT", FIXTURES[0], f"GET /remote/settings: {len(sizes)} answers, first {sizes[0][0]} bytes, last {sizes[-1][0]}, "
+                                  f"largest {max(sizes)[0]}; {', '.join(sorted({how for _, how in sizes}))}")

@@ -73,6 +73,7 @@ class Between:
         self.port, self.lock = port, threading.Lock()       # port: the launcher's, through adb
         self.rename, self.offer = None, False
         self.changed, self.seen, self.kept, self.phone_id = 0, {}, {}, ""
+        self.sizes = []                             # of all settings at once, as they came: (bytes, how they were packed)
         self.addresses = []                         # what each side offered, of the calls since somebody cleared it
         self.handed, self.offers = "", []           # the last answer with a ring; what the Portal said to the phone's offers of sound
         self.hold, self.call_id, self.moments = 0.0, "", []         # moments: (time.monotonic(), "asked", "given" or "rings")
@@ -140,6 +141,9 @@ class Between:
             return
         finally:
             line.close()
+        if (asked.command, asked.path, status) == ("GET", "/remote/settings", 200):
+            with self.lock:
+                self.sizes.append((len(answer), dict((k.lower(), v) for k, v in headers).get("content-encoding", "not packed")))
         answer = self.look(asked.command, route, status, answer)
         if route == POLL and self.hold:
             time.sleep(self.hold)
