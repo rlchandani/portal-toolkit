@@ -111,6 +111,8 @@ class Model(mute.MuteTest):
 
     def told_(self, what):
         if what.startswith("mic"):
+            if self.wrong == "late" and what.endswith("0"):
+                self.late = self.now + 1.2
             self.mic_ = what.endswith("1") and not (self.wrong == "back is lost" and "opening" in self.text)
         elif what == "camera&on=1":
             self.camera()
@@ -143,7 +145,7 @@ class Mute(unittest.TestCase):
 
     def test_all(self):
         for wrong, seen in (("", "PPPPPPPPP"), ("no sound", "NNNNNNNNN"), ("never mutes", "PFPFFFPFN"), ("forgets", "PPPPFPPPP"), ("stays mute", "PPPFFNNNN"),
-                            ("waits for the camera", "PPPPPPPFF"), ("back is lost", "PPPPPFFFN"), ("too slow", "PPPPPNNPP"), ("never closes", "PPPPPPPPF"), ("same size", "PPPPPPPPN")):
+                            ("waits for the camera", "PPPPPPPFF"), ("back is lost", "PPPPPFFFN"), ("too slow", "PPPPPNNPP"), ("never closes", "PPPPPPPPF"), ("same size", "NNNNNNNNN"), ("late", "PFPFPFPFP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 

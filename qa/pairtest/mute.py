@@ -25,7 +25,8 @@ NAMES = {"duo-mute": ("duo-mute/is-heard", "duo-mute/mute-and-back", "duo-mute/a
                       "duo-mute/mute-while-the-camera-stands-still", "duo-mute/hang-up-while-the-camera-stands-still")}
 RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
 LOUD = 200                  # of 32767: what counts as heard
-LIMIT = 1.0                 # s after Mute, without the way of the sound; 0.5 s is wanted, and measured with about 0.3 s of doubt
+LIMIT = 1.0                 # s after hanging up: from then on nothing of the room may go out
+MUTED = 0.7                 # s after Mute, at the line where A sends: 0.5 s is wanted, and an emulator is slow
 STILL = 4.0                 # s: so long nothing may be heard
 PORTS = (8554, 8556)        # of A's and B's remote control, as in run.sh
 TRIES = 8
@@ -220,16 +221,29 @@ class MuteTest(LongerTest):
         if first is None:
             raise Unproven(f"{self.a.name} was heard, and is not any more: {self.states()}")
         self.way = first - begun
-        self.a.app.pause(1)
+        loud = self.sizes(2)
+        self.silence()
+        still = self.sizes(1.5)
+        if min(len(loud), len(still)) < 20 or statistics.median(loud) < 1.25 * statistics.median(still):
+            raise Unproven(f"the packets do not tell speech from silence: {told(loud)} while {self.a.name} speaks, {told(still)} while nobody does")
+        self.bound = max((statistics.median(loud) + statistics.median(still)) / 2, sorted(still)[int(len(still) * 0.95)] + 1)
+        self.sound.speaks = True
+        self.a.app.pause(self.way + 1)
+
+    bound = 0.0             # bytes: a packet with sound that is larger has speech in it
+
+    def goes_out(self, moment: float) -> float:
+        """How long after this moment A still sent speech: the last large packet, seen where A sends, so without any way."""
+        since = moment + self.wall() - self.clock()
+        return max((p[0] - since for p in self.line.media(since, self.a.wifi) if p[5] == OPUS and p[4] > self.bound), default=0.0)
 
     def silent_after(self, when: str, moment: float) -> float:
-        """How long after this moment the last sound was heard, without the way of the sound."""
+        """How long after this moment A still sends speech; and in the end B's loudspeaker is silent."""
         self.a.app.pause(LIMIT + self.way + STILL)
-        loud = self.loud(moment)
-        last = max((loud[-1] - moment - self.way) if loud else 0.0, 0.0)
-        if last > LIMIT:
-            until = "until the end" if self.clock() - loud[-1] < 1 else f"for {last:.1f} s"
-            raise Fault(f"{when}: {self.a.name} is still heard in {self.b.name} {until}; {self.states()} [{self.seen(when)}]")
+        last, heard = self.goes_out(moment), self.loud(self.clock() - STILL / 2)
+        if last > MUTED or heard:
+            raise Fault(f"{when}: {self.a.name} still sends speech for {last:.1f} s{f', and is heard in {self.b.name} all the time' if heard else ''}; "
+                        f"{self.states()} [{self.seen(when)}]")
         return last
 
     def live(self) -> None:
@@ -257,7 +271,7 @@ class MuteTest(LongerTest):
         self.measure_way()
         silent = self.silent_after("after Mute", self.mic(False))
         back = self.must_be_heard("after Mute is taken back", self.mic(True))
-        return f"silent {silent:.1f} s after Mute, heard again {back:.1f} s after it is taken back (the sound needs {self.way:.2f} s)"
+        return f"no speech goes out {silent:.2f} s after Mute, heard again {back:.1f} s after it is taken back (the sound needs {self.way:.2f} s)"
 
     def again(self, muted: bool) -> str:
         """Hangs up, and the two call each other again at once: that call is not muted."""
@@ -330,7 +344,7 @@ class MuteTest(LongerTest):
                 self.mic(True)
             shell("log -t KitMute after")
             words = (f"heard after {self.must_be_heard(when, self.clock() + 1, 8):.1f} s" if back else
-                     f"silent after {self.silent_after(when, muted):.1f} s, {self.stays_silent(when)}")
+                     f"no speech goes out after {self.silent_after(when, muted):.2f} s, {self.stays_silent(when)}")
             log = self.log()
             took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
             told.append(f"{number}: the camera took {took} s, {'in time' if within(log) else 'missed'}; {words}")
@@ -362,11 +376,10 @@ class MuteTest(LongerTest):
             self.a.tell("camera&on=0")
             muted = self.mic(False)
             self.a.app.pause(STUCK)
-            loud = self.loud(muted)
-            last = max(loud[-1] - muted - self.way, 0.0) if loud else 0.0
-        if last > LIMIT:
-            raise Fault(f"{when}: the page says muted, and {self.a.name} is heard for {last:.1f} of {STUCK:.0f} s; {self.states()} [{self.seen(when)}]")
-        return f"silent after {last:.1f} s, the camera stood still for {STUCK:.0f} s; {self.stays_silent(when)}"
+            last = self.goes_out(muted)
+        if last > MUTED:
+            raise Fault(f"{when}: the page says muted, and {self.a.name} sends speech for {last:.1f} of {STUCK:.0f} s; {self.states()} [{self.seen(when)}]")
+        return f"no speech goes out after {last:.2f} s, the camera stood still for {STUCK:.0f} s; {self.stays_silent(when)}"
 
     def sizes(self, seconds: float) -> list:
         """The lengths of A's packets with sound from now on. Speech needs clearly larger ones than silence."""
