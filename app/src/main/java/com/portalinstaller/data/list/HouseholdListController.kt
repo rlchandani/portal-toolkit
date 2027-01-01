@@ -127,10 +127,20 @@ class HouseholdListController(
         reached = outcome.reached
         unreached = outcome.unreached
         ended = outcome.ended
-        val sentAfterWaiting = outcome.acked.count { it in waited }
+        val sentAfterWaiting = outcome.acked.count { it in waited && it !in outcome.refused }
         waited = if (outcome.reached.isEmpty()) waited + sending.map { it.aid } else waited - gone
-        if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
+        val refusal = refusalText(sending.filter { it.aid in outcome.refused }, outcome.refused)
+        if (refusal != null) snack(refusal, undoable = false) // it was shown as added, so this matters more than what was sent
+        else if (sentAfterWaiting > 0) snack(HouseholdListStatus.sent(sentAfterWaiting, outcome.reached), undoable = false)
         publish()
+    }
+
+    private fun refusalText(adds: List<PendingAction>, refused: Map<String, ActionStatus>): String? {
+        val names = adds.mapNotNull { it.text }
+        if (names.isEmpty()) return null
+        if (refused.values.none { it == ActionStatus.FULL }) return HouseholdListStatus.notTaken(names)
+        val items = snapshot?.items.orEmpty()
+        return HouseholdListStatus.noRoom(names, items.size, items.count { it.done })
     }
 
     private fun persistQueue() {

@@ -77,6 +77,34 @@ class HouseholdListControllerTest {
         assertEquals("Up to date with both Portals", c.state.value.status.text)
     }
 
+    @Test fun aFullListSaysSo() = runTest {
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Eggs"); advanceUntilIdle()
+        fa.refuseAdds = "full"; la.refuseAdds = "full"
+        c.add("Milk"); advanceUntilIdle()
+        assertEquals("The list is full: no room for Milk. What was removed still takes up room for up to 30 days.", c.state.value.snack!!.text)
+        assertEquals("there is nothing to take back", false, c.state.value.snack!!.undoable)
+        assertEquals(listOf("Eggs"), c.state.value.view.open.map { it.text })
+        assertTrue(store.queue.isEmpty())
+    }
+
+    @Test fun anOlderPortalThatOnlySaysInvalidIsNotSilentEither() = runTest {
+        fa.refuseAdds = "invalid"; la.refuseAdds = "invalid"
+        val c = controller(); c.start(); advanceUntilIdle()
+        c.add("Milk"); advanceUntilIdle()
+        assertEquals("Couldn’t add Milk. The list may be full.", c.state.value.snack!!.text)
+    }
+
+    @Test fun whatWaitedAndFoundNoRoomIsNotCalledSent() = runTest {
+        fa.reachable = false; la.reachable = false
+        val c = controller(); c.start(); advanceUntilIdle()
+        listOf("Lemons", "Yogurt", "Rice", "Tea").forEach { c.add(it); advanceUntilIdle() }
+        fa.reachable = true; la.reachable = true; fa.refuseAdds = "full"; la.refuseAdds = "full"
+        c.onNetworkAvailable(); advanceUntilIdle()
+        assertEquals("The list is full: no room for Lemons, Yogurt and 2 more. What was removed still takes up room for up to 30 days.", c.state.value.snack!!.text)
+        assertTrue(store.queue.isEmpty())
+    }
+
     @Test fun duplicateAddIsCaughtLocally() = runTest {
         val c = controller(); c.start(); advanceUntilIdle()
         c.add("Eggs"); advanceUntilIdle()

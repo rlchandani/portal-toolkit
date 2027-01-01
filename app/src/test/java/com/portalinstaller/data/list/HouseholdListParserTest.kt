@@ -76,15 +76,24 @@ class HouseholdListParserTest {
         assertTrue(snap.peers.isEmpty())
     }
 
+    @Test fun aFullListIsReadToItsEnd() {
+        val rows = JSONArray((1..HouseholdListStatus.LIST_MAX).map { item(id = "h$it", text = "Thing $it") })
+        assertEquals(HouseholdListStatus.LIST_MAX, HouseholdListParser.snapshot(body(rows))!!.items.size)
+        val endless = JSONArray((1..HouseholdListParser.MAX_ITEMS + 1).map { item(id = "h$it", text = "Thing $it") })
+        assertEquals(HouseholdListParser.MAX_ITEMS, HouseholdListParser.snapshot(body(endless))!!.items.size)
+    }
+
     @Test fun parsesResultsAndStale() {
         val json = body().put("stale", true).put("results", JSONArray()
             .put(JSONObject().put("aid", "a1").put("status", "applied").put("id", "h1"))
             .put(JSONObject().put("aid", "a2").put("status", "duplicate").put("id", JSONObject.NULL))
-            .put(JSONObject().put("aid", "a3").put("status", "boom")))
+            .put(JSONObject().put("aid", "a3").put("status", "boom"))
+            .put(JSONObject().put("aid", "a4").put("status", "full").put("id", JSONObject.NULL)))
         val results = HouseholdListParser.results(json)
-        assertEquals(setOf("a1", "a2", "a3"), results.keys)
+        assertEquals(setOf("a1", "a2", "a3", "a4"), results.keys)
         assertEquals(ActionStatus.DUPLICATE, results["a2"])
         assertEquals(ActionStatus.INVALID, results["a3"])
+        assertEquals(ActionStatus.FULL, results["a4"])
         assertTrue(HouseholdListParser.stale(json))
         assertFalse(HouseholdListParser.stale(body()))
     }

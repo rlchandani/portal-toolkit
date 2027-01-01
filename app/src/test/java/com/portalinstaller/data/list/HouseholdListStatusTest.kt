@@ -55,4 +55,13 @@ class HouseholdListStatusTest {
         assertEquals("Sent 2 changes to both Portals.", HouseholdListStatus.sent(2, listOf("Family Area", "Living Area")))
         assertEquals("Sent 1 change to Family Area.", HouseholdListStatus.sent(1, listOf("Family Area")))
     }
+
+    @Test fun aFullListNamesWhatMakesRoom() {
+        val full = HouseholdListStatus.LIST_MAX
+        assertEquals("The list is full: no room for Milk. “Clear done” makes room.", HouseholdListStatus.noRoom(listOf("Milk"), full, 3))
+        assertEquals("The list is full: no room for Milk and Tea. Remove something to make room.",
+            HouseholdListStatus.noRoom(listOf("Milk", "Tea"), full, 0))
+        assertEquals("clearing would not help here", "The list is full: no room for Milk. What was removed still takes up room for up to 30 days.",
+            HouseholdListStatus.noRoom(listOf("Milk"), full - 1, 3))
+    }
 }

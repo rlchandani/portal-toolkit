@@ -61,7 +61,8 @@ data class PendingAction(
     val ids: List<String> = emptyList(),
 )
 
-enum class ActionStatus { APPLIED, DUPLICATE, MISSING, INVALID }
+/** [FULL]: no room for a new item. A Portal before Hearthpane 1.425 says [INVALID] for that too. */
+enum class ActionStatus { APPLIED, DUPLICATE, MISSING, INVALID, FULL }
 
 /** What the phone shows: the last Portal state with the queued changes applied on top. */
 data class ListView(

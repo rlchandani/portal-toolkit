@@ -15,7 +15,8 @@ import org.json.JSONObject
  * every string is length-capped, so one bad row never hides the rest of the list.
  */
 object HouseholdListParser {
-    const val MAX_ITEMS = 500
+    /** A Portal keeps 600 things ([HouseholdListStatus.LIST_MAX]), and for a while more when two add apart; 900 is the most it ever takes. */
+    const val MAX_ITEMS = 900
     const val MAX_NAME = 40
     private const val MAX_REMOTE_TEXT = 200
     private const val MAX_NOTE = 240
@@ -44,6 +45,7 @@ object HouseholdListParser {
                 "applied" -> ActionStatus.APPLIED
                 "duplicate" -> ActionStatus.DUPLICATE
                 "missing" -> ActionStatus.MISSING
+                "full" -> ActionStatus.FULL
                 else -> ActionStatus.INVALID
             }
         }.toMap()

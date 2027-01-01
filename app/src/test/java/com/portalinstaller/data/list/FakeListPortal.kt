@@ -21,6 +21,8 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
     val posts = mutableListOf<JSONObject>()
     var items = listOf<JSONObject>()
     var rejectWith: Int? = null
+    /** What it answers to an add instead of taking it: "full" since Hearthpane 1.425, "invalid" before. */
+    var refuseAdds: String? = null
     private var removed = listOf<JSONObject>()
 
     private fun state(): JSONObject = JSONObject().put("ok", true).put("revision", "%012x".format(items.size + 0xabc))
@@ -42,6 +44,11 @@ class FakeListPortal(override val name: String, var reachable: Boolean = true) :
         val actions = body.getJSONArray("actions")
         for (i in 0 until actions.length()) {
             val a = actions.getJSONObject(i)
+            val refusal = refuseAdds
+            if (refusal != null && a.getString("op") == "add") {
+                results.put(JSONObject().put("aid", a.getString("aid")).put("status", refusal).put("id", JSONObject.NULL))
+                continue
+            }
             val top = items.minOfOrNull { it.getDouble("order") } ?: 1.0
             if (a.getString("op") == "add") items = items + JSONObject().put("id", HouseholdListIds.itemId(a.getString("text")))
                 .put("text", a.getString("text")).put("done", false).put("order", top - 1.0).put("addedBy", body.getString("device")).put("addedAt", a.getLong("at"))

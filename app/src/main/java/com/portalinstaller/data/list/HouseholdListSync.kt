@@ -43,6 +43,8 @@ data class SyncOutcome(
     val unreached: List<String>,
     /** Portals that ended this phone's pairing: they won't catch up by themselves. */
     val ended: List<CompanionDevice> = emptyList(),
+    /** New items that no Portal took, FULL or INVALID. They are in [acked] too: sending them again would not help. */
+    val refused: Map<String, ActionStatus> = emptyMap(),
 )
 
 /**
@@ -56,9 +58,10 @@ object HouseholdListSync {
         val acked = HashSet<String>(); val dropped = HashSet<String>()
         val reached = mutableListOf<String>(); val unreached = mutableListOf<String>()
         val ended = mutableListOf<CompanionDevice>()
+        val answers = HashMap<String, Set<ActionStatus>>()
         for (portal in portals) {
             try {
-                val last = send(portal, queue, device, expectedRevision, acked, dropped) ?: portal.get()
+                val last = send(portal, queue, device, expectedRevision, acked, dropped, answers) ?: portal.get()
                 if (snapshot == null) snapshot = HouseholdListParser.snapshot(last)
                 reached += portal.name
             } catch (cancelled: CancellationException) {
@@ -67,11 +70,22 @@ object HouseholdListSync {
                 if (PortalTrouble.of(error) == PortalTrouble.PAIRING_ENDED) ended += portal.device else unreached += portal.name
             }
         }
-        return SyncOutcome(snapshot, acked, dropped - acked, reached, unreached, ended)
+        return SyncOutcome(snapshot, acked, dropped - acked, reached, unreached, ended, refused(queue, answers))
     }
 
+    private fun refused(queue: List<PendingAction>, answers: Map<String, Set<ActionStatus>>): Map<String, ActionStatus> =
+        queue.filter { it.op == ListOp.ADD }.mapNotNull { add ->
+            val all = answers[add.aid].orEmpty()
+            when {
+                all.isEmpty() || all.any { it != ActionStatus.FULL && it != ActionStatus.INVALID } -> null
+                ActionStatus.FULL in all -> add.aid to ActionStatus.FULL
+                else -> add.aid to ActionStatus.INVALID
+            }
+        }.toMap()
+
     private suspend fun send(portal: ListPortal, queue: List<PendingAction>, device: String, expected: String?,
-                             acked: MutableSet<String>, dropped: MutableSet<String>): JSONObject? {
+                             acked: MutableSet<String>, dropped: MutableSet<String>,
+                             answers: MutableMap<String, Set<ActionStatus>>): JSONObject? {
         var last: JSONObject? = null
         for (chunk in HouseholdListQueue.chunks(queue)) {
             val body = JSONObject().put("device", device).put("actions", JSONArray(chunk.map(HouseholdListQueue::wire)))
@@ -79,6 +93,7 @@ object HouseholdListSync {
             try {
                 val response = portal.post(body)
                 if (response.has("results")) acked += chunk.map { it.aid }
+                HouseholdListParser.results(response).forEach { (aid, status) -> answers[aid] = answers[aid].orEmpty() + status }
                 last = response
             } catch (error: CompanionException) {
                 if (error.error.status !in REJECTED) throw error
