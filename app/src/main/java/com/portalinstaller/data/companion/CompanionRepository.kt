@@ -8,8 +8,6 @@ package com.portalinstaller.data.companion
 
 import android.content.Context
 import android.net.Uri
-import com.portalinstaller.share.PhoneNetwork
-import com.portalinstaller.share.ShareHub
 import java.util.UUID
 import java.util.ArrayDeque
 import java.security.MessageDigest
@@ -1108,9 +1106,8 @@ class CompanionRepository(
         fun create(context: Context): CompanionRepository = CompanionRepository(CompanionClient(), FileCompanionSessionStore.create(context),
             discovery = NsdCompanionDiscovery(context.applicationContext), preloadManagement = false,
             household = PrefsHouseholdKeySource(context), pairLabel = android.os.Build.MODEL,
-            troubles = PortalTroubleBoard.shared, sharingMemory = SharingMemory.get(context),
-            // Its own browser: the pairing dialog's may be running.
-            finder = PortalFinder(CompanionClient(), NsdCompanionDiscovery(context.applicationContext),
-                onWifi = { ShareHub.currentNetwork(context.applicationContext) == PhoneNetwork.WIFI }))
+            troubles = PortalTroubleBoard.shared, sharingMemory = SharingMemory.get(context))
+            // No finder: the proof is made with the token, and the token goes to the saved address before any proof. Whoever
+            // got it there could prove to be the Portal. No released Portal knows the question yet, so nothing is lost.
     }
 }
