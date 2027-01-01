@@ -412,6 +412,7 @@ fun ControlCenterScreen() {
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             com.portalinstaller.ui.doorbell.DoorbellBannerHost()
+            UnprovenPortalQuestion(onPairAgain = pairAgain) { key -> com.portalinstaller.data.calls.PhoneCalls.portalOf(key)?.let { it.sessionId to it.name } }
             if (detail == CenterDetail.NONE && tab in listOf(CenterTab.SETTINGS, CenterTab.PHOTOS)) {
                 ManagePortalsBar(state, photos = tab == CenterTab.PHOTOS)
             }

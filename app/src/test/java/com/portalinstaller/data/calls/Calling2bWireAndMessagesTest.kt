@@ -204,6 +204,10 @@ class Calling2bWireAndMessagesTest {
         assertEquals(CallStandbyPolicy.Plan(0, CallStandbyPolicy.FALLBACK_POLL_MS), CallStandbyPolicy.plan(false, false, listening, 25_000, 0))
         assertTrue("the fallback still beats the Portal's 4 s ring window", CallStandbyPolicy.FALLBACK_POLL_MS < 4_000)
         assertNull(CallStandbyPolicy.plan(false, false, CallStandbyPolicy.Mode.WAITING_FOR_WIFI, 0, 0))
+        assertEquals("No Portal can ring this phone yet", CallStandbyPolicy.notice(listening, 0).first)
+        assertNull(CallStandbyPolicy.updateLine(emptyList()))
+        assertEquals("Update Kitchen so that it can ring while the app is closed.", CallStandbyPolicy.updateLine(listOf("Kitchen")))
+        assertEquals("Update Attic, Den and Kitchen so that they can ring while the app is closed.", CallStandbyPolicy.updateLine(listOf("Attic", "Den", "Kitchen")))
         assertEquals("Portal calls paused", CallStandbyPolicy.notice(CallStandbyPolicy.Mode.WAITING_FOR_WIFI, 2).first)
         assertEquals("On home Wi-Fi · 2 Portals can ring this phone", CallStandbyPolicy.notice(listening, 2).second)
     }

@@ -176,7 +176,14 @@ class CompanionRepository(
                     photoBrowseAll = previous?.device?.photoBrowseAll ?: true)
                 var session = CompanionSession(provisional, paired.getString("token"))
                 val info = withContext(io) { optionalGet(session, "companion") }
+                // It would take the place of a Portal that did say who it is, so it has to say so as well.
+                if (info == null && previous != null && !previous.device.id.startsWith("legacy:"))
+                    throw CompanionException(CompanionError("pairing_unconfirmed", "This didn’t answer like your Portal. Your earlier pairing is unchanged."))
                 if (info != null) session = CompanionSession(deviceFromInfo(session.device, info, allowIdentityChange = true), session.token)
+                // Known already, at another address: what this phone set for it stays.
+                synchronized(lock) { sessions.firstOrNull { it.device.id == session.device.id } }?.device?.let { known ->
+                    session = CompanionSession(session.device.copy(photoFolder = known.photoFolder, photoBrowseAll = known.photoBrowseAll), session.token)
+                }
                 if (synchronized(lock) { generation != selectedGeneration }) return@launch
                 persistenceMutex.withLock {
                     val old = synchronized(lock) { sessions }

@@ -119,8 +119,10 @@ class CompanionClient(private val transport: CompanionTransport = OkHttpCompanio
         require(pin.matches(Regex("[0-9]{6}"))) { "Enter the six-digit PIN shown on the Portal." }
         val body = JSONObject().put("pin", pin)
         CompanionPortalErrors.pairLabel(label)?.let { body.put("label", it) }
+        val network = PortalGate.shared.here()
         val result = request(endpoint, null, "pair", body)
         if (result.optString("token").isBlank()) throw CompanionException(CompanionError("missing_token", "Portal did not return a pairing session."))
+        PortalGate.shared.paired(result.getString("token"), endpoint, network)
         return result
     }
 

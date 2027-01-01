@@ -15,6 +15,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.portalinstaller.data.calls.PhoneCallEffect as Fx
 import com.portalinstaller.data.companion.CompanionClient
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.PortalGate
 import com.portalinstaller.data.companion.PortalTroubleBoard
 import com.portalinstaller.data.companion.PrefsHouseholdKeySource
 import com.portalinstaller.data.dinner.DinnerRepository
@@ -123,6 +124,10 @@ object PhoneCalls : DefaultLifecycleObserver {
         val ref = c.ref() ?: return@filter false
         CallContacts.presence(c, now()) == ContactPresence.AVAILABLE && PhoneGroupMachine.canMove(call, ref)
     }
+
+    /** The paired Portal behind [PortalGate.keyOf], null for one that is no longer paired. */
+    fun portalOf(key: String): CallContact? = endpoints.values.firstOrNull { PortalGate.keyOf(it.token) == key }
+        ?.let { endpoint -> contacts.value.firstOrNull { it.sessionId == endpoint.sessionId } }
 
     /** The service: background ringing is [mode] now. */
     fun setStandby(mode: CallStandbyPolicy.Mode) {

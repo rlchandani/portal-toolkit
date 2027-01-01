@@ -47,7 +47,8 @@ class NsdCompanionDiscovery(context: Context) : CompanionDiscovery {
                             synchronized(lock) {
                                 if (scan != generation) return
                                 resolving = false
-                                val address = serviceInfo.host?.hostAddress
+                                // An address inside this phone is another app's, and PortalGate lets those pass.
+                                val address = serviceInfo.host?.takeUnless { it.isLoopbackAddress || it.isAnyLocalAddress }?.hostAddress
                                 if (address != null && serviceInfo.serviceName in present && serviceInfo.port in 1..65535) {
                                     val host = if (address.contains(':')) "[$address]" else address
                                     runCatching { CompanionEndpoint.normalize("http://$host:${serviceInfo.port}") }.getOrNull()?.let {

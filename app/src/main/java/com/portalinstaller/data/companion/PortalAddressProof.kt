@@ -7,21 +7,21 @@
 package com.portalinstaller.data.companion
 
 import java.io.IOException
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
-import java.net.Socket
 import java.net.SocketAddress
 import java.net.URI
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
-import javax.net.SocketFactory
 import javax.crypto.spec.SecretKeySpec
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
@@ -60,6 +60,18 @@ internal object PortalAddressProof {
             MessageDigest.isEqual(given.toByteArray(Charsets.UTF_8), here(token, nonce, host, port, id).toByteArray(Charsets.UTF_8))
     }
 
+    internal fun request(at: PortalAddress.Lan, token: String, nonce: String): Request = Request.Builder().url("http://${at.host}:${at.port}/remote/$ROUTE")
+        .header("Accept", "application/json").header("Connection", "close")
+        .post(JSONObject().put("n", nonce).put("ask", ask(token, nonce, at.host, at.port)).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
+
+    /** Carries no token, so it is the one client that needs no proof. */
+    internal val client: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(ANSWER_MS, TimeUnit.MILLISECONDS).callTimeout(ANSWER_MS, TimeUnit.MILLISECONDS)
+            .proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    }
+    private const val ANSWER_MS = 3_000L
+
     private fun key(token: String): ByteArray = hmac(token.toByteArray(Charsets.UTF_8), LABEL)
 
     private fun hmac(key: ByteArray, text: String): ByteArray =
@@ -90,9 +102,10 @@ internal object PortalAddress {
             (parts[0] == 10 || parts[0] == 172 && parts[1] in 16..31 || parts[0] == 192 && parts[1] == 168)
     }
 
-    /** Every client that sends a pairing's token is built with this. */
-    fun OkHttpClient.Builder.forPortals(usualProxies: () -> ProxySelector? = ProxySelector::getDefault): OkHttpClient.Builder =
-        dns(GuardedDns).proxySelector(NoProxyForHttp(usualProxies)).socketFactory(DirectSockets)
+    /** Every client that sends a pairing's token is built with this: [PortalGate] keeps it back until the Portal has proved itself. */
+    fun OkHttpClient.Builder.forPortals(gate: PortalGate = PortalGate.shared, usualProxies: () -> ProxySelector? = ProxySelector::getDefault): OkHttpClient.Builder =
+        dns(GuardedDns).proxySelector(NoProxyForHttp(usualProxies)).socketFactory(gate.sockets)
+            .addInterceptor(gate.beforeConnecting).addNetworkInterceptor(gate.beforeSending)
 
     /** For the person; null while it isn't known. */
     fun shown(endpoint: String): String? = endpoint.takeIf { it != UNKNOWN }
@@ -118,18 +131,5 @@ internal object PortalAddress {
         override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) {
             usual()?.connectFailed(uri, address, error)
         }
-    }
-
-    /** A plain Java socket may ask the phone for a SOCKS proxy on its own; these don't. */
-    private object DirectSockets : SocketFactory() {
-        override fun createSocket(): Socket = Socket(Proxy.NO_PROXY)
-        override fun createSocket(host: String?, port: Int): Socket =
-            createSocket().apply { connect(InetSocketAddress(host, port)) }
-        override fun createSocket(host: InetAddress?, port: Int): Socket =
-            createSocket().apply { connect(InetSocketAddress(host, port)) }
-        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
-            createSocket().apply { bind(InetSocketAddress(localHost, localPort)); connect(InetSocketAddress(host, port)) }
-        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
-            createSocket().apply { bind(InetSocketAddress(localAddress, localPort)); connect(InetSocketAddress(address, port)) }
     }
 }

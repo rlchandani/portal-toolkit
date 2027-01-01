@@ -147,6 +147,55 @@ class CompanionRepositoryTest {
         assertEquals(CompanionConnection.UNPAIRED, repo.state.value.connection)
     }
 
+    private fun kitchen() = CompanionSession(CompanionDevice("stable", "Kitchen", "http://192.168.1.20:8723", photoFolder = "Pictures/Ada", photoBrowseAll = false), "token-old")
+
+    @Test fun pairingAgainKeepsWhatThisPhoneSetAlsoAtAnotherAddress() = runTest {
+        for (address in listOf("192.168.1.20", "192.168.1.30", "portal.local")) {
+            val http = Http()
+            val usual = http.handle
+            http.handle = { if (it.url.endsWith("/companion")) CompanionResponse(200, """{"ok":true,"deviceId":"stable","name":"Kitchen","capabilities":{}}""") else usual(it) }
+            val store = Store(listOf(kitchen()))
+            val repo = CompanionRepository(CompanionClient(http), store, backgroundScope, UnconfinedTestDispatcher(testScheduler))
+            repo.pair(address, "123456").join()
+            val saved = store.sessions.single()
+            assertEquals(address, listOf("stable", "Kitchen", "http://$address:8723", "paired"), listOf(saved.device.id, saved.device.name, saved.device.endpoint, saved.token))
+            assertEquals(address, "Pictures/Ada" to false, saved.device.photoFolder to saved.device.photoBrowseAll)
+            assertFalse("the old token stays here", http.calls.any { it.sessionToken == "token-old" || "token-old" in it.body.orEmpty() })
+        }
+    }
+
+    @Test fun pairingAgainThatDoesNotWorkLeavesTheEarlierPairing() = runTest {
+        val no = CompanionResponse(403, """{"ok":false,"error":"invalid_pin"}""")
+        val token = CompanionResponse(200, """{"ok":true,"token":"new","name":"Kitchen"}""")
+        val failures = mapOf<String, suspend (CompanionRequest) -> CompanionResponse>(
+            "wrong code" to { no },
+            "nobody there" to { throw java.io.IOException("offline") },
+            "hands out a token, then says nothing" to { if (it.url.endsWith("/pair")) token else throw java.io.IOException("offline") },
+            "hands out a token, but is no Portal" to { if (it.url.endsWith("/pair")) token else CompanionResponse(404, """{"ok":false,"error":"not_found"}""") })
+        for ((what, answer) in failures) {
+            val http = Http().apply { handle = answer }
+            val store = Store(listOf(kitchen()))
+            val repo = CompanionRepository(CompanionClient(http), store, backgroundScope, UnconfinedTestDispatcher(testScheduler))
+            repo.pair("192.168.1.20", "123456").join()
+            assertEquals(what, listOf("token-old" to kitchen().device), store.sessions.map { it.token to it.device })
+            assertFalse(what, http.calls.any { it.sessionToken == "token-old" || "token-old" in it.body.orEmpty() })
+        }
+    }
+
+    @Test fun aCancelledPairingAgainLeavesTheEarlierOne() = runTest {
+        val http = Http()
+        val answer = CompletableDeferred<CompanionResponse>()
+        http.handle = { answer.await() }
+        val store = Store(listOf(kitchen()))
+        val repo = CompanionRepository(CompanionClient(http), store, backgroundScope, UnconfinedTestDispatcher(testScheduler))
+        repo.ready.join()
+        val pending = repo.pair("192.168.1.20", "123456")
+        repo.disconnect()
+        answer.complete(CompanionResponse(200, """{"ok":true,"token":"late","name":"Kitchen"}"""))
+        pending.join()
+        assertEquals(listOf("token-old" to kitchen().device), store.sessions.map { it.token to it.device })
+    }
+
     @Test fun unauthorizedAndOfflinePreserveLastKnownData() = runTest {
         val http = Http()
         val repo = CompanionRepository(CompanionClient(http), Store(listOf(session("a"))), backgroundScope, UnconfinedTestDispatcher(testScheduler))

@@ -14,6 +14,8 @@ class PortalApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: every client that asks a Portal is built with it.
+        com.portalinstaller.data.companion.PhoneForPortals.install(this)
         container = AppContainer(this)
         val started = System.currentTimeMillis()
         kotlin.concurrent.thread(isDaemon = true, name = "photo-leftovers") {

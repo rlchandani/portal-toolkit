@@ -26,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.portalinstaller.data.companion.FileCompanionSessionStore
+import com.portalinstaller.data.companion.PortalGate
 import com.portalinstaller.data.companion.PrefsHouseholdKeySource
 import com.portalinstaller.ui.controlcenter.NoticeLaunch
 import com.portalinstaller.ui.controlcenter.NoticePage
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 
 /** The owner's choice: "Ring when Portal Toolkit is closed". Off by default. */
 object CallStandby {
@@ -78,6 +80,8 @@ class CallStandbyService : Service() {
         ensureChannel(this)
         goForeground(CallStandbyPolicy.Mode.WAITING_FOR_WIFI)
         watchWifi()
+        // A Portal proved itself, or can't any more: the notification counts anew.
+        scope.launch { PortalGate.shared.unable.drop(1).collect { refresh() } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,12 +112,12 @@ class CallStandbyService : Service() {
 
     private fun refresh() {
         scope.launch {
-            val portals = withContext(Dispatchers.IO) { runCatching { FileCompanionSessionStore.create(this@CallStandbyService).load().size }.getOrDefault(0) }
+            val sessions = withContext(Dispatchers.IO) { runCatching { FileCompanionSessionStore.create(this@CallStandbyService).load() }.getOrDefault(emptyList()) }
             val onWifi = synchronized(wifi) { wifi.isNotEmpty() }
-            val mode = CallStandbyPolicy.mode(CallStandby.load(this@CallStandbyService), onWifi, portals,
+            val mode = CallStandbyPolicy.mode(CallStandby.load(this@CallStandbyService), onWifi, sessions.size,
                 PrefsHouseholdKeySource(this@CallStandbyService).peek() != null)
             if (mode == CallStandbyPolicy.Mode.OFF) { stopSelf(); return@launch }
-            goForeground(mode, portals)
+            goForeground(mode, sessions.count { PortalGate.shared.hasProven(it.token) })
             PhoneCalls.setStandby(mode)
         }
     }

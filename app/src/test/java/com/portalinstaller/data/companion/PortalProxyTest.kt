@@ -120,7 +120,8 @@ class PortalProxyTest {
 
     /** The source is all there is to ask: a new client that forgets this setting would show in no other test. */
     @Test fun everyClientInTheAppIsForPortalsOrOnlyForTheInternet() {
-        val internet = setOf("PhotosPickerClient.kt", "MusicOEmbed.kt", "OtaHttp.kt")
+        // The last one asks for the proof and carries no token.
+        val internet = setOf("PhotosPickerClient.kt", "MusicOEmbed.kt", "OtaHttp.kt", "PortalAddressProof.kt")
         val clients = File("src/main/java").walkTopDown().filter { it.extension == "kt" && "OkHttpClient.Builder()" in it.readText() }.toList()
         assertTrue("found ${clients.size}", clients.size >= 6)
         for (file in clients) assertEquals(file.name, file.name !in internet, ".forPortals()" in file.readText())

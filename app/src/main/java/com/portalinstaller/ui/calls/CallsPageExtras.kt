@@ -34,6 +34,7 @@ import com.portalinstaller.data.calls.PhoneMessage
 import com.portalinstaller.data.calls.PhoneMessageCopy
 import com.portalinstaller.data.calls.PhoneMessageList
 import com.portalinstaller.data.calls.PhoneMessageStore
+import com.portalinstaller.data.companion.PortalGate
 import com.portalinstaller.ui.controlcenter.GroupCard
 import com.portalinstaller.ui.controlcenter.SectionTitle
 
@@ -75,6 +76,7 @@ internal fun BackgroundRingingCard() {
     val context = LocalContext.current
     val on by CallStandby.on.collectAsStateWithLifecycle()
     val mode by PhoneCalls.standby.collectAsStateWithLifecycle()
+    val unable by PortalGate.shared.unable.collectAsStateWithLifecycle()
     GroupCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -86,6 +88,10 @@ internal fun BackgroundRingingCard() {
                 }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = on, onCheckedChange = { CallStandby.set(context, it) })
+        }
+        // Said also while the switch is off: nobody should turn it on and wait for a ring that can't come.
+        CallStandbyPolicy.updateLine(unable.mapNotNull { PhoneCalls.portalOf(it)?.name }.sorted())?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
         Text(CallStandbyPolicy.FOOTER, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (on && !CallStandby.ignoresBatteryOptimisations(context)) TextButton(onClick = {

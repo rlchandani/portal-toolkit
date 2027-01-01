@@ -54,9 +54,17 @@ object CallStandbyPolicy {
         else -> Plan(CallWire.MAX_WAIT_MS, REPOLL_MS)
     }
 
-    /** The service's notification (mock: content-light). */
+    /** Portals that can't prove themselves get nothing from a closed app, so they can't ring it. */
+    fun updateLine(names: List<String>): String? = when (names.size) {
+        0 -> null
+        1 -> "Update ${names[0]} so that it can ring while the app is closed."
+        else -> "Update ${names.dropLast(1).joinToString(", ")} and ${names.last()} so that they can ring while the app is closed."
+    }
+
+    /** The service's notification (mock: content-light). [portals]: those that can ring. */
     fun notice(mode: Mode, portals: Int): Pair<String, String> = when (mode) {
-        Mode.LISTENING -> "Ready for Portal calls" to
+        Mode.LISTENING -> if (portals == 0) "No Portal can ring this phone yet" to "Update your Portals so that they can ring while the app is closed"
+            else "Ready for Portal calls" to
             "On home Wi-Fi · ${if (portals == 1) "your Portal" else "$portals Portals"} can ring this phone"
         Mode.WAITING_FOR_WIFI -> "Portal calls paused" to "Not on Wi-Fi · Portals ring this phone again at home"
         Mode.OFF -> "Portal calls" to "Off"
