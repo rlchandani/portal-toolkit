@@ -139,12 +139,15 @@ def announcement(name: str, address: str, port: int) -> bytes:
 class Neighbour:
     """Somebody else at an address on the line: refuses everything, or passes it on to `behind`; with `household` he says this when he is
     asked about the household's key. Of a key that he is given only the fact is kept."""
-    def __init__(self, address: str, behind: str = "", household: dict = None):
+    def __init__(self, address: str, behind: str = "", household: dict = None, port: int = PORT):
         self.address, self.given = address, []
         given = self.given
         subprocess.run(["sudo", "-n", "ip", "addr", "add", f"{address}/24", "dev", "kitline"], check=True, timeout=20, capture_output=True)
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"           # the connection stays open: the app uses it again, and a closed one is no answer
+            timeout = 30
+
             def answer(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 status, told = 404, b'{"ok":false,"error":"not_found"}'
@@ -171,7 +174,7 @@ class Neighbour:
 
             def log_message(self, *_):
                 pass
-        self.server = ThreadingHTTPServer((address, PORT), Handler)
+        self.server = ThreadingHTTPServer((address, port), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.says = None

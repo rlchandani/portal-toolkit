@@ -5,7 +5,9 @@
 
 """python3 -I qa/pairtest/test_address.py: no device. Made-up packets, and a model of a phone that looks for its Portal, with planted faults."""
 import contextlib
+import http.client
 import io
+import json
 import struct
 import sys
 import tempfile
@@ -56,6 +58,26 @@ class Packets(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">HHHHHH", text), (0, 0x8400, 0, 4, 0, 0))
         self.assertIn(b"\x08Kit room\x10_immortal-remote\x04_tcp\x05local\0", text)
         self.assertTrue(text.endswith(bytes(map(int, FALSE.split(".")))))
+
+
+class Stranger(unittest.TestCase):
+    def test_he_answers_on_one_connection_and_keeps_no_key(self):
+        """The app uses a connection again. Closed after each answer, he never got to say that he has no household key."""
+        with mock.patch.object(address.subprocess, "run"):
+            other = address.Neighbour("127.0.0.1", household=address.WITHOUT, port=0)
+            self.addCleanup(other.leave)
+            line = http.client.HTTPConnection(*other.server.server_address, timeout=5)
+            self.addCleanup(line.close)
+            line.connect()
+            first, told = line.sock, []
+            for method, path, body in (("GET", "/remote/companion", None), ("GET", "/remote/household", None),
+                                       ("POST", "/remote/household", b'{"share":true}'), ("POST", "/remote/household", b'{"key":"5ec1e7"}')):
+                line.request(method, path, body)
+                reply = line.getresponse()
+                told.append((reply.status, json.loads(reply.read()).get("configured")))
+                self.assertIs(line.sock, first)
+            self.assertEqual(told, [(404, None), (200, False), (200, False), (200, False)])
+            self.assertEqual(other.given, ["without a key", "with the household key"])
 
 
 class Model(address.AddressTest):
