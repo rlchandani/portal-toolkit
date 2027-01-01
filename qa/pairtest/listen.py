@@ -14,10 +14,13 @@ from duo import DuoTest, Room
 from results import Fault, Unproven
 
 NAMES = {"duo-listen": ("duo-listen/allowed", "duo-listen/left-by-home", "duo-listen/left-by-another-tool", "duo-listen/left-by-the-frame",
-                        "duo-listen/line-cut-and-left")}
+                        "duo-listen/line-cut-and-left", "duo-listen/short-cut")}
 SOON = 5.0                  # somebody left: a second or two
-CUT = 25.0                  # nobody can say goodbye any more: the room must find out by itself
-OPEN = 60.0                 # so long it is watched, to tell how late it was
+CUT = 85.0                  # nobody can say goodbye any more: the room must find out by itself, but not at every short gap
+SHORT = 30.0                # a gap in the Wi-Fi: the listening goes on after it, and nobody has to allow it again
+BACK = 20.0                 # so long after the gap the sound may take to come again
+SOUND = 4000                # bytes a second that reach the listener; the two launchers' own messages are far fewer
+LONGER = 35.0               # so long it is watched after that, to tell how late it was
 
 
 def recording(appops: str) -> bool:
@@ -32,16 +35,26 @@ def recorders(dump: str) -> list:
     return re.findall(r"source client=(\w+)", part)
 
 
+def own_windows(dump: str) -> list:
+    """(title, kind, whether it is drawn) of every window of the launcher in "dumpsys window windows"."""
+    found = []
+    for block in re.split(r"(?m)^\s*Window #\d+ ", dump)[1:]:
+        title = re.match(r"Window\{\S+ \S+ (.*?)\}", block)
+        kind = re.search(r"\bty=(\w+)", block)
+        if PACKAGE in block:
+            found.append((title[1].rpartition("/")[2] if title else "?", kind[1] if kind else "?", "mHasSurface=true" in block))
+    return found
+
+
 def overlays(dump: str) -> int:
-    """How many windows of the launcher lie over everything, in "dumpsys window windows"."""
-    return sum(PACKAGE in block.splitlines()[0] + block and "ty=ACCESSIBILITY_OVERLAY" in block and "mHasSurface=true" in block
-               for block in re.split(r"(?m)^\s*Window #\d+ ", dump)[1:])
+    """How many windows of the launcher lie over everything. Android 10 has no word for this kind, only its number."""
+    return sum(kind in ("ACCESSIBILITY_OVERLAY", "2032") and drawn for _, kind, drawn in own_windows(dump))
 
 
 class ListenTest(DuoTest):
     def run(self, part: str) -> None:
         works = (self.allowed, lambda: self.leaves("the Home key", self.home_key), lambda: self.leaves("another tool", self.other_tool),
-                 lambda: self.leaves("the photo frame", self.frame), self.cut)
+                 lambda: self.leaves("the photo frame", self.frame), self.cut, self.short)
         try:
             self.results.group(f"{part}/", lambda: self.all(NAMES[part], works))
         finally:
@@ -59,7 +72,7 @@ class ListenTest(DuoTest):
     def told(self, room: Room) -> str:
         shell = room.app.device.shell
         ops = " ".join(shell(f"cmd appops get {PACKAGE} RECORD_AUDIO", must=False).split())[:200]
-        return f"appops: {ops}; audio: {recorders(shell('dumpsys audio', must=False))}; windows on top: {self.windows(room)}"
+        return f"appops: {ops}; audio: {recorders(shell('dumpsys audio', must=False))}; windows: {own_windows(shell('dumpsys window windows', must=False))}"
 
     # ---- steps ----
 
@@ -122,9 +135,9 @@ class ListenTest(DuoTest):
 
     def closes(self, how: str, within: float) -> str:
         """From now on: how long until Android says that B's microphone is closed, and its banner gone."""
-        begun = self.clock()
+        begun, end = self.clock(), within + LONGER
         mic = banner = None
-        while (at := self.clock() - begun) < OPEN and (mic is None or banner is None):
+        while (at := self.clock() - begun) < end and (mic is None or banner is None):
             if mic is None and not self.microphone(self.b):
                 mic = at
             if banner is None and self.windows(self.b) <= self.before:
@@ -132,7 +145,7 @@ class ListenTest(DuoTest):
             self.a.app.pause(0.3)
 
         def said(moment) -> str:
-            return f"still there after {OPEN:.0f} s" if moment is None else f"after {moment:.1f} s"
+            return f"still there after {end:.0f} s" if moment is None else f"after {moment:.1f} s"
         words = f"{self.a.name} left by {how}: {self.b.name}'s microphone closed {said(mic)}, its banner gone {said(banner)}"
         if mic is None or banner is None or max(mic, banner) > within:
             picture = f"launcher/{self.a.app.photo('left')}, launcher-b/{self.b.app.photo('still open')}"
@@ -164,10 +177,52 @@ class ListenTest(DuoTest):
         self.a.app.pause(5)
         if not self.microphone(self.b):
             raise Unproven(f"it did not last until the line is cut: {self.told(self.b)}")
-        shell, card = self.a.app.device.shell, self.a.card
-        shell(f"iptables -I INPUT -i {card} -j DROP; iptables -I OUTPUT -o {card} -j DROP")
+        self.line_dead(True)
         try:
             self.home_key()
             return self.closes("the Home key, with its line cut", CUT)
         finally:
-            shell(f"iptables -D INPUT -i {card} -j DROP; iptables -D OUTPUT -o {card} -j DROP")
+            self.line_dead(False)
+
+    def line_dead(self, dead: bool) -> None:
+        word, card = "-I" if dead else "-D", self.a.card
+        self.a.app.device.shell(f"iptables {word} INPUT -i {card} -j DROP; iptables {word} OUTPUT -o {card} -j DROP")
+
+    def arrives(self, seconds: float = 3.0) -> float:
+        """Bytes a second that come in on the listener's card."""
+        def count() -> int:
+            text = self.a.app.device.shell(f"cat /sys/class/net/{self.a.card}/statistics/rx_bytes")
+            if not text.isdigit():
+                raise Unproven(f"no count of what arrives: {text[:80]}")
+            return int(text)
+        before, begun = count(), self.clock()
+        self.a.app.pause(seconds)
+        return (count() - before) / max(0.1, self.clock() - begun)
+
+    def short(self) -> str:
+        """A's line is dead for a while and A stays: the sound comes again by itself. Nobody touches either screen."""
+        self.quiet()
+        silent = self.arrives()
+        self.listens()
+        self.a.app.pause(5)
+        before = self.arrives()
+        if silent >= SOUND or before < SOUND:
+            raise Unproven(f"the count does not tell sound from silence: {silent:.0f} bytes a second before the listening, {before:.0f} during it")
+        self.line_dead(True)
+        try:
+            self.a.app.pause(SHORT)
+            during = "open" if self.microphone(self.b) else "closed"
+        finally:
+            self.line_dead(False)
+        begun = self.clock()
+        back = self.until(lambda: self.microphone(self.b) and self.arrives() >= SOUND, BACK)
+        took = self.clock() - begun
+        if back:
+            self.a.app.pause(10)
+        after = self.arrives()
+        words = (f"line dead for {SHORT:.0f} s, {self.b.name}'s microphone {during} at its end; bytes a second: {before:.0f} before, "
+                 f"{after:.0f} after")
+        if not back or after < SOUND or not self.microphone(self.b):
+            picture = f"launcher/{self.a.app.photo('after the gap')}, launcher-b/{self.b.app.photo('after the gap')}"
+            raise Fault(f"the listening did not come back by itself: {words}; {self.told(self.b)} [{picture}]")
+        return f"came back by itself after {took:.0f} s; {words}"

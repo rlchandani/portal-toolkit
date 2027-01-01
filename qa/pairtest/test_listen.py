@@ -34,6 +34,8 @@ class Android(unittest.TestCase):
             return f"  Window #{number} Window{{a u0 x}}:\n    package={PACKAGE}\n    mAttrs={{ty={kind}}}\n    mHasSurface={surface}\n"
         self.assertEqual(listen.overlays(window(0, "ACCESSIBILITY_OVERLAY") + window(1, "BASE_APPLICATION")), 1)
         self.assertEqual(listen.overlays(window(0, "ACCESSIBILITY_OVERLAY", "false")), 0)
+        self.assertEqual(listen.overlays(window(0, "2032") + window(1, "2032") + window(2, "2038")), 2)
+        self.assertEqual(listen.own_windows(window(0, "2032")), [("x", "2032", True)])
 
 
 class Model(listen.ListenTest):
@@ -74,11 +76,24 @@ class Model(listen.ListenTest):
     def told(self, _):
         return "-"
 
+    def line_dead(self, dead):
+        self.dead, self.cuts = dead, self.cuts + dead
+        if dead and self.delays.get("gap") == "ends":
+            self.open = False
+
+    dead, cuts = False, 0        # the first cut is the one of line-cut-and-left
+
+    def arrives(self, seconds=3.0):
+        self.now += seconds
+        if self.delays.get("gap") == "blind":
+            return 9000.0
+        return 9000.0 if self.open and not self.dead and not (self.delays.get("gap") == "mute" and self.cuts > 1) else 100.0
+
     def goes(self, way):
         self.closing = self.now + self.delays.get(way, 1.0)
 
     def home_key(self):
-        self.goes("home" if self.a.app.device.shell.call_args is None else "cut")
+        self.goes("cut" if self.dead else "home")
 
     def other_tool(self):
         self.goes("tool")
@@ -98,11 +113,14 @@ def outcome(**delays):
 
 class Flow(unittest.TestCase):
     def test_all(self):
-        self.assertEqual(outcome(cut=20.0), ["PASS"] * 5)
-        self.assertEqual(outcome(tool=1e9), ["PASS", "PASS", "FAIL", "PASS", "PASS"])
+        self.assertEqual(outcome(cut=78.0), ["PASS"] * 6)
+        self.assertEqual(outcome(tool=1e9), ["PASS", "PASS", "FAIL", "PASS", "PASS", "PASS"])
         self.assertEqual(outcome(home=12.0)[1], "FAIL")
-        self.assertEqual(outcome(cut=40.0)[4], "FAIL")
+        self.assertEqual(outcome(cut=95.0)[4], "FAIL")
         self.assertEqual(outcome(no_banner=1)[0], "FAIL")
+        self.assertEqual(outcome(gap="ends")[5], "FAIL")
+        self.assertEqual(outcome(gap="mute")[5], "FAIL")        # the microphone is open, and nothing arrives
+        self.assertEqual(outcome(gap="blind")[5], "NOT RUN")
 
 
 if __name__ == "__main__":
