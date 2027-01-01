@@ -329,7 +329,18 @@ jobs:
           KIND: ${{ (startsWith(matrix.part, 'ring') || matrix.part == 'connect') && 'calls' || (matrix.part == 'whereis' || matrix.part == 'address' || matrix.part == 'address-gap') && 'whereis' || startsWith(matrix.part, 'duo-') && 'duo' || 'plain' }}
         run: |
           [ ! -d files/launcher-second ] || export SECOND_LAUNCHER=files/launcher-second
-          bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out
+          code=0
+          bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out || code=$?
+          # An emulator that stands still before anything was checked says nothing: once more, from the start. What was checked is never repeated.
+          if [ "$code" != 0 ] && [ -f out/results.txt ] && grep -q "no answer in" out/results.txt && ! grep -qE "^(PASS|FAIL)" out/results.txt; then
+            echo "::warning::an emulator stood still at the start; once more"
+            for one in kit0 kit1 kitline; do sudo ip link del "$one" 2>/dev/null || true; done
+            rm -rf first && mv out first
+            code=0
+            bash qa/pairtest/run.sh pair "$PART" "files/launcher-$KIND" apks out || code=$?
+            mv first out/first-try
+          fi
+          exit "$code"
       - name: Short result
         if: always()
         run: |
