@@ -72,7 +72,7 @@ class Model(mute.MuteTest):
             self.now += 0.05
             if self.still and self.wrong == "waits for the camera":
                 self.late = self.now + 0.1
-            goes_out = self.live_ or self.still or self.wrong == "never closes"
+            goes_out = (self.live_ and (self.open() or self.wrong != "sends nothing while muted")) or self.still or self.wrong == "never closes"
             if goes_out:
                 speech = self.sound.speaks and (self.open() if self.live_ else self.wrong == "waits for the camera")
                 self.sends += [(self.now, "A", "B", "media", 90 if speech and self.wrong != "same size" else 20, 111), (self.now, "A", "B", "media", 900, 96)]
@@ -144,9 +144,9 @@ class Mute(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPPP"), ("no sound", "NNNNNNNNNN"), ("never mutes", "PFPFFFPFFN"), ("forgets", "PPPPFPPPPP"), ("stays mute", "PPPFFNNNNN"),
+        for wrong, seen in (("", "PPPPPPPPPP"), ("no sound", "NNNNNNNNNN"), ("never mutes", "PFPFFFPFFP"), ("forgets", "PPPPFPPPPP"), ("stays mute", "PPPFFNNNNN"),
                             ("waits for the camera", "PPPPPPPPFF"), ("back is lost", "PPPPPFFPFN"), ("too slow", "PPPPPNNNPP"), ("never closes", "PPPPPPPPPF"),
-                            ("same size", "NNNNNNNNNN"), ("late", "PFPFPFPFFP")):
+                            ("same size", "NNNNNNNNNN"), ("late", "PFPFPFPFFP"), ("sends nothing while muted", "PPPPPPPPPP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 

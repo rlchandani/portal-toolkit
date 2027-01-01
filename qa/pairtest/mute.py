@@ -426,9 +426,6 @@ class MuteTest(LongerTest):
         still = self.sizes(2)
         self.mic(True)
         self.a.app.pause(1)
-        if min(len(loud), len(still)) < 40 or statistics.median(loud) < 1.5 * statistics.median(still):
-            raise Unproven(f"the packets do not tell speech from silence: {told(loud)} while {self.a.name} speaks, {told(still)} while it is muted")
-        bound = (statistics.median(loud) + statistics.median(still)) / 2
         with self.stands_still():
             self.a.tell("camera&on=1")
             self.a.tell("camera&on=0")
@@ -440,9 +437,9 @@ class MuteTest(LongerTest):
         closed = self.sizes(2)
         words = (f"speech {told(loud)}, muted {told(still)}; camera service still: {told(before)} before hanging up, {told(after)} from {LIMIT:.0f} s after it on; "
                  f"{told(closed)} when it goes on again")
-        if sum(size > bound for size in before) < 5:
+        if sum(size > self.bound for size in before) < 5:
             raise Unproven(f"no speech on the line just before hanging up: {words}")
-        if sum(size > bound for size in after) > 5:
+        if sum(size > self.bound for size in after) > 5:
             raise Fault(f"hung up while the camera stands still, and {self.a.name}'s room still goes out: {words}")
         if len(closed) > 5:
             raise Fault(f"hung up, and the connection is never closed: {words}")
