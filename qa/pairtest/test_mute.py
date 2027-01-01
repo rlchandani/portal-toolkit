@@ -117,6 +117,14 @@ class Model(mute.MuteTest):
     def camera(self):
         self.text += OPENING.format(self.now) + THERE.format(self.now + 0.6)
 
+    def closes(self):
+        took = 0.2 if self.wrong == "quick camera" else 1.6
+        self.text += f"  {self.now + took:.3f}  1  1 I org.webrtc.Logging: Camera2Session: Stop done\n"
+        if self.wrong == "waits for the closing" and not self.quick:
+            self.late = self.now + took
+
+    quick = False           # the camera was only just turned on
+
     def told_(self, what):
         if what.startswith("mic"):
             if self.wrong == "late" and what.endswith("0"):
@@ -124,13 +132,17 @@ class Model(mute.MuteTest):
             self.mic_ = what.endswith("1") and not (self.wrong == "back is lost" and "opening" in self.text)
         elif what == "camera&on=1":
             self.camera()
+        elif what == "camera&on=0":
+            self.closes()
         elif what == "hangup":
+            self.closes()
             self.ended = self.now
             self.over()
 
     def shell(self, command, **_):
         if command.startswith("log -t"):
-            self.text += MARK.format(self.now + (5 if self.wrong == "too slow" else 0))
+            self.quick = "closes" not in command
+            self.text += MARK.replace("x\n", command.rpartition(" ")[2] + "\n").format(self.now + (5 if self.wrong == "too slow" else 0))
         elif command.startswith("pidof"):
             return "412"
         elif command.startswith("kill"):
@@ -153,9 +165,9 @@ class Mute(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPPPPP"), ("no sound", "NNNNNNNNNNNN"), ("never mutes", "PFPFFFPFFPFP"), ("forgets", "PPPPFPPPPPPP"), ("stays mute", "PPPFFNNNNNNN"),
-                            ("waits for the camera", "PPPPPPPPPPFF"), ("back is lost", "PPPPPFFPPPFN"), ("too slow", "PPPPPNNNPPPP"), ("never closes", "PPPPPPPPPPPF"),
-                            ("same size", "NNNNNNNNNNNN"), ("late", "PFPFPFPFFPFP"), ("sends nothing while muted", "PPPPPPPPPPPP"), ("sends after the end", "PPPPPPPPPFPP")):
+        for wrong, seen in (("", "PPPPPPPPPPPP"), ("no sound", "NNNNNNNNNNNN"), ("never mutes", "PFPFFFPFFNNP"), ("forgets", "PPPPFPPPPPPP"), ("stays mute", "PPPFFNNNNNNN"),
+                            ("waits for the camera", "PPPPPPPPFFFF"), ("back is lost", "PPPPPFFPPPFN"), ("too slow", "PPPPPNNNNNPP"), ("never closes", "PPPPPPPPPPPF"),
+                            ("same size", "NNNNNNNNNNNN"), ("late", "PFPFPFPNNNNP"), ("sends nothing while muted", "PPPPPPPPPPPP"), ("sends after the end", "PPPPPPPPPFPP"), ("quick camera", "PPPPPPPPNNPP"), ("waits for the closing", "PPPPPPPPFPFP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 

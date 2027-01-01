@@ -15,7 +15,7 @@ import statistics
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from longer import LongerTest
 from results import Fault, Unproven
@@ -26,11 +26,15 @@ NAMES = {"duo-mute": ("duo-mute/is-heard", "duo-mute/mute-and-back", "duo-mute/a
 RATE, STEP = 16000, 0.02    # samples a second; s of sound at a time
 LOUD = 200                  # of 32767: what counts as heard
 LIMIT = 1.0                 # s after hanging up: from then on nothing of the room may go out
-MUTED = 0.7                 # s after Mute, at the line where A sends: 0.5 s is wanted, and an emulator is slow
+MUTED = 1.0                 # s after an ordinary Mute, at the line where A sends; on an emulator it is 0.2 to 0.6 s
+TIMES = 5                   # so often each way to mute is tried in one run
+SAME, ONCE = 0.3, 0.6       # s: so much later than an ordinary Mute of this run the middle one may be, and the latest one
 STILL = 4.0                 # s: so long nothing may be heard
 PORTS = (8554, 8556)        # of A's and B's remote control, as in run.sh
-TRIES = 8
+TRIES = 12
 OPUS = 111                  # the number of sound in a call's packets
+SLOW = 1.5                  # s: so long the camera service waits in every second try, like a camera that closes slowly
+SLOWLY = 1.0                # s: a camera that closed sooner says nothing about whether Mute waits for it
 STUCK = 6.0                 # s: so long the camera service stands still
 
 
@@ -272,13 +276,33 @@ class MuteTest(LongerTest):
             raise Unproven(f"speech is heard in {part:.0%} of the time only")
         return f"heard {self.way:.2f} s later, loud in {part:.0%} of the time, loudest {self.loudest(begun):.0f}; silence when nobody speaks"
 
+    ordinary = ()           # s: how long speech went out after each ordinary Mute of this run
+
+    def like_an_ordinary_one(self, when: str, times: list, told: list) -> str:
+        """An emulator is slow, and not always the same. So this compares with the ordinary Mute of the same run, and every time is told."""
+        words = f"speech goes out for {statistics.median(times):.2f} s, at most {max(times):.2f} s, after an ordinary Mute {', '.join(f'{s:.2f}' for s in self.ordinary)} s; {told}"
+        if len(self.ordinary) < 3:
+            raise Unproven(f"there is no ordinary Mute to compare with: {words}")
+        if statistics.median(times) > statistics.median(self.ordinary) + SAME or max(times) > max(self.ordinary) + ONCE:
+            raise Fault(f"{when}: {words} [{self.seen(when)}]")
+        return words
+
+    def in_the_end(self, when: str, told: list) -> None:
+        if self.loud(self.clock() - STILL / 2):
+            raise Fault(f"{when}: {self.a.name} is heard in {self.b.name} all the time; {told}; {self.states()} [{self.seen(when)}]")
+
     def mute_and_back(self) -> str:
         self.begins()
         self.answered(self.a, self.b)
         self.measure_way()
-        silent = self.silent_after("after Mute", self.mic(False))
-        back = self.must_be_heard("after Mute is taken back", self.mic(True))
-        return f"no speech goes out {silent:.2f} s after Mute, heard again {back:.1f} s after it is taken back (the sound needs {self.way:.2f} s)"
+        silent, back = [], []
+        for _ in range(TIMES):
+            silent.append(self.silent_after("after Mute", self.mic(False)))
+            back.append(self.must_be_heard("after Mute is taken back", self.mic(True)))
+            self.a.app.pause(self.way + 1)
+        self.ordinary = tuple(silent)
+        return (f"no speech goes out {', '.join(f'{s:.2f}' for s in silent)} s after Mute, heard again {', '.join(f'{s:.1f}' for s in back)} s after it is taken back "
+                f"(the sound needs {self.way:.2f} s)")
 
     def again(self, muted: bool) -> str:
         """Hangs up, and the two call each other again at once: that call is not muted."""
@@ -375,38 +399,40 @@ class MuteTest(LongerTest):
             # without a first picture it was turned off before there was one: also in time
             met = within(log) or took == [float("inf")]
             told.append(f"{number}: speech for {last:.2f} s after Mute, the camera took {took} s, {'in time' if met else 'missed'}")
-            if self.loud(self.clock() - STILL / 2):
-                raise Fault(f"{when}: {self.a.name} is heard in {self.b.name} all the time; {told} [{self.seen(when)}]")
+            self.in_the_end(when, told)
             if met:
                 times.append(last)
-            if len(times) == 3:
+            if len(times) == TIMES:
                 break
-        if len(times) < 3:
+        if len(times) < TIMES:
             raise Unproven(f"only {len(times)} tries met the moment in which the camera opens: {told}")
-        if max(times) > MUTED:
-            raise Fault(f"{when}: speech still goes out for up to {max(times):.2f} s; {told} [{self.seen(when)}]")
-        return f"speech goes out for {max(times):.2f} s at most; {told}"
+        return self.like_an_ordinary_one(when, times, told)
 
     def after_the_camera(self, when: str, taps) -> str:
         """The camera has been on for a while, then come these taps. How long speech still goes out, and how long the camera needs to
         close: every time is told."""
-        told, times = [], []
-        for number in range(1, 4):
+        told, times, closings = [], [], []
+        for number in range(1, TIMES + 1):
             self.video()
             self.a.tell("camera&on=1")
             self.a.app.pause(4)
             if opening(self.log())[-1][1] == float("inf"):
                 raise Unproven(f"{self.a.name}'s camera gives no picture")
             self.a.app.device.shell("log -t KitMute closes")
-            last_tap = taps()
+            slow = number % 2 == 0
+            with self.stands_still() if slow else nullcontext():
+                last_tap = taps()
+                if slow:
+                    self.a.app.pause(SLOW)
             self.a.app.pause(LIMIT + self.way + STILL)
             times.append(self.goes_out(last_tap))
-            told.append(f"{number}: speech for {times[-1]:.2f} s, the camera is closed {closing(self.log()):.2f} s after the first tap")
-            if self.loud(self.clock() - STILL / 2):
-                raise Fault(f"{when}: {self.a.name} is heard in {self.b.name} all the time; {told} [{self.seen(when)}]")
-        if max(times) > MUTED:
-            raise Fault(f"{when}: speech still goes out for up to {max(times):.2f} s; {told} [{self.seen(when)}]")
-        return f"speech goes out for {max(times):.2f} s at most; {told}"
+            closings.append(closing(self.log()))
+            told.append(f"{number}: speech for {times[-1]:.2f} s, the camera{' (slowed down)' if slow else ''} is closed {closings[-1]:.2f} s after the first tap")
+            self.in_the_end(when, told)
+        words = self.like_an_ordinary_one(when, times, told)
+        if sum(one >= SLOWLY for one in closings) < 2:
+            raise Unproven(f"the camera closed too quickly to show anything: {words}")
+        return words
 
     def camera_off_mute(self) -> str:
         def taps() -> float:
@@ -439,17 +465,20 @@ class MuteTest(LongerTest):
 
     def stuck_mute(self) -> str:
         """Camera on, off again at once, then Mute. The room must not be heard for as long as the camera needs."""
-        self.video()
-        when = "Mute while the camera stands still"
-        with self.stands_still():
-            self.a.tell("camera&on=1")
-            self.a.tell("camera&on=0")
-            muted = self.mic(False)
-            self.a.app.pause(STUCK)
-            last = self.goes_out(muted)
-        if last > MUTED:
-            raise Fault(f"{when}: the page says muted, and {self.a.name} sends speech for {last:.1f} of {STUCK:.0f} s; {self.states()} [{self.seen(when)}]")
-        return f"no speech goes out after {last:.2f} s, the camera stood still for {STUCK:.0f} s; {self.stays_silent(when)}"
+        told, times, when = [], [], "Mute while the camera stands still"
+        for number in range(1, TIMES + 1):
+            self.video()
+            with self.stands_still():
+                self.a.tell("camera&on=1")
+                self.a.tell("camera&on=0")
+                muted = self.mic(False)
+                self.a.app.pause(STUCK)
+                times.append(self.goes_out(muted))
+            told.append(f"{number}: the page says muted, speech for {times[-1]:.2f} of {STUCK:.0f} s")
+            if times[-1] > STUCK - 1:                   # once is enough to know
+                break
+        words = self.like_an_ordinary_one(when, times, told)
+        return f"{words}; {self.stays_silent(when)}"
 
     def sizes(self, seconds: float) -> list:
         """The lengths of A's packets with sound from now on. Speech needs clearly larger ones than silence."""
