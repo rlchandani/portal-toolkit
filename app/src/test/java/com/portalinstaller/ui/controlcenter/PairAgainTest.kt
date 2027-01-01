@@ -7,6 +7,7 @@
 package com.portalinstaller.ui.controlcenter
 
 import com.portalinstaller.data.companion.CompanionDevice
+import com.portalinstaller.data.companion.DiscoveredPortal
 import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.PortalTroubles
 import org.junit.Assert.assertEquals
@@ -36,6 +37,27 @@ class PairAgainTest {
         assertEquals("Kitchen proved that it is at this address.", PairAgain.addressHint("Kitchen", false, at, at))
         for ((proven, typed) in listOf(null to "", null to at, at to "http://192.168.1.66:8723"))
             assertTrue(PairAgain.addressHint("Kitchen", false, proven, typed).startsWith("Enter the address that Kitchen shows"))
+    }
+
+    @Test fun namesFromTheNetworkAreOneShortVisibleLine() {
+        assertEquals("Kitchen", OfferedPortal.cleanName("Kitchen"))
+        assertEquals("Mom's room (2)", OfferedPortal.cleanName("  Mom's \n room\t(2) "))
+        assertEquals("bidi and zero width", "Kit chen", OfferedPortal.cleanName("\u202EKit\u202C\u2066\u200B\u2069chen\uFEFF"))
+        assertEquals("Küche", OfferedPortal.cleanName("Küche"))
+        assertEquals("St. John room", OfferedPortal.cleanName("St. John room"))
+        val long = OfferedPortal.cleanName("Kitchen ".repeat(30))!!
+        assertTrue(long.length <= 40 && long.endsWith("…"))
+        for (nothing in listOf("", "   ", "\u200B\n\u202E")) assertEquals(null, OfferedPortal.cleanName(nothing))
+    }
+
+    @Test fun aNameThatLooksLikeAnAddressIsNotOffered() {
+        for (name in listOf("192.168.1.20", "Kitchen 192.168.1.20:8723", "Kitchen · 10.0.0.5", "192\u200B.168.1.20", "１９２．１６８．１．２０", "192 . 168 . 1 . 20",
+            "portal:8723", "Kitchen :8723", "http://kitchen", "kitchen.local", "fe80::1", "192.168.1"))
+            assertEquals(name, null, OfferedPortal.cleanName(name))
+        val found = listOf(DiscoveredPortal("Kitchen · 192.168.1.20", "http://192.168.1.66:8723"), DiscoveredPortal("Kitchen", "http://192.168.1.20:8723"))
+        assertEquals(listOf(OfferedPortal("192.168.1.20:8723", "Kitchen", "http://192.168.1.20:8723")), OfferedPortal.of(found))
+        assertEquals("false names don't use up the five places", 5,
+            OfferedPortal.of(List(20) { DiscoveredPortal("10.0.0.$it", "http://10.0.0.$it:8723") } + List(7) { DiscoveredPortal("Room $it", "http://10.0.1.$it:8723") }).size)
     }
 
     @Test fun theTextNamesTheReasonAndTheWay() {

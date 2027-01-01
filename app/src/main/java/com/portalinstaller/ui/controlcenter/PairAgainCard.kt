@@ -13,8 +13,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.portalinstaller.data.companion.CompanionDevice
+import com.portalinstaller.data.companion.DiscoveredPortal
+import com.portalinstaller.data.companion.PortalAddress
 import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.PortalTroubles
+import java.text.Normalizer
 
 /** Words and choices for "Pair again" (pure, JVM-tested). */
 internal object PairAgain {
@@ -37,6 +40,31 @@ internal object PairAgain {
     /** Home: paired Portals besides the viewed one (it has its own card) whose pairing ended, e.g. noticed by the doorbell. */
     fun others(devices: List<CompanionDevice>, activeId: String?, troubles: PortalTroubles): List<CompanionDevice> =
         devices.filter { it.id != activeId && troubles.of(it.id) == PortalTrouble.PAIRING_ENDED }
+}
+
+/** A Portal found on the network, as the pairing dialog offers it. Anybody can announce one, under any name. */
+internal data class OfferedPortal(val address: String, val name: String, val endpoint: String) {
+    companion object {
+        private const val MOST = 5
+        private const val NAME_LENGTH = 40
+        private val UNSEEN = setOf(CharCategory.CONTROL, CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
+            CharCategory.PRIVATE_USE, CharCategory.SURROGATE, CharCategory.UNASSIGNED)
+        private val ADDRESS = listOf(Regex("""\d{1,3}\s*\.\s*\d{1,3}\s*\.\s*\d{1,3}"""), Regex(""":\s*\d{2,}"""), Regex("""://"""),
+            Regex("""[0-9a-fA-F]*:[0-9a-fA-F]*:"""), Regex("""^\S+\.\S{2,}$"""))
+
+        fun of(found: List<DiscoveredPortal>): List<OfferedPortal> = found.mapNotNull { portal ->
+            cleanName(portal.name)?.let { OfferedPortal(PortalAddress.short(portal.endpoint), it, portal.endpoint) }
+        }.take(MOST)
+
+        /** One short line of visible characters; null when nothing is left or when it could be taken for an address. */
+        fun cleanName(raw: String): String? {
+            // NFKC turns look-alikes such as wide digits and one-dot leaders into what they look like.
+            val plain = Normalizer.normalize(raw, Normalizer.Form.NFKC).map { if (it.category in UNSEEN) ' ' else it }.joinToString("")
+                .replace(Regex("""\s+"""), " ").trim()
+            if (plain.isEmpty() || ADDRESS.any { it.containsMatchIn(plain) }) return null
+            return if (plain.length <= NAME_LENGTH) plain else plain.take(NAME_LENGTH - 1).trim() + "…"
+        }
+    }
 }
 
 /** A removed phone, one unused for 180 days, or one with another household key: offer the fix. */

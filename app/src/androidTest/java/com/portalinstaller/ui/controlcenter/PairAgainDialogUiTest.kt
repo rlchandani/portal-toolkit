@@ -40,7 +40,7 @@ class PairAgainDialogUiTest {
 
     private fun show(again: String?) = compose.setContent {
         PairPortalDialog(ControlCenterState(devices = listOf(CompanionDevice("k", "Kitchen", old)),
-            discovered = listOf(DiscoveredPortal("Kitchen", found))), address, again, proven, onAddress = { address = it }, onDismiss = {},
+            discovered = listOf(DiscoveredPortal("Kitchen · 192.168.1.20:8723", "http://192.168.1.66:8723"), DiscoveredPortal("Kitchen", found))), address, again, proven, onAddress = { address = it }, onDismiss = {},
             onPair = { to, _ -> paired += to })
     }
 
@@ -53,7 +53,8 @@ class PairAgainDialogUiTest {
         compose.onNodeWithText("192.168.1.20", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Six-digit PIN").performScrollTo().performTextInput("123456")
         compose.onNodeWithText("Pair").assertIsNotEnabled()
-        compose.onNodeWithText("Kitchen · 192.168.1.30:8723").performScrollTo().performClick()
+        compose.onNodeWithText("calls itself “Kitchen”", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("192.168.1.30:8723", useUnmergedTree = true).performScrollTo().performClick()
         compose.onNodeWithText("Pair").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(found), paired) }
     }

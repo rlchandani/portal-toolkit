@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -793,10 +794,18 @@ internal fun PairPortalDialog(
                     supportingText = { Text("Optional if included in the pairing link.") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 if (state.discovering) Text("Looking for Portals on your network…", style = MaterialTheme.typography.bodySmall)
-                state.discovered.take(5).forEach {
-                    TextButton(onClick = { onAddress(it.endpoint) }) { Text("${it.name} · ${PortalAddress.short(it.endpoint)}") }
+                val offered = remember(state.discovered) { OfferedPortal.of(state.discovered) }
+                offered.forEach {
+                    TextButton(onClick = { onAddress(it.endpoint) }, Modifier.fillMaxWidth()) {
+                        // The address on a line of its own: a name says whatever its sender likes.
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(it.address, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text("calls itself “${it.name}”", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
-                if (state.discovered.isNotEmpty()) Text("A name can be copied. Pick the one whose address is also on your Portal’s screen.",
+                if (offered.isNotEmpty()) Text("A name can be copied. Pick the one whose address is also on your Portal’s screen.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("For access away from home, use an existing VPN or private HTTPS address.",
                     style = MaterialTheme.typography.bodySmall)
