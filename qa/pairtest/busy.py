@@ -205,7 +205,7 @@ class BusyTest(DoorbellTest):
         try:
             if not self.until(lambda: not self.awake(), TIMEOUT * 3):
                 raise Unproven(f"the screen stays on for {TIMEOUT * 3} s also when nobody listens")
-            return f"on Home it goes dark after {self.clock() - begun:.0f} s"
+            return f"on Home it goes dark, {self.clock() - begun:.0f} s after it was told to do so after {TIMEOUT} s without a touch"
         finally:
             self.untouched(False)
 
@@ -218,8 +218,10 @@ class BusyTest(DoorbellTest):
             while (at := self.clock() - begun) < TIMEOUT * 4:
                 awake, open_ = self.awake(), self.microphone(self.b)
                 if not awake or not open_:
-                    raise Fault(f"{at:.0f} s after the last touch: {self.a.name}'s screen is {'on' if awake else 'dark'}, "
-                                f"{self.b.name}'s microphone is {'open' if open_ else 'closed'}; a screen goes dark after {TIMEOUT} s")
+                    self.a.app.pause(5)
+                    later = "open" if self.microphone(self.b) else "closed"
+                    raise Fault(f"nobody touches {self.a.name} while it listens: {at:.0f} s after its screen was told to go dark after {TIMEOUT} s it is "
+                                f"{'on' if awake else 'dark'}; {self.b.name}'s microphone is {'open' if open_ else 'closed'}, 5 s later {later}")
                 self.a.app.pause(1)
             return f"{self.a.name} listens for {at:.0f} s untouched, with its screen on; a screen goes dark after {TIMEOUT} s"
         finally:
