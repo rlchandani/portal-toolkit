@@ -281,6 +281,16 @@ class Phone(App):
             self.pause(2)
         raise Unproven("the phone has no Wi-Fi")
 
+    def line(self) -> str:
+        """The second card, for everything that must come straight from the Portal and not through the runner."""
+        shell = self.device.shell
+        card = shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
+        if len(card) < 5:
+            raise Unproven("the phone has no second card")
+        shell(f"ip link set {card[4]} up; ip addr add 192.168.77.4/24 dev {card[4]}; ip rule add to 192.168.77.0/24 lookup main pref 499; "
+              f"ip route add {'224.0.0.0/4'} dev {card[4]} table main", must=False)
+        return " ".join(shell("ip -o -4 addr show", must=False).split())
+
     def sound(self) -> str:
         """The Portal's Wi-Fi address (portal.py) is reached over the card of run.sh."""
         shell = self.device.shell
@@ -296,6 +306,7 @@ class Phone(App):
         user = self.device.shell(f"stat -c %u /data/data/{PACKAGE}")
         self.device.shell(f"iptables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
                           f"iptables -I OUTPUT -m owner --uid-owner {user} -d 10.0.3.0/24 -j ACCEPT && "
+                          f"iptables -I OUTPUT -m owner --uid-owner {user} -d 192.168.77.0/24 -j ACCEPT && "
                           f"ip6tables -I OUTPUT -m owner --uid-owner {user} ! -o lo -j REJECT && "
                           f"iptables -I OUTPUT -o lo -p tcp --dport {AWAY_PORT} -j DROP")
 

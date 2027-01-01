@@ -35,15 +35,16 @@ def kind(data: bytes) -> str:
     return "stun" if first < 4 else "dtls" if 20 <= first < 64 else "media" if 128 <= first < 192 else "other"
 
 
-def packets(raw: bytes):
-    """(seconds since 1970, from, to, kind, length, payload type) of every IPv4 UDP packet in a pcap file, also one that is still written."""
+def packets(raw: bytes, word: bytes = b""):
+    """(seconds since 1970, from, to, kind, length, payload type) of every IPv4 UDP packet in a pcap file, also one that is still written;
+    with a word only those that contain it."""
     if raw[:4] not in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
         return
     part, at = (1e6 if raw[:4] == b"\xd4\xc3\xb2\xa1" else 1e9), 24
     while at + 16 <= len(raw):
         seconds, fraction, length, _ = struct.unpack_from("<IIII", raw, at)
         frame, at = raw[at + 16:at + 16 + length], at + 16 + length
-        if len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[23] != 17:
+        if word not in frame or len(frame) < 42 or frame[12:14] != b"\x08\x00" or frame[23] != 17:
             continue
         start = 14 + (frame[14] & 15) * 4
         data = frame[start + 8:]

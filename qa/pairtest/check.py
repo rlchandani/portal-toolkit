@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 
 import connect as connected                                 # noqa: E402
 import facts                                                # noqa: E402
+import nearby                                               # noqa: E402
 import pairtest                                             # noqa: E402
 import phone                                                # noqa: E402
 import portal                                               # noqa: E402
@@ -26,7 +27,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES}
 
 
 class Log:
@@ -125,7 +126,7 @@ def main() -> int:
         commit = (given.launcher / "commit").read_text().strip()
         print(f"launcher {launcher} {commit[:10]}; phone on Android {phone.prepare(handset, eleven_o_clock())}", flush=True)
         between = connect(portal_app, handset, room)
-        test = connected.ConnectTest if given.part in connected.NAMES else ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
+        test = nearby.NearbyTest if given.part in nearby.NAMES else connected.ConnectTest if given.part in connected.NAMES else ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
         test(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
         judge(results, logs, given.out)
     except Stopped as error:

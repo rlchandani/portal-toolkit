@@ -19,7 +19,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -75,12 +75,12 @@ jobs:
           case $JOBS in
             all | both) parts='["pair","connect","update-1.8.16","update-1.8.21"]' ;;
             updates) parts='["update-1.8.16","update-1.8.21"]' ;;
-            ring | ring-closed | connect) parts="[\"$JOBS\"]" ;;
+            ring | ring-closed | connect | nearby) parts="[\"$JOBS\"]" ;;
             *) parts='["pair","connect"]' ;;
           esac
           # two kinds of launcher: one as it is, and one that can be told to call (see below)
           case $JOBS in
-            updates) kinds='["plain"]' ;;
+            updates | nearby) kinds='["plain"]' ;;
             ring | ring-closed | connect) kinds='["calls"]' ;;
             *) kinds='["plain","calls"]' ;;
           esac
@@ -225,7 +225,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
