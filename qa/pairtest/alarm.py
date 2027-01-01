@@ -16,6 +16,7 @@ NAMES = {"duo-alarm": ("duo-alarm/alarm-alone", "duo-alarm/power-key-just-before
 AIMS = (0.8, 0.5, 0.2) * 4  # s before the alarm
 KEY = 0.4                   # s: "input" needs about so long until the key is pressed
 ENOUGH = 6                  # so many tries must have met the moment
+SURE = 3                    # and it goes on, if it can, until so many surely were of the right kind
 NEAR, LIT = 1.5, 2.5
 ENDED = 6.0                 # s after the alarm: so long both may need to end the call
 LABEL = "Kit alarm"
@@ -30,6 +31,22 @@ def slept(log: str, due: float):
         return None
     on = [at for at in times("Waking up from") if at > off[-1]]
     return due - off[-1], (on[0] - off[-1] if on else 99.0)
+
+
+def late(log: str, due: float) -> str:
+    """Whether the word of the dark screen came while the call page was paused and not yet stopped: "surely", "possible" or "no". Android
+    notes when everybody has had that word and how many ms it took; the page got it somewhere in between."""
+    told = [(float(at) - int(ms) / 1000, float(at)) for at, ms in re.findall(r"(?m)^\s*(\d+\.\d+) .*power_screen_broadcast_done: \[0,(\d+),", log)
+            if due - 5 < float(at) < due + 15]
+
+    def page(what: str, after: float) -> float:
+        times = [float(at) for at in re.findall(rf"(?m)^\s*(\d+\.\d+) .*am_on_{what}_called: \[0,[\w.]+\.CallActivity,", log)]
+        return next((at for at in times if at >= after), float("inf"))
+    paused = page("paused", due - 5)
+    stopped = page("stop", paused)
+    if any(sent >= paused and done <= stopped for sent, done in told):
+        return "surely"
+    return "possible" if any(sent <= stopped and done >= paused for sent, done in told) else "no"
 
 
 def met(gap) -> bool:
@@ -93,7 +110,7 @@ class AlarmTest(LongerTest):
 
     def key(self) -> str:
         """The key some moments before the alarm, again and again; only tries that met the moment count."""
-        told, hits = [], 0
+        told, hits, kinds = [], 0, {"surely": 0, "possible": 0, "no": 0}
         for number, aim in enumerate(AIMS, 1):
             try:
                 due = self.called()
@@ -103,19 +120,22 @@ class AlarmTest(LongerTest):
             self.b.app.device.shell(f"while [ $(($(date +%s%N) / 1000000)) -lt {due - round((aim + KEY) * 1000)} ]; do :; done; input keyevent KEYCODE_POWER",
                                     seconds=150)
             self.wait_until(due + round(ENDED * 1000))
-            gap = slept(self.b.app.device.shell("logcat -d -v epoch | grep PowerManagerService", must=False), due / 1000)
+            log = self.b.app.device.shell("logcat -d -b main,system,events -v epoch | grep -E 'PowerManagerService|power_screen_broadcast|am_on_(paused|stop)_called'",
+                                          must=False, seconds=60)
+            gap = slept(log, due / 1000)
             if not met(gap):
                 told.append(f"{number}: missed ({gap and tuple(round(s, 1) for s in gap)})")
                 continue
-            hits += 1
-            told.append(f"{number}: {gap[0]:.1f} s before, lit again after {gap[1]:.1f} s")
+            hits, kind = hits + 1, late(log, due / 1000)
+            kinds[kind] += 1
+            told.append(f"{number}: {gap[0]:.1f} s before, lit again after {gap[1]:.1f} s, late word: {kind}")
             left = [f"{room.name} is still in the call ({room.phase()})" for room in (self.a, self.b) if room.phase()]
             if self.microphone(self.b):
                 left.append(f"{self.b.name}'s microphone is open")
             if left:
                 raise Fault(f"{'; '.join(left)}, {ENDED:.0f} s after the alarm. Tries: {told} [launcher-b/{self.b.app.photo('alarm after the key')}]")
-            if hits == ENOUGH:
+            if hits >= ENOUGH and kinds["surely"] >= SURE:
                 break
         if hits < ENOUGH:
             raise Unproven(f"only {hits} of {len(told)} tries met the moment, {ENOUGH} are wanted: {told}")
-        return f"{hits} tries met the moment, each time the call ended on both sides and the microphone closed: {told}"
+        return f"{hits} tries met the moment, the word of the dark screen came late to the call page: {kinds}; each time the call ended on both sides and the microphone closed: {told}"

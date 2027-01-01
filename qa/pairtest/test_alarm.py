@@ -33,6 +33,21 @@ class Moment(unittest.TestCase):
         self.assertFalse(alarm.met(alarm.slept(LOG, 1059.0)))           # after the alarm
         self.assertFalse(alarm.met(alarm.slept(LOG.rpartition("         1060")[0], 1060.0)))      # never lit again
 
+    def test_late(self):
+        def log(done, ms, paused, stopped=None):
+            lines = [f"   {paused:.3f}  1  1 I am_on_paused_called: [0,com.immortal.launcher.CallActivity,performPause]",
+                     f"   {done:.3f}  1  1 I power_screen_broadcast_done: [0,{ms},1]",
+                     f"   {done + 0.1:.3f}  1  1 I power_screen_broadcast_done: [1,20,1]"]
+            if stopped:
+                lines.append(f"   {stopped:.3f}  1  1 I am_on_stop_called: [0,com.immortal.launcher.CallActivity,LIFECYCLER_STOP_ACTIVITY]")
+            return "\n".join(lines)
+        self.assertEqual(alarm.late(log(1061.0, 200, 1060.5, 1062.0), 1060.0), "surely")
+        self.assertEqual(alarm.late(log(1061.0, 200, 1060.5), 1060.0), "surely")            # the page is never stopped
+        self.assertEqual(alarm.late(log(1061.0, 900, 1060.5, 1062.0), 1060.0), "possible")
+        self.assertEqual(alarm.late(log(1060.2, 100, 1060.5, 1062.0), 1060.0), "no")        # before the page was paused
+        self.assertEqual(alarm.late(log(1063.0, 100, 1060.5, 1062.0), 1060.0), "no")        # after it was stopped
+        self.assertEqual(alarm.late("", 1060.0), "no")
+
 
 class Model(alarm.AlarmTest):
     def __init__(self, results, out, wrong):
