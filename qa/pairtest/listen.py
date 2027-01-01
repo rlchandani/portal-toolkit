@@ -101,13 +101,16 @@ class ListenTest(DuoTest):
         ops = " ".join(shell(f"cmd appops get {PACKAGE} RECORD_AUDIO", must=False).split())[:200]
         return f"appops: {ops}; audio: {recorders(shell('dumpsys audio', must=False))}; windows: {own_windows(shell('dumpsys window windows', must=False))}"
 
-    def nodes(self, room: Room) -> list:
+    def screen(self, room: Room) -> Screen:
         """What the room shows, its accessibility service's windows too: they stay up while this looks."""
         text = room.app.device.shell(f"CLASSPATH={TMP}/eyes.jar:/system/framework/uiautomator.jar app_process /system/bin Eyes beside", seconds=40, must=False)
         try:
-            return Screen(text).nodes
+            return Screen(text)
         except Exception as error:      # noqa: BLE001
             raise Unproven(f"{room.name}'s windows cannot be read: {text[-300:]}") from error
+
+    def nodes(self, room: Room) -> list:
+        return self.screen(room).nodes
 
     def stop_button(self):
         """The box of "Stop" in the listened-to room's banner."""
