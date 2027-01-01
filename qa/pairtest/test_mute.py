@@ -57,7 +57,7 @@ class Model(mute.MuteTest):
         a.app.device.shell.side_effect = self.shell
         super().__init__(a, b, results, out)
         self.line = mock.Mock()
-        self.line.media.side_effect = lambda begun, _: [at for at in self.sends if at >= begun]
+        self.line.media.side_effect = lambda begun, _: [one for one in self.sends if one[0] >= begun]
         self.sound = mock.Mock(speaks=False, since=lambda moment: [one for one in self.frames if one[0] >= moment])
 
     def open(self):
@@ -72,8 +72,10 @@ class Model(mute.MuteTest):
             self.now += 0.05
             if self.still and self.wrong == "waits for the camera":
                 self.late = self.now + 0.1
-            if self.live_ or self.still and self.wrong == "waits for the camera":
-                self.sends.append(self.now)
+            goes_out = self.live_ or self.still or self.wrong == "never closes"
+            if goes_out:
+                speech = self.sound.speaks and (self.open() if self.live_ else self.wrong == "waits for the camera")
+                self.sends += [(self.now, "A", "B", "media", 90 if speech and self.wrong != "same size" else 20, 111), (self.now, "A", "B", "media", 900, 96)]
             self.frames.append((self.now, 3000.0 if self.sound.speaks and self.open() and self.wrong != "no sound" else 0.0))
 
     def clock(self):
@@ -140,8 +142,8 @@ class Mute(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPP"), ("no sound", "NNNNNNNNN"), ("never mutes", "PFPFFFPFP"), ("forgets", "PPPPFPPPP"), ("stays mute", "PPPFFFFFF"),
-                            ("waits for the camera", "PPPPPPPFF"), ("back is lost", "PPPPPFFFP"), ("too slow", "PPPPPNNPP")):
+        for wrong, seen in (("", "PPPPPPPPP"), ("no sound", "NNNNNNNNN"), ("never mutes", "PFPFFFPFN"), ("forgets", "PPPPFPPPP"), ("stays mute", "PPPFFFFFF"),
+                            ("waits for the camera", "PPPPPPPFF"), ("back is lost", "PPPPPFFFN"), ("too slow", "PPPPPNNPP"), ("never closes", "PPPPPPPPF"), ("same size", "PPPPPPPPN")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 

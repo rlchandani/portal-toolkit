@@ -11,6 +11,7 @@ import math
 import os
 import random
 import re
+import statistics
 import subprocess
 import threading
 import time
@@ -27,6 +28,7 @@ LOUD = 200                  # of 32767: what counts as heard
 LIMIT = 1.0                 # s after Mute, without the way of the sound; 0.5 s is wanted, and measured with about 0.3 s of doubt
 STILL = 4.0                 # s: so long nothing may be heard
 TRIES = 8
+OPUS = 111                  # the number of sound in a call's packets
 STUCK = 6.0                 # s: so long the camera service stands still
 
 
@@ -80,6 +82,10 @@ class Sound:
         for one in (self.mouth, self.ear):
             one.kill()
             one.wait()
+
+
+def told(sizes: list) -> str:
+    return f"{len(sizes)} packets of about {statistics.median(sizes):.0f} bytes" if sizes else "no packets"
 
 
 def opening(log: str) -> list:
@@ -297,25 +303,44 @@ class MuteTest(LongerTest):
             raise Fault(f"{when}: the page says muted, and {self.a.name} is heard for {last:.1f} of {STUCK:.0f} s; {self.states()} [{self.seen(when)}]")
         return f"silent after {last:.1f} s, the camera stood still for {STUCK:.0f} s; {self.stays_silent(when)}"
 
+    def sizes(self, seconds: float) -> list:
+        """The lengths of A's packets with sound from now on. Speech needs clearly larger ones than silence."""
+        begun = self.wall()
+        self.a.app.pause(seconds)
+        return [p[4] for p in self.line.media(begun, self.a.wifi) if p[5] == OPUS]
+
     def stuck_hang_up(self) -> str:
-        """B stops playing by itself, so this looks at what A still sends over the line."""
+        """B stops playing by itself, so this looks at what A still sends over the line. The connection cannot be closed before the camera
+        service goes on; until then there may be packets, but only with silence. Afterwards there are none."""
         self.video()
+        self.sound.speaks = True
+        loud = self.sizes(2)
+        self.mic(False)
+        self.a.app.pause(1)
+        still = self.sizes(2)
+        self.mic(True)
+        self.a.app.pause(1)
+        if min(len(loud), len(still)) < 40 or statistics.median(loud) < 1.5 * statistics.median(still):
+            raise Unproven(f"the packets do not tell speech from silence: {told(loud)} while {self.a.name} speaks, {told(still)} while it is muted")
+        bound = (statistics.median(loud) + statistics.median(still)) / 2
         with self.stands_still():
             self.a.tell("camera&on=1")
             self.a.tell("camera&on=0")
-            before = self.wall()
-            self.a.app.pause(1)
-            flowed = len(self.line.media(before, self.a.wifi))
+            before = self.sizes(1)
             self.a.tell("hangup")
             self.a.app.pause(LIMIT)
-            begun = self.wall()
-            self.a.app.pause(STUCK - 2)
-            sent = len(self.line.media(begun, self.a.wifi))
-        if flowed < 20:
-            raise Unproven(f"only {flowed} packets in the second before hanging up")
-        if sent > 5:
-            raise Fault(f"hung up while the camera stands still, and {self.a.name} goes on sending: {sent} packets in {STUCK - 2:.0f} s, {flowed} in the second before")
-        return f"{flowed} packets in the second before hanging up, {sent} in the {STUCK - 2:.0f} s after"
+            after = self.sizes(STUCK - 2)
+        self.a.app.pause(3)
+        closed = self.sizes(2)
+        words = (f"speech {told(loud)}, muted {told(still)}; camera service still: {told(before)} before hanging up, {told(after)} from {LIMIT:.0f} s after it on; "
+                 f"{told(closed)} when it goes on again")
+        if sum(size > bound for size in before) < 5:
+            raise Unproven(f"no speech on the line just before hanging up: {words}")
+        if sum(size > bound for size in after) > 5:
+            raise Fault(f"hung up while the camera stands still, and {self.a.name}'s room still goes out: {words}")
+        if len(closed) > 5:
+            raise Fault(f"hung up, and the connection is never closed: {words}")
+        return words
 
     def log(self) -> str:
         return self.a.app.device.shell("logcat -d -b main -v epoch -s HearthpaneCallMedia KitMute", must=False, seconds=60)
