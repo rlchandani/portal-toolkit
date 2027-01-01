@@ -48,7 +48,7 @@ class Model(longer.LongerTest):
         return self.now
 
     def taps(self, command):
-        if command.startswith("input tap") and self.wrong != "dead stop":
+        if command.startswith("input tap 660 245") and self.wrong != "dead stop":
             self.rung, self.stopped = None, self.now
         return ""
 
@@ -93,7 +93,7 @@ class Model(longer.LongerTest):
             door = self.door and not (self.wrong == "short" and self.now - self.over > 9)
             return page(*([("Doorbell at 11:02", 9, 9, 700, 60, False)] if door else []), *([("11:03 · Dinner’s ready", 9, 70, 700, 120, False)] if self.dinner and self.wrong != "one only" else []), ("Home", 0, 1200, 90, 1280, True))
         if self.rung is not None:
-            things += [("Kettle", 50, 200, 500, 290, False), ("Stop", 560, 200, 760, 290, True)]
+            things += [("Kettle", 50, 200, 500, 290, False), ("Stop here stops it in every room", 0, 190, 790, 300, True), ("Stop", 560, 200, 760, 290, True)]
         elif self.door and not (self.wrong == "door lost" and self.stopped):
             things.append(("11:02 · Doorbell", 50, 60 if self.wrong == "line over" else 200, 500, 290, False))
         return page(*things or [("Home", 0, 1200, 90, 1280, True)])
@@ -115,7 +115,7 @@ class Model(longer.LongerTest):
     def drops_in(self, _):
         self.mode = "drop"
 
-    def answered(self, *_):
+    def answered(self, *_, video=False):
         self.mode = "call"
 
 

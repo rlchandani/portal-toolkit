@@ -74,8 +74,8 @@ class LongerTest(BusyTest):
         return f"Stop ends it in both rooms; nothing is heard for {SILENT:.0f} s"
 
     def stop_of_timer(self):
-        boxes = self.screen(self.b).buttons("", matches=lambda text: text.startswith("Stop"))
-        return boxes[0] if boxes else None
+        """The card has a sentence that begins with Stop too; what can be tapped there is the whole card."""
+        return min(self.screen(self.b).buttons("", matches=lambda text: text.startswith("Stop")), key=lambda box: box.width * box.height, default=None)
 
     def timer_on_home(self) -> str:
         """Shows that a second ring would be noticed, and that Stop is found."""
@@ -158,8 +158,18 @@ class LongerTest(BusyTest):
 
     # ---- the small Portal ----
 
+    pictures = False
+
+    def quiet(self) -> None:
+        """The emulators have no camera: the launcher sends its own moving picture instead. It forgets that with every start."""
+        super().quiet()
+        if self.pictures:
+            for room in (self.a, self.b):
+                room.frames(True)
+
     def small(self) -> None:
         """B is a small Portal, upright, with large letters, before its launcher starts."""
+        self.pictures = True
         self.fresh()
         if self.b.app.size != "upright":
             self.b.app.stop()
@@ -171,6 +181,8 @@ class LongerTest(BusyTest):
         screen = self.screen(self.b)
         picture = f"launcher-b/{self.b.app.photo(where)}"
         self.results.note("LOOK", next(n for n in self.results.plan if n.endswith(where)), f"every word, button and picture whole? {picture}")
+        if self.card(screen.texts):
+            raise Fault(f"{where}: the card for the door lies over the page [{picture}]")
         if missing := [label for label in labels if not screen.buttons("", matches=lambda text: text.startswith(label))]:
             raise Fault(f"{where}: {missing} cannot be reached: {screen.texts[:16]} [{picture}]")
         boxes = {n.box: n.text or n.desc for n in screen.nodes if n.clickable and not n.box.empty and n.box.width < self.b.app.display.width}
@@ -193,7 +205,7 @@ class LongerTest(BusyTest):
             self.helper(room)
         self.hear()
         self.small()
-        self.answered(self.a, self.b)
+        self.answered(self.a, self.b, video=True)
         self.b.app.pause(3)
         return self.whole("call", ("Mute", "Camera", "End"))
 
