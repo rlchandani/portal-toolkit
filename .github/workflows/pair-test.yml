@@ -22,7 +22,7 @@ on:
       jobs:
         description: What to run (pair = also a connected call with sound and picture; both = pair and updates, without the device tests; ring = calls from the Portal, only on its own; ring-closed = only with the app closed; connect = only the connected call)
         type: choice
-        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix, duo-mix-update, duo-mix-ticks, duo-stays, duo-dialled, duo-looks, duo-phone ]
+        options: [ all, both, pair, updates, device, ring, ring-closed, connect, nearby, whereis, address, address-key, address-gap, address-token, duo-call, duo-listen, duo-stop, duo-stop-sizes, duo-turn, duo-doorbell, duo-ask, duo-announce, duo-timeout, duo-timer, duo-late, duo-small, duo-alarm, duo-all, duo-mix, duo-mix-update, duo-mix-ticks, duo-stays, duo-dialled, duo-looks, duo-power, duo-phone ]
         default: all
       only:
         description: With "device" alone, one test class by its full name (com.portalinstaller...)
@@ -256,7 +256,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The test tests itself (no device)
-        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py && python3 -I qa/pairtest/test_address.py && python3 -I qa/pairtest/test_duo.py && python3 -I qa/pairtest/test_listen.py && python3 -I qa/pairtest/test_turn.py && python3 -I qa/pairtest/test_doorbell.py && python3 -I qa/pairtest/test_busy.py && python3 -I qa/pairtest/test_longer.py && python3 -I qa/pairtest/test_alarm.py && python3 -I qa/pairtest/test_mixed.py && python3 -I qa/pairtest/test_stays.py && python3 -I qa/pairtest/test_dialled.py && python3 -I qa/pairtest/test_looks.py && python3 -I qa/pairtest/test_trio.py
+        run: python3 -I qa/pairtest/test_pairtest.py && python3 -I qa/pairtest/test_ring.py && python3 -I qa/pairtest/test_connect.py && python3 -I qa/pairtest/test_nearby.py && python3 -I qa/pairtest/test_whereis.py && python3 -I qa/pairtest/test_address.py && python3 -I qa/pairtest/test_duo.py && python3 -I qa/pairtest/test_listen.py && python3 -I qa/pairtest/test_turn.py && python3 -I qa/pairtest/test_doorbell.py && python3 -I qa/pairtest/test_busy.py && python3 -I qa/pairtest/test_longer.py && python3 -I qa/pairtest/test_alarm.py && python3 -I qa/pairtest/test_mixed.py && python3 -I qa/pairtest/test_stays.py && python3 -I qa/pairtest/test_dialled.py && python3 -I qa/pairtest/test_looks.py && python3 -I qa/pairtest/test_power.py && python3 -I qa/pairtest/test_trio.py
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
