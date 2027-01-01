@@ -95,7 +95,9 @@ class AlarmTest(LongerTest):
             self.b.app.pause(min(2.0, left / 1000 + 0.1))
 
     def rings(self) -> bool:
-        return any(LABEL in word for word in self.shown())
+        """The alarm's own page. Home names the next alarm too."""
+        words = self.shown()
+        return any(LABEL in word for word in words) and any(word.startswith("Snooze") for word in words)
 
     def alone(self) -> str:
         """Nobody presses anything: the alarm comes, and the call is not hung up by it."""
@@ -121,6 +123,8 @@ class AlarmTest(LongerTest):
                 due = self.called()
             except (Unproven, Fault) as error:
                 told.append(f"{number}: no call ({str(error)[:60]})")
+                if len(told) >= 3 and all("no call" in one for one in told[-3:]):
+                    raise Unproven(f"three tries in a row without a call: {told}") from error
                 continue
             # Android 10's "date" knows whole seconds only
             self.b.app.device.shell(f"while [ $(date +%s) -lt {due // 1000 - 2} ]; do :; done; sleep {2 - aim - KEY:.2f}; input keyevent KEYCODE_POWER", seconds=150)

@@ -71,6 +71,8 @@ class Model(alarm.AlarmTest):
 
     def called(self):
         self.tries += 1
+        if self.wrong == "no calls" and self.tries > 1:
+            raise alarm.Unproven("no call")
         self.due, self.mode, self.open = self.now + 30, "LIVE", True
         return round(self.due * 1000)
 
@@ -89,7 +91,7 @@ class Model(alarm.AlarmTest):
     def shown(self):
         if self.wrong == "hangs up":
             self.mode = ""
-        return ["Kit alarm"] if self.wrong != "silent" else ["Home"]
+        return ["Kit alarm", "Snooze 9 minutes"] if self.wrong != "silent" else ["Home", "Kit alarm"]
 
     def helper(self, _):
         pass
@@ -108,7 +110,7 @@ class Alarm(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PP"), ("goes on", "PF"), ("records", "PF"), ("misses", "PN"), ("misses some", "PP"), ("hangs up", "FP"), ("silent", "NP")):
+        for wrong, seen in (("", "PP"), ("goes on", "PF"), ("records", "PF"), ("misses", "PN"), ("misses some", "PP"), ("hangs up", "FP"), ("silent", "NP"), ("no calls", "PN")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, self.said)
 
