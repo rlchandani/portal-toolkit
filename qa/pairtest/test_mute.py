@@ -38,6 +38,13 @@ class Parts(unittest.TestCase):
         self.assertFalse(mute.within(camera))
 
 
+    def test_closing(self):
+        done = "  {:.3f}  1  1 I org.webrtc.Logging: Camera2Session: Stop done\n"
+        mark = "  {:.3f}  1  1 I KitMute : closes\n"
+        self.assertAlmostEqual(mute.closing(done.format(9) + mark.format(10) + done.format(11.5) + done.format(14)), 1.5)
+        self.assertEqual(mute.closing(done.format(9) + mark.format(10)), -1)
+
+
 class Model(mute.MuteTest):
     def __init__(self, results, out, wrong):
         self.wrong, self.now, self.live_, self.ringing, self.mic_, self.frames, self.text, self.still, self.late, self.sends = wrong, 100.0, False, None, True, [], "", False, 0.0, []
@@ -64,7 +71,7 @@ class Model(mute.MuteTest):
         """Whether A's sound goes out now."""
         return self.live_ and (self.mic_ or self.now < self.late or self.wrong == "never mutes") and not (self.wrong == "stays mute" and self.calls > 1 and self.was)
 
-    was = False
+    was, ended = False, -10.0
 
     def passes(self, seconds):
         end = self.now + seconds
@@ -72,9 +79,10 @@ class Model(mute.MuteTest):
             self.now += 0.05
             if self.still and self.wrong == "waits for the camera":
                 self.late = self.now + 0.1
-            goes_out = (self.live_ and (self.open() or self.wrong != "sends nothing while muted")) or self.still or self.wrong == "never closes"
+            after = self.wrong == "sends after the end" and not self.still and self.now < self.ended + 1.5
+            goes_out = after or (self.live_ and (self.open() or self.wrong != "sends nothing while muted")) or self.still or self.wrong == "never closes"
             if goes_out:
-                speech = self.sound.speaks and (self.open() if self.live_ else self.wrong == "waits for the camera")
+                speech = self.sound.speaks and (self.open() if self.live_ else after or self.wrong == "waits for the camera")
                 self.sends += [(self.now, "A", "B", "media", 90 if speech and self.wrong != "same size" else 20, 111), (self.now, "A", "B", "media", 900, 96)]
             self.frames.append((self.now, 3000.0 if self.sound.speaks and self.open() and self.wrong != "no sound" else 0.0))
 
@@ -117,6 +125,7 @@ class Model(mute.MuteTest):
         elif what == "camera&on=1":
             self.camera()
         elif what == "hangup":
+            self.ended = self.now
             self.over()
 
     def shell(self, command, **_):
@@ -144,9 +153,9 @@ class Mute(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPPPPPPPPPP"), ("no sound", "NNNNNNNNNNN"), ("never mutes", "PFPFFFPFFFP"), ("forgets", "PPPPFPPPPPP"), ("stays mute", "PPPFFNNNNNN"),
-                            ("waits for the camera", "PPPPPPPPPFF"), ("back is lost", "PPPPPFFPPFN"), ("too slow", "PPPPPNNNPPP"), ("never closes", "PPPPPPPPPPF"),
-                            ("same size", "NNNNNNNNNNN"), ("late", "PFPFPFPFFFP"), ("sends nothing while muted", "PPPPPPPPPPP")):
+        for wrong, seen in (("", "PPPPPPPPPPPP"), ("no sound", "NNNNNNNNNNNN"), ("never mutes", "PFPFFFPFFPFP"), ("forgets", "PPPPFPPPPPPP"), ("stays mute", "PPPFFNNNNNNN"),
+                            ("waits for the camera", "PPPPPPPPPPFF"), ("back is lost", "PPPPPFFPPPFN"), ("too slow", "PPPPPNNNPPPP"), ("never closes", "PPPPPPPPPPPF"),
+                            ("same size", "NNNNNNNNNNNN"), ("late", "PFPFPFPFFPFP"), ("sends nothing while muted", "PPPPPPPPPPPP"), ("sends after the end", "PPPPPPPPPFPP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 
