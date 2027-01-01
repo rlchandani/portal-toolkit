@@ -56,11 +56,10 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         private const val MOST = 5
         private const val NAME_LENGTH = 40
         private const val MOST_DIGITS = 4
-        private const val MOST_NUMBERS = 2
         private const val MOST_MARKS = 3
-        private const val HARMLESS = " '’-&()[]"
-        /** As in "Kids/Guest" or "Bedroom #2". Between two numbers they are not enough: "2,87" can be read as a part of an address. */
-        private const val ALSO_IN_NAMES = "/#+,_"
+        private const val MOST_NUMBERS = 2
+        private const val WORD_LENGTH = 3
+        private const val SIGNS = " '’-&()[]/#+,_"
 
         /** Those with a name first, so that the others can't push them out. */
         fun of(found: List<DiscoveredPortal>): List<OfferedPortal> =
@@ -68,31 +67,61 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
                 .sortedBy { it.name == null }.take(MOST)
 
         /**
-         * One short line of letters, digits, spaces and a few harmless marks, in any common language; null for everything else. An
-         * address needs more numbers than a room name may have, whatever stands between them. And however it is disguised, it is four
-         * short groups in a row: a name of that shape is never shown ([looksLikeGroups]), so no list of lookalike signs has to be complete.
+         * The name on one short line, or null when it isn't plain: the address is offered then. Anybody on the Wi-Fi can announce any name, so
+         * one that could pass for an address must not stand beside the real one. One rule decides, without exceptions: cut at everything that is
+         * no letter or digit and wherever the script changes, **fewer than three pieces may read as a number, and one has to be a real word.**
+         * An address has four. Before that, signs that are invisible or pose as others are refused, and so are words of two scripts.
          */
         fun cleanName(raw: String): String? {
             val points = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim(' ').codePoints().toArray()
-            if (points.none { Character.isLetterOrDigit(it) } || points.indices.any { !isAllowed(points, it) }) return null
-            val digits = points.indices.filter { Character.isDigit(points[it]) }
-            val numbers = digits.count { it == 0 || !Character.isDigit(points[it - 1]) }
-            if (digits.size > MOST_DIGITS || numbers > MOST_NUMBERS) return null
-            // "2" and "87" joined by a letter that looks like a colon or a dot.
-            if (numbers > 1 && (digits.first()..digits.last()).none { isOneOf(points[it], HARMLESS) }) return null
-            if (!hasOneScriptPerWord(points) || looksLikeGroups(points) || readsAsNumbers(points)) return null
+            if (points.indices.any { !isAllowed(points, it) } || !hasOneScriptPerWord(points)) return null
+            // For the numbers an accent is a cut too: a dot below a letter passes for the dot of an address.
+            val numbers = pieces(Normalizer.normalize(raw, Normalizer.Form.NFKD).codePoints().toArray(), cutAtMarks = true).count(::readsAsNumber)
+            if (points.count { Character.isDigit(it) } > MOST_DIGITS || numbers > MOST_NUMBERS || pieces(points, cutAtMarks = false).none(::isWord)) return null
             val line = if (points.size <= NAME_LENGTH) String(points, 0, points.size) else String(points, 0, NAME_LENGTH - 1).trim() + "…"
             return line.replace(Regex(" +"), " ")
         }
 
+        /** Letters and digits without what is between them. Plain digits and the few shared letters go with the script they stand in. */
+        private fun pieces(points: IntArray, cutAtMarks: Boolean): List<List<Int>> {
+            val pieces = mutableListOf<List<Int>>()
+            var piece = emptyList<Int>()
+            var script: Any? = null
+            for (point in points) {
+                val own = if (Character.isLetter(point)) scriptOf(point) else foreignDigits(point)
+                if (!Character.isLetterOrDigit(point) && (cutAtMarks || !isMark(point)) || own != null && script != null && own != script) {
+                    pieces += piece
+                    piece = emptyList()
+                    script = null
+                }
+                if (Character.isLetterOrDigit(point)) piece = piece + point
+                script = own ?: script
+            }
+            return (pieces + listOf(piece)).filter { it.isNotEmpty() }
+        }
+
+        private fun readsAsNumber(piece: List<Int>): Boolean = piece.all { Character.isDigit(it) || isOneOf(it, DIGIT_LOOKALIKES) }
+
+        private fun isWord(piece: List<Int>): Boolean {
+            val letters = piece.filter { Character.isLetter(it) }
+            return !readsAsNumber(piece) && letters.size >= (if (letters.any { scriptOf(it) in SHORT_WORD_SCRIPTS }) 1 else WORD_LENGTH)
+        }
+
+        /** The zero of digits other than 0 to 9, such as the Arabic ones: they are a script of their own. */
+        private fun foreignDigits(point: Int): Int? =
+            if (Character.isDigit(point) && point > '9'.code) point - Character.digit(point, 10) else null
+
+        /** Null for the few letters that several scripts share. */
+        private fun scriptOf(point: Int): Script? = Script.of(point).takeUnless { it == Script.COMMON || it == Script.INHERITED }
+
         private fun isAllowed(points: IntArray, at: Int): Boolean {
             val point = points[at]
             return when (Character.getType(point).toByte()) {
-                // Real Korean is put together by NFKC. What stays apart is for building letters, some of it invisible.
                 Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER -> true
+                // Real Korean is put together by NFKC. What stays apart is for building letters, some of it invisible.
                 // Latin "letters" without upper or lower case are signs: U+A78F is a dot, U+01C3 an exclamation mark.
                 Character.MODIFIER_LETTER, Character.OTHER_LETTER -> Character.UnicodeBlock.of(point) !in LOOSE_KOREAN &&
-                    (Script.of(point) !in setOf(Script.LATIN, Script.COMMON, Script.INHERITED) || point == LONG_SOUND || point in LETTER_APOSTROPHES ||
+                    (scriptOf(point) != null && scriptOf(point) != Script.LATIN || point == LONG_SOUND || point in LETTER_APOSTROPHES ||
                         point == ARABIC_STRETCH && isIn(points, at - 1, Script.ARABIC))
                 Character.DECIMAL_DIGIT_NUMBER -> true
                 // Vowel signs as in Hindi or Thai belong to a script and follow a letter. Marks that fit anywhere, such as
@@ -101,25 +130,21 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
                 Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK -> {
                     val letter = (at downTo 0).firstOrNull { !isMark(points[it]) }
                     letter != null && at - letter <= MOST_MARKS && Character.isLetter(points[letter]) && point !in INVISIBLE_KHMER &&
-                        (Script.of(point) != Script.INHERITED ||
-                            point in ARABIC_VOWELS && isIn(points, letter, Script.ARABIC))
+                        (scriptOf(point) != null || point in ARABIC_VOWELS && isIn(points, letter, Script.ARABIC))
                 }
                 else -> when (point) {
-                    // "St. John", "1st fl." but never "kitchen.local" or "1.2"
-                    '.'.code -> isLetter(points, at - 1) && (at == points.lastIndex || points[at + 1] == ' '.code)
+                    // "St. John", but not "kitchen.local" or "1.2"
+                    '.'.code -> at > 0 && Character.isLetter(points[at - 1]) && (at == points.lastIndex || points[at + 1] == ' '.code)
                     // Parts of a word: the joiner inside Persian words, the dot between Japanese ones.
                     ZERO_WIDTH_NON_JOINER -> isIn(points, at - 1, Script.ARABIC) && isIn(points, at + 1, Script.ARABIC)
                     KATAKANA_DOT -> isJapanese(points, at - 1) && isJapanese(points, at + 1)
-                    else -> isOneOf(point, HARMLESS) || isOneOf(point, ALSO_IN_NAMES)
+                    else -> isOneOf(point, SIGNS)
                 }
             }
         }
 
         private fun isOneOf(point: Int, chars: String): Boolean = chars.any { it.code == point }
-        private fun isLetter(points: IntArray, at: Int): Boolean = at in points.indices && Character.isLetter(points[at])
-        private fun isIn(points: IntArray, at: Int, script: Script): Boolean =
-            at in points.indices && Script.of(points[at]) == script
-
+        private fun isIn(points: IntArray, at: Int, script: Script): Boolean = at in points.indices && Script.of(points[at]) == script
         private fun isJapanese(points: IntArray, at: Int): Boolean =
             at in points.indices && (points[at] == LONG_SOUND || Script.of(points[at]) in setOf(Script.HIRAGANA, Script.KATAKANA, Script.HAN))
 
@@ -130,47 +155,10 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
         private fun hasOneScriptPerWord(points: IntArray): Boolean {
             val words = points.joinToString("") { if (isInWord(it)) String(Character.toChars(it)) else " " }.split(' ')
             return words.all { word ->
-                val scripts = word.codePoints().toArray().filter { Character.isLetter(it) || isMark(it) }.map { Script.of(it) }.toSet() -
-                    setOf(Script.COMMON, Script.INHERITED)
+                val scripts = word.codePoints().toArray().filter { Character.isLetter(it) || isMark(it) }.mapNotNull { scriptOf(it) }.toSet()
                 scripts.size <= 1 && COMMON_SCRIPTS.containsAll(scripts) || FAR_EAST.any { it.containsAll(scripts) }
             }
         }
-
-        /**
-         * Whether it has the shape of an address, whichever letters stand for its digits and whatever for its dots: four short groups in
-         * a row, or three that more than a space divides.
-         */
-        private fun looksLikeGroups(points: IntArray): Boolean {
-            var short = 0
-            var closely = 0
-            var at = 0
-            while (at < points.size) {
-                val between = at
-                while (at < points.size && !isInWord(points[at])) at++
-                val divider = points.slice(between until at)
-                val start = at
-                while (at < points.size && isInWord(points[at])) at++
-                val group = points.slice(start until at).filter { Character.isLetterOrDigit(it) }
-                if (group.isEmpty()) continue
-                // Korean words are short by nature, and none of their letters looks like a digit.
-                val isShort = group.size <= SHORT_GROUP && !group.all { Script.of(it) == Script.HANGUL }
-                // A full stop is allowed before a space only: "Mr. & Mrs. Fox".
-                val byMore = divider.any { it != ' '.code && it != '.'.code }
-                closely = if (!isShort) 0 else if (byMore && short > 0) closely + 1 else 1
-                short = if (isShort) short + 1 else 0
-                if (short > 3 || closely > 2) return true
-            }
-            return false
-        }
-
-        /**
-         * Four short groups of ASCII that all read as numbers, whatever is between them: also a letter that looks like a dot, as in
-         * "lgZ丶lGB丶l丶ZO". The s of "Bob's" is no group of its own.
-         */
-        private fun readsAsNumbers(points: IntArray): Boolean =
-            String(points, 0, points.size).replace(OWNERS_S, " ")
-                .map { if (it.code < 128 && it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ')
-                .count { group -> group.length in 1..SHORT_GROUP && group.all { it.isDigit() || it in DIGIT_LOOKALIKES } } > 3
 
         /** "Kid's" is one word. */
         private fun isInWord(point: Int): Boolean = Character.isLetterOrDigit(point) || isMark(point) || isOneOf(point, "'’") || point == ZERO_WIDTH_NON_JOINER
@@ -179,16 +167,15 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
             it == Character.NON_SPACING_MARK || it == Character.COMBINING_SPACING_MARK
         }
 
+        /** Latin, then Cyrillic, Greek, Armenian, Hebrew and Arabic. */
+        private const val DIGIT_LOOKALIKES = "OoQDlIiZzSsGgbBq\u00D8\u00F8\u0131\u0142" + "\u041E\u043E\u0417\u0437\u0431\u0412\u0406\u0456\u0405\u0455\u0427\u0447" +
+            "\u039F\u03BF\u0399\u03B9" + "\u0555\u0585" + "\u05D5\u05DF\u05E1" + "\u0627\u0647"
         private const val ZERO_WIDTH_NON_JOINER = 0x200C
         private const val KATAKANA_DOT = 0x30FB
         private const val LONG_SOUND = 0x30FC
         private const val ARABIC_STRETCH = 0x0640
         /** As in Hawaiian and Ukrainian names. */
         private val LETTER_APOSTROPHES = 0x02BB..0x02BC
-        /** Groups of an address have up to three digits. */
-        private const val SHORT_GROUP = 3
-        private const val DIGIT_LOOKALIKES = "OoQDlIiZzSsGgbBq"
-        private val OWNERS_S = Regex("['’]s(?![A-Za-z0-9])")
         private val ARABIC_VOWELS = 0x064B..0x0652
         private val INVISIBLE_KHMER = 0x17B4..0x17B5
 
@@ -199,6 +186,8 @@ internal data class OfferedPortal(val address: String, val name: String?, val en
             Script.HANGUL)
         /** Written side by side every day, also with Latin letters: "和室A". */
         private val FAR_EAST = listOf(setOf(Script.HAN, Script.HIRAGANA, Script.KATAKANA, Script.LATIN), setOf(Script.HAN, Script.HANGUL, Script.LATIN))
+        /** Written without spaces, or a whole syllable to a sign: one letter can be a room. */
+        private val SHORT_WORD_SCRIPTS = setOf(Script.HAN, Script.HIRAGANA, Script.KATAKANA, Script.HANGUL, Script.THAI, Script.LAO, Script.KHMER, Script.MYANMAR)
         private val LOOSE_KOREAN = setOf(Character.UnicodeBlock.HANGUL_JAMO, Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A,
             Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B, Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO)
     }
