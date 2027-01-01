@@ -31,8 +31,17 @@ LONGER = 35.0               # so long it is watched after that, to tell how late
 
 
 def recording(appops: str) -> bool:
-    """"cmd appops get ... RECORD_AUDIO": an operation that goes on says "(running)"."""
-    return any("RECORD_AUDIO" in line and "running" in line for line in appops.splitlines())
+    """"cmd appops get ... RECORD_AUDIO". An operation that goes on says "(running)"; on Android 10 it has lasted since it began instead."""
+    def ms(line: str, word: str):
+        found = re.search(word + r"=\+(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?(?:(\d+)ms)?", line)
+        return sum(int(n or 0) * size for n, size in zip(found.groups(), (86400000, 3600000, 60000, 1000, 1))) if found else None
+
+    for line in appops.splitlines():
+        if "RECORD_AUDIO" in line:
+            since, lasted = ms(line, "time"), ms(line, "duration")
+            if "running" in line or None not in (since, lasted) and abs(since - lasted) < 100:
+                return True
+    return False
 
 
 def recorders(dump: str) -> list:
@@ -108,7 +117,13 @@ class ListenTest(DuoTest):
 
     def helper(self, room: Room) -> None:
         """The launcher's accessibility service, which a person turns on once: it shows the banner."""
-        room.app.device.shell(f"settings put secure enabled_accessibility_services {PACKAGE}/{CODE}.BarWatchService; "
+        shell = room.app.device.shell
+        # the emulator has a launcher of its own, and the Home key would ask which one is meant
+        shell(f"cmd package set-home-activity {PACKAGE}/{CODE}.HomeActivity; cmd role add-role-holder android.app.role.HOME {PACKAGE}", must=False)
+        home = shell("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME", must=False)
+        if f"{PACKAGE}/" not in home:
+            raise Unproven(f"the Home key does not lead to the launcher on {room.name}: {home[-200:]}")
+        shell(f"settings put secure enabled_accessibility_services {PACKAGE}/{CODE}.BarWatchService; "
                               "settings put secure accessibility_enabled 1")
 
     def listens(self) -> float:
@@ -136,8 +151,7 @@ class ListenTest(DuoTest):
     def quiet(self) -> None:
         """Nobody listens: whatever the check before left behind."""
         for room in (self.a, self.b):
-            if self.microphone(room) or not room.app.device.shell(f"pidof {PACKAGE}", must=False):
-                room.app.stop()
+            room.app.stop()         # both: the listener may still hold on to a listening that nobody sees
             room.app.home()
             room.fleet.connect()
         if not self.until(lambda: not self.microphone(self.b), 10):
@@ -192,7 +206,21 @@ class ListenTest(DuoTest):
         if not self.microphone(self.b) or self.windows(self.b) <= self.before:
             raise Unproven(f"it did not last until {self.a.name} leaves: {self.told(self.b)}")
         go()
-        return self.closes(how, SOON)
+        return self.left(how, SOON)
+
+    def left(self, how: str, within: float) -> str:
+        """It counts only if the listener is really gone from the Intercom page. That is looked at afterwards: it takes its time."""
+        fault = words = None
+        try:
+            words = self.closes(how, within)
+        except Fault as error:
+            fault = error
+        screen = self.a.app.look()
+        if screen.package != PACKAGE or screen.has("Listen to another Portal"):
+            raise Unproven(f"{self.a.name} did not leave by {how}: {screen.package}, {' | '.join(screen.texts[:8])[:200]}; {fault or words}")
+        if fault:
+            raise fault
+        return words
 
     def begin(self) -> None:
         self.quiet()
@@ -283,7 +311,7 @@ class ListenTest(DuoTest):
         self.line_dead(True)
         try:
             self.home_key()
-            return self.closes("the Home key, with its line cut", CUT)
+            return self.left("the Home key, with its line cut", CUT)
         finally:
             self.line_dead(False)
 

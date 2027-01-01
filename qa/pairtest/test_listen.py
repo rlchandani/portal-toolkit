@@ -24,7 +24,11 @@ from screen import Box       # noqa: E402
 class Android(unittest.TestCase):
     def test_who_records(self):
         self.assertTrue(listen.recording("RECORD_AUDIO: allow; time=+3s102ms ago (running)"))
-        self.assertFalse(listen.recording("RECORD_AUDIO: allow; time=+3s102ms ago; duration=+9s"))
+        self.assertFalse(listen.recording("RECORD_AUDIO: allow; time=+30s102ms ago; duration=+9s"))
+        self.assertTrue(listen.recording("RECORD_AUDIO: allow; time=+1m2s163ms ago; duration=+1m2s162ms"))
+        self.assertTrue(listen.recording("RECORD_AUDIO: allow; time=+2m6s861ms ago; duration=+2m6s860ms"))
+        self.assertFalse(listen.recording("RECORD_AUDIO: allow; time=+1m2s163ms ago; duration=+2s163ms"))
+        self.assertFalse(listen.recording("No operations.\nDefault mode: allow"))
         dump = ("x\nRecordActivityMonitor dump time: 1:00\n  session:9 -- source client=MIC, dev=MIC -- uid:10116\n"
                 "RecordActivityMonitor recording activity received by AudioService events log\n  rec start source client=CAMCORDER\n")
         self.assertEqual(listen.recorders(dump), ["MIC"])
@@ -59,6 +63,8 @@ class Model(listen.ListenTest):
     def __init__(self, results, out, **delays):
         app = mock.Mock(pause=self.pass_time)
         app.photo.return_value = "x.png"
+        app.look.return_value = mock.Mock(package="android" if "chooser" in delays else PACKAGE, texts=["Home"])
+        app.look.return_value.has.return_value = False
         room = mock.Mock(app=app)
         room.name = "Kit room"
         super().__init__(room, room, results, out)
@@ -171,6 +177,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(outcome(cut=78.0), ["PASS"] * 6)
         self.assertEqual(outcome(tool=1e9), ["PASS", "PASS", "FAIL", "PASS", "PASS", "PASS"])
         self.assertEqual(outcome(home=12.0)[1], "FAIL")
+        self.assertEqual(outcome(home=1e9, chooser=1)[1], "NOT RUN")       # it never left
         self.assertEqual(outcome(cut=95.0)[4], "FAIL")
         self.assertEqual(outcome(no_banner=1)[0], "FAIL")
         self.assertEqual(outcome(gap="ends")[5], "FAIL")
