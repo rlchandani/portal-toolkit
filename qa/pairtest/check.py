@@ -31,6 +31,7 @@ import phone                                                # noqa: E402
 import portal                                               # noqa: E402
 import ring                                                 # noqa: E402
 import stays                                                # noqa: E402
+import trio                                                 # noqa: E402
 import turn                                                 # noqa: E402
 import whereis                                              # noqa: E402
 from between import Between                                 # noqa: E402
@@ -39,7 +40,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **trio.NAMES}
 
 
 class Log:
@@ -157,8 +158,54 @@ def two_portals(given) -> int:
     return results.finish(why)
 
 
+def phone_and_two(given) -> int:
+    """trio.py: two launchers as in two_portals(), and the phone app on a third emulator, with a between.py for each of them."""
+    folders = [given.out / name for name in ("launcher", "launcher-b")]
+    for folder in folders:
+        folder.mkdir(parents=True, exist_ok=True)
+    builds = (given.launcher, given.second)
+    apps = [App(Device(["adb", "-s", serial]), build, folder) for serial, build, folder in zip((given.portal, given.phone), builds, folders)]
+    handset = phone.Phone(Device(["adb", "-s", "emulator-5558"]), given.launcher, given.out)
+    results = Results([*NAMES[given.part], *LOG], given.out, lambda name: ", ".join(
+        [handset.evidence(name), *(f"{folder.name}/{app.photo(name)}" for app, folder in zip(apps, folders))]))
+    signal.signal(signal.SIGTERM, stop)
+    why, logs, betweens = "not reached", [], []
+    try:
+        for one in (*apps, handset):
+            one.device.rooted()
+        logs = [(portal.PACKAGE, Log(app.device, given.out / f"logcat-{folder.name}.txt")) for app, folder in zip(apps, folders)]
+        logs.append((phone.PACKAGE, Log(handset.device, given.out / "logcat-phone.txt")))
+        rooms = duo.pair_of(*apps)
+        for room, build in zip(rooms, builds):
+            room.key = ""
+            print(f"{room.name}: launcher {room.prepare(build)}, {(build / 'commit').read_text().strip()}", flush=True)
+        for room, other in (rooms, rooms[::-1]):
+            print(room.join(other), flush=True)
+        print(f"phone on Android {phone.prepare(handset, eleven_o_clock())}", flush=True)
+        for room, port in zip(rooms, (8723, 8725)):
+            betweens.append(Between(room.fleet.port))
+            handset.device.run("reverse", f"tcp:{port}", f"tcp:{betweens[-1].own_port}")
+        trio.TrioTest(rooms, handset, tuple(betweens), results, given.apks).run(given.part)
+        judge(results, logs, given.out)
+    except Stopped as error:
+        why = str(error)
+    except Exception as error:              # noqa: BLE001 - whatever it is, the results must be written
+        why = f"{type(error).__name__}: {error}"
+        print(f"ended early: {why}; last seen: {results.picture('ended early')}", flush=True)
+    finally:
+        for _, log in logs:
+            log.stop()
+        for between in betweens:
+            between.stop()
+        (given.out / "line.pcap").unlink(missing_ok=True)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    return results.finish(why)
+
+
 def main() -> int:
     given = arguments()
+    if given.part in trio.NAMES:
+        return phone_and_two(given)
     if given.part in {**duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES}:
         return two_portals(given)
 

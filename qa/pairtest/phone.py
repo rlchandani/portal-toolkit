@@ -352,11 +352,11 @@ class Phone(App):
 
     # ---- pairing ----
 
-    def pair(self, pin: str, address: bool = True, title: str = "Pair a Portal") -> None:
+    def pair(self, pin: str, address: bool = True, title: str = "Pair a Portal", at: str = ADDRESS) -> None:
         """In the dialog with this title, which is open."""
         self.wait_for(title)
         if address:
-            self.write(0, ADDRESS)
+            self.write(0, at)
         self.write(1, pin)
         self.tap(self.wait("“Pair” can be pressed", lambda s: lowest(s.buttons("Pair"))))
 

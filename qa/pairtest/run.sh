@@ -116,8 +116,8 @@ case $what in
         start portal 29 5554 2160 1440 160 4096 2
         card 1
         FRONT=${FRONT_OF_PHONE:-none}
-        if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; else start phone 34 5556 1080 2400 420 3072 3; fi
-        up 5554 5556
+        if [[ $part == duo* ]]; then start second 29 5556 2160 1440 160 4096 2; [ "$part" != duo-phone ] || { MORE=(); start phone 34 5558 1080 2400 420 3072 2; }; else start phone 34 5556 1080 2400 420 3072 3; fi
+        up 5554 5556 $([ "$part" != duo-phone ] || echo 5558)
         PAIRTEST_SLOW=${PAIRTEST_SLOW:-2} python3 -I "$HERE/check.py" --part "$part" --portal emulator-5554 --phone emulator-5556 \
             --launcher "$launcher" --second "${SECOND_LAUNCHER:-$launcher}" --apks "$apks" --out "$OUT"
         ;;
