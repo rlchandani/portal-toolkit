@@ -10,6 +10,7 @@ import com.portalinstaller.data.companion.CompanionDevice
 import com.portalinstaller.data.companion.DiscoveredPortal
 import com.portalinstaller.data.companion.PortalTrouble
 import com.portalinstaller.data.companion.PortalTroubles
+import java.text.Normalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,25 +40,35 @@ class PairAgainTest {
             assertTrue(PairAgain.addressHint("Kitchen", false, proven, typed).startsWith("Enter the address that Kitchen shows"))
     }
 
-    @Test fun namesFromTheNetworkAreOneShortVisibleLine() {
-        assertEquals("Kitchen", OfferedPortal.cleanName("Kitchen"))
-        assertEquals("Mom's room (2)", OfferedPortal.cleanName("  Mom's \n room\t(2) "))
-        assertEquals("bidi and zero width", "Kit chen", OfferedPortal.cleanName("\u202EKit\u202C\u2066\u200B\u2069chen\uFEFF"))
-        assertEquals("Küche", OfferedPortal.cleanName("Küche"))
-        assertEquals("St. John room", OfferedPortal.cleanName("St. John room"))
+    @Test fun roomNamesInEveryLanguageStayVisible() {
+        for (name in listOf("Kitchen", "Küche", "Kid's room", "Kid’s room", "Büro 2", "Kit room (2)", "Mom & Dad", "Living-room [up]", "Room 1204",
+            "Zoë", "Kuche\u0308", "キッチン", "リビングルーム", "客厅", "거실", "Кухня", "Κουζίνα", "المطبخ", "מטבח", "रसोई", "ห้องนั่งเล่น", "Phòng khách", "ｋｉｔｃｈｅｎ"))
+            assertEquals(name, Normalizer.normalize(name, Normalizer.Form.NFKC), OfferedPortal.cleanName(name))
+        assertEquals("Living room", OfferedPortal.cleanName("  Living   room "))
         val long = OfferedPortal.cleanName("Kitchen ".repeat(30))!!
         assertTrue(long.length <= 40 && long.endsWith("…"))
-        for (nothing in listOf("", "   ", "\u200B\n\u202E")) assertEquals(null, OfferedPortal.cleanName(nothing))
     }
 
-    @Test fun aNameThatLooksLikeAnAddressIsNotOffered() {
-        for (name in listOf("192.168.1.20", "Kitchen 192.168.1.20:8723", "Kitchen · 10.0.0.5", "192\u200B.168.1.20", "１９２．１６８．１．２０", "192 . 168 . 1 . 20",
-            "portal:8723", "Kitchen :8723", "http://kitchen", "kitchen.local", "fe80::1", "192.168.1"))
+    @Test fun whateverIsInvisibleOrCouldBeAnAddressIsNotShown() {
+        val between = mapOf("dot" to ".", "variation selector" to "\uFE0F", "grapheme joiner" to "\u034F", "Hangul filler" to "\u3164", "half-width filler" to "\uFFA0",
+            "Jamo fillers" to "\u115F\u1160", "middle dot" to "·", "full-width dot" to "．", "ideographic stop" to "。", "one-dot leader" to "\u2024",
+            "Lisu dot, a letter" to "\uA4F8", "Arabic zero, a digit" to "\u0660", "hyphen" to "-", "space" to " ", "bracket" to ")(", "combining dot" to "\u0323",
+            "zero width" to "\u200B", "bidi" to "\u202E", "supplementary selector" to "\uDB40\uDD00", "letter" to "o")
+        for ((what, mark) in between) assertEquals(what, null, OfferedPortal.cleanName(listOf("192", "168", "1", "20").joinToString(mark)))
+        for (colon in listOf(":", "：", "\uFE55", "\u02D0", "\uA789", "\u2236", "\u05C3", "\uA4FD", "-", " "))
+            assertEquals("U+%04X".format(colon[0].code), null, OfferedPortal.cleanName("Kitchen 20${colon}8723"))
+        for (name in listOf("１９２．１６８．１．２０", "192.168.1", "10-0-0-5", "1 2 3", "Room 12345", "kitchen.local", "http://kitchen", "fe80::1",
+            "Kit\uFE0Fchen", "Kit\u034Fchen", "Kit\u3164chen", "Kitchen\n192", "Kitchen\t2", "Kitchen ²½".replace("²", "\u2460\u00BD"), "2\u0E31", "\u0E31", "", "   ", "\u200B"))
             assertEquals(name, null, OfferedPortal.cleanName(name))
-        val found = listOf(DiscoveredPortal("Kitchen · 192.168.1.20", "http://192.168.1.66:8723"), DiscoveredPortal("Kitchen", "http://192.168.1.20:8723"))
-        assertEquals(listOf(OfferedPortal("192.168.1.20:8723", "Kitchen", "http://192.168.1.20:8723")), OfferedPortal.of(found))
-        assertEquals("false names don't use up the five places", 5,
-            OfferedPortal.of(List(20) { DiscoveredPortal("10.0.0.$it", "http://10.0.0.$it:8723") } + List(7) { DiscoveredPortal("Room $it", "http://10.0.1.$it:8723") }).size)
+    }
+
+    @Test fun aPortalWithoutAUsableNameIsOfferedByItsAddressAfterTheOthers() {
+        val found = listOf(DiscoveredPortal("192.168.1.20", "http://192.168.1.66:8723"), DiscoveredPortal("Kitchen", "http://192.168.1.20:8723"))
+        val offered = OfferedPortal.of(found)
+        assertEquals(listOf("192.168.1.20:8723" to "Kitchen", "192.168.1.66:8723" to null), offered.map { it.address to it.name })
+        assertEquals(listOf("calls itself “Kitchen”", "Its name can’t be shown"), offered.map { it.nameLine })
+        val flood = List(20) { DiscoveredPortal("10.0.0.$it", "http://10.0.0.$it:8723") } + List(3) { DiscoveredPortal("Room $it", "http://10.0.1.$it:8723") }
+        assertEquals(listOf("Room 0", "Room 1", "Room 2", null, null), OfferedPortal.of(flood).map { it.name })
     }
 
     @Test fun theTextNamesTheReasonAndTheWay() {

@@ -800,7 +800,7 @@ internal fun PairPortalDialog(
                         // The address on a line of its own: a name says whatever its sender likes.
                         Column(Modifier.fillMaxWidth()) {
                             Text(it.address, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                            Text("calls itself “${it.name}”", style = MaterialTheme.typography.bodySmall,
+                            Text(it.nameLine, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

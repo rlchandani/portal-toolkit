@@ -42,28 +42,56 @@ internal object PairAgain {
         devices.filter { it.id != activeId && troubles.of(it.id) == PortalTrouble.PAIRING_ENDED }
 }
 
-/** A Portal found on the network, as the pairing dialog offers it. Anybody can announce one, under any name. */
-internal data class OfferedPortal(val address: String, val name: String, val endpoint: String) {
+/**
+ * A Portal found on the network, as the pairing dialog offers it. Anybody can announce one, under any name.
+ * [name] is null when what it calls itself isn't fit to be shown.
+ */
+internal data class OfferedPortal(val address: String, val name: String?, val endpoint: String) {
+    val nameLine: String get() = name?.let { "calls itself “$it”" } ?: "Its name can’t be shown"
+
     companion object {
         private const val MOST = 5
         private const val NAME_LENGTH = 40
-        private val UNSEEN = setOf(CharCategory.CONTROL, CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
-            CharCategory.PRIVATE_USE, CharCategory.SURROGATE, CharCategory.UNASSIGNED)
-        private val ADDRESS = listOf(Regex("""\d{1,3}\s*\.\s*\d{1,3}\s*\.\s*\d{1,3}"""), Regex(""":\s*\d{2,}"""), Regex("""://"""),
-            Regex("""[0-9a-fA-F]*:[0-9a-fA-F]*:"""), Regex("""^\S+\.\S{2,}$"""))
+        private const val MOST_DIGITS = 4
+        private const val MOST_NUMBERS = 2
+        private const val HARMLESS = " '’-&()[]"
 
-        fun of(found: List<DiscoveredPortal>): List<OfferedPortal> = found.mapNotNull { portal ->
-            cleanName(portal.name)?.let { OfferedPortal(PortalAddress.short(portal.endpoint), it, portal.endpoint) }
-        }.take(MOST)
+        /** Those with a name first, so that the others can't push them out. */
+        fun of(found: List<DiscoveredPortal>): List<OfferedPortal> =
+            found.map { OfferedPortal(PortalAddress.short(it.endpoint), cleanName(it.name), it.endpoint) }
+                .sortedBy { it.name == null }.take(MOST)
 
-        /** One short line of visible characters; null when nothing is left or when it could be taken for an address. */
+        /**
+         * One short line of letters, digits, spaces and a few harmless marks, in any language; null for everything else. An
+         * address needs more numbers than a room name may have, whatever stands between them.
+         */
         fun cleanName(raw: String): String? {
-            // NFKC turns look-alikes such as wide digits and one-dot leaders into what they look like.
-            val plain = Normalizer.normalize(raw, Normalizer.Form.NFKC).map { if (it.category in UNSEEN) ' ' else it }.joinToString("")
-                .replace(Regex("""\s+"""), " ").trim()
-            if (plain.isEmpty() || ADDRESS.any { it.containsMatchIn(plain) }) return null
-            return if (plain.length <= NAME_LENGTH) plain else plain.take(NAME_LENGTH - 1).trim() + "…"
+            val points = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim(' ').codePoints().toArray()
+            if (points.isEmpty() || points.indices.any { !isAllowed(points, it) }) return null
+            val digits = points.indices.filter { Character.isDigit(points[it]) }
+            val numbers = digits.count { it == 0 || !Character.isDigit(points[it - 1]) }
+            if (digits.size > MOST_DIGITS || numbers > MOST_NUMBERS) return null
+            val line = if (points.size <= NAME_LENGTH) String(points, 0, points.size) else String(points, 0, NAME_LENGTH - 1).trim() + "…"
+            return line.replace(Regex(" +"), " ")
         }
+
+        private fun isAllowed(points: IntArray, at: Int): Boolean {
+            val point = points[at]
+            return when (Character.getType(point).toByte()) {
+                // Real Korean is put together by NFKC. What stays apart is for building letters, some of it invisible.
+                Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER,
+                Character.OTHER_LETTER -> Character.UnicodeBlock.of(point) !in LOOSE_KOREAN
+                Character.DECIMAL_DIGIT_NUMBER -> true
+                // Vowel signs as in Hindi or Thai belong to a script and follow a letter. Marks that fit anywhere, such as
+                // variation selectors, belong to none; European accents are part of their letter after NFKC.
+                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK -> at > 0 && !Character.isDigit(points[at - 1]) &&
+                    points[at - 1] != ' '.code && Character.UnicodeScript.of(point) != Character.UnicodeScript.INHERITED
+                else -> point < Char.MAX_VALUE.code && point.toChar() in HARMLESS
+            }
+        }
+
+        private val LOOSE_KOREAN = setOf(Character.UnicodeBlock.HANGUL_JAMO, Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A,
+            Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B, Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO)
     }
 }
 
