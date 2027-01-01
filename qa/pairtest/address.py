@@ -143,7 +143,8 @@ class Neighbour:
     asked about the household's key. Of a key that he is given only the fact is kept. With `knows` he takes the pairing's key from the
     phone's own requests, proves with it that he is the Portal `knows["id"]` at his own address, and refuses everything else as a Portal
     does that has ended the pairing. That key stays in this process."""
-    def __init__(self, address: str, behind: str = "", household: dict = None, port: int = PORT, knows: dict = None):
+    def __init__(self, address: str, behind: str = "", household: dict = None, port: int = PORT, knows: dict = None,
+                 proves: bool = True):
         self.address, self.given = address, []
         given = self.given
         subprocess.run(["sudo", "-n", "ip", "addr", "add", f"{address}/24", "dev", "kitline"], check=True, timeout=20, capture_output=True)
@@ -163,7 +164,7 @@ class Neighbour:
                     status, told = 401, b'{"ok":false,"error":"unauthorized"}'
                     if (sent := self.headers.get("Authorization") or "").startswith("Bearer "):
                         knows["token"] = sent[7:]
-                    if self.path == "/remote/whereis" and "token" in knows:
+                    if proves and self.path == "/remote/whereis" and "token" in knows:
                         nonce = json.loads(body)["n"]
                         here = proof("here", knows["token"], nonce, address, PORT, knows["id"])
                         status, told = 200, json.dumps({"ok": True, "id": knows["id"], "here": here}).encode()
@@ -490,15 +491,16 @@ class AddressTest(PairTest):
         return f"he {about} and got none; what reached him: {reached}; the Portal is back, and the phone connected"
 
     def not_followed(self) -> str:
-        """The real Portal is silent. Somebody at its old address has the pairing's key and proves himself with it, there and at a second
-        address, where he also says to be "Kit room"."""
+        """The real Portal is silent. Somebody at its old address takes the pairing's key there and proves nothing, so that the
+        phone looks elsewhere; at a second address he says to be "Kit room" and proves it with that key. (If he proved himself at the old
+        one too, the phone would have no reason to look any further.)"""
         phone, app = self.phone, self.portal.app
         self.knows = {"id": next(one["id"] for one in json.loads(phone.sessions())["sessions"])}
         phone.stop()
         card = app.device.shell(f"grep -l {WIRE} /sys/class/net/*/address", must=False).split("/")
         app.device.shell(f"ip addr del {FIRST}/24 dev {card[4]}")
         phone.device.shell(f"ip neigh flush dev {phone.card}", must=False)
-        self.strangers = [self.neighbour(FIRST, knows=self.knows), self.neighbour(FALSE, knows=self.knows)]
+        self.strangers = [self.neighbour(FIRST, knows=self.knows, proves=False), self.neighbour(FALSE, knows=self.knows)]
         self.strangers[1].says_it_is(NAME)
         phone.pause(3)
         begun = self.opened()

@@ -196,7 +196,7 @@ class Token(unittest.TestCase):
             test.portal.app.device.shell.return_value = "/sys/class/net/eth1/address"
             test.phone.pairing_address.return_value = f"http://{FIRST}:8723" if "fills-in" in wrong else ""
 
-            def settle(place, knows):
+            def settle(place, knows, proves=True):
                 knows.update(token="abc")
                 test.others[place] = ""
                 return mock.Mock()
