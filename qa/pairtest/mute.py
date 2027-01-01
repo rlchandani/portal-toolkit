@@ -146,7 +146,8 @@ class MuteTest(LongerTest):
 
     def run(self, part: str) -> None:
         works = (self.is_heard, self.mute_and_back, lambda: self.again(False), lambda: self.again(True), self.while_it_rings,
-                 lambda: self.camera_opens(False), lambda: self.camera_opens(True), self.quick_taps, self.camera_off_mute, self.hang_up, self.stuck_mute, self.stuck_hang_up)
+                 lambda: self.while_it_opens("camera on and Mute at once", False), self.back_while_it_opens,
+                 lambda: self.while_it_opens("camera on, off and Mute at once", True), self.camera_off_mute, self.hang_up, self.stuck_mute, self.stuck_hang_up)
         for room in (self.a, self.b):                   # two big screens, a camera and a call are too much for one machine
             room.app.stop()
             room.app.set_size("small", 1.0)
@@ -362,20 +363,17 @@ class MuteTest(LongerTest):
         self.a.app.pause(2)
         self.measure_way()
 
-    def camera_opens(self, back: bool) -> str:
-        """Mute right after the camera is turned on; only tries count in which it was just opening."""
-        told, shell = [], self.a.app.device.shell
-        when = f"Mute{' and back' if back else ''} while the camera opens"
+    def back_while_it_opens(self) -> str:
+        """Camera on, Mute and sound on at once: heard in the end. Only a try counts in which the camera was just opening."""
+        told, shell, when = [], self.a.app.device.shell, "Mute and back while the camera opens"
         for number in range(1, TRIES + 1):
             self.video()
             self.a.tell("camera&on=1")
             shell("log -t KitMute before")
-            muted = self.mic(False)
-            if back:
-                self.mic(True)
+            self.mic(False)
+            self.mic(True)
             shell("log -t KitMute after")
-            words = (f"heard after {self.must_be_heard(when, self.clock() + 1, 8):.1f} s" if back else
-                     f"no speech goes out after {self.silent_after(when, muted):.2f} s, {self.stays_silent(when)}")
+            words = f"heard after {self.must_be_heard(when, self.clock() + 1, 8):.1f} s"
             log = self.log()
             took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
             told.append(f"{number}: the camera took {took} s, {'in time' if within(log) else 'missed'}; {words}")
@@ -383,21 +381,22 @@ class MuteTest(LongerTest):
                 return "; ".join(told)
         raise Unproven(f"no try met the moment in which the camera opens: {told}")
 
-    def quick_taps(self) -> str:
-        """Camera on, off again and Mute, one right after the other: turning it off waits until the camera has opened. Every time is told."""
-        told, times, shell, when = [], [], self.a.app.device.shell, "camera on, off and Mute at once"
+    def while_it_opens(self, when: str, off: bool) -> str:
+        """Camera on, and Mute right after it; with `off` it is turned off again in between, which waits until it has opened. Every time is told."""
+        told, times, shell = [], [], self.a.app.device.shell
         for number in range(1, TRIES + 1):
             self.video()
             self.a.tell("camera&on=1")
             shell("log -t KitMute before")
-            self.a.tell("camera&on=0")
+            if off:
+                self.a.tell("camera&on=0")
             muted = self.mic(False)
             shell("log -t KitMute after")
             self.a.app.pause(LIMIT + self.way + STILL)
             log, last = self.log(), self.goes_out(muted)
             took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
             # without a first picture it was turned off before there was one: also in time
-            met = within(log) or took == [float("inf")]
+            met = within(log) or off and took == [float("inf")]
             told.append(f"{number}: speech for {last:.2f} s after Mute, the camera took {took} s, {'in time' if met else 'missed'}")
             self.in_the_end(when, told)
             if met:
@@ -406,7 +405,8 @@ class MuteTest(LongerTest):
                 break
         if len(times) < TIMES:
             raise Unproven(f"only {len(times)} tries met the moment in which the camera opens: {told}")
-        return self.like_an_ordinary_one(when, times, told)
+        words = self.like_an_ordinary_one(when, times, told)
+        return words if off else f"{words}; {self.stays_silent(when)}"
 
     def after_the_camera(self, when: str, taps) -> str:
         """The camera has been on for a while, then come these taps. How long speech still goes out, and how long the camera needs to

@@ -167,7 +167,7 @@ class Mute(unittest.TestCase):
     def test_all(self):
         for wrong, seen in (("", "PPPPPPPPPPPP"), ("no sound", "NNNNNNNNNNNN"), ("never mutes", "PFPFFFPFFNNP"), ("forgets", "PPPPFPPPPPPP"), ("stays mute", "PPPFFNNNNNNN"),
                             ("waits for the camera", "PPPPPPPPFFFF"), ("back is lost", "PPPPPFFPPPFN"), ("too slow", "PPPPPNNNNNPP"), ("never closes", "PPPPPPPPPPPF"),
-                            ("same size", "NNNNNNNNNNNN"), ("late", "PFPFPFPNNNNP"), ("sends nothing while muted", "PPPPPPPPPPPP"), ("sends after the end", "PPPPPPPPPFPP"), ("quick camera", "PPPPPPPPNNPP"), ("waits for the closing", "PPPPPPPPFPFP")):
+                            ("same size", "NNNNNNNNNNNN"), ("late", "PFPFPNPNNNNP"), ("sends nothing while muted", "PPPPPPPPPPPP"), ("sends after the end", "PPPPPPPPPFPP"), ("quick camera", "PPPPPPPPNNPP"), ("waits for the closing", "PPPPPPPPFPFP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, {name: found for name, found in self.said.items()})
 
