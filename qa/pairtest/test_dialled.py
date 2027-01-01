@@ -37,7 +37,7 @@ class Model(dialled.DialledTest):
             room.phase.side_effect = lambda: self.look() and self.state
         a.app.press.side_effect = lambda label: self.over("taken") if label == "Cancel" else self.begins()
         b.app.press.side_effect = lambda label: {"Decline": lambda: self.over("declined"), "Answer": lambda: setattr(self, "state", "LIVE"),
-                                                 "End": lambda: self.over("ended")}[label]()
+                                                 "End call": lambda: self.over("ended")}[label]()
         b.app.stop.side_effect = lambda: setattr(self, "there", False)
         b.app.home.side_effect = lambda: setattr(self, "there", True)
         a.app.look.side_effect = self.look

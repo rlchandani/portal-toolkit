@@ -144,7 +144,7 @@ class DialledTest(ListenTest):
         if not self.until(lambda: self.a.phase() == self.b.phase() == "LIVE", 16):
             raise Unproven(f"not connected: {[room.phase() or room.calling().get('ended') for room in (self.a, self.b)]}")
         self.a.app.pause(3)
-        self.b.app.press("End")
+        self.b.app.press("End call")                    # its word is “End”; this is its name
         self.page(f"Call with {self.b.name} ended", 6)
         picture = f"launcher/{self.a.app.photo('ended there')}"
         self.nobody_records()
