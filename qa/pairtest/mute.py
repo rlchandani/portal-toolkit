@@ -382,28 +382,35 @@ class MuteTest(LongerTest):
         raise Unproven(f"no try met the moment in which the camera opens: {told}")
 
     def while_it_opens(self, when: str, off: bool) -> str:
-        """Camera on, and Mute right after it; with `off` it is turned off again in between, which waits until it has opened. Every time is told."""
-        told, times, shell = [], [], self.a.app.device.shell
+        """Camera on, and Mute right after it; with `off` it is turned off again in between, which waits until it has opened. Every time is told.
+        In every second try the camera service is slow: a quick camera would say nothing about whether Mute waits for it."""
+        told, times, slowed, shell = [], [], 0, self.a.app.device.shell
         for number in range(1, TRIES + 1):
             self.video()
-            self.a.tell("camera&on=1")
-            shell("log -t KitMute before")
-            if off:
-                self.a.tell("camera&on=0")
-            muted = self.mic(False)
-            shell("log -t KitMute after")
+            slow = number % 2 == 0
+            with self.stands_still() if slow else nullcontext():
+                self.a.tell("camera&on=1")
+                shell("log -t KitMute before")
+                if off:
+                    self.a.tell("camera&on=0")
+                muted = self.mic(False)
+                shell("log -t KitMute after")
+                if slow:
+                    self.a.app.pause(SLOW)
             self.a.app.pause(LIMIT + self.way + STILL)
             log, last = self.log(), self.goes_out(muted)
             took = [round(there - begun, 2) for begun, there in opening(log)[-1:]]
             # without a first picture it was turned off before there was one: also in time
-            met = within(log) or off and took == [float("inf")]
-            told.append(f"{number}: speech for {last:.2f} s after Mute, the camera took {took} s, {'in time' if met else 'missed'}")
+            met = slow or within(log) or off and took == [float("inf")]
+            told.append(f"{number}: speech for {last:.2f} s after Mute, " +
+                        ("the camera was slowed down" if slow else f"the camera took {took} s, {'in time' if met else 'missed'}"))
+            slowed += slow
             self.in_the_end(when, told)
             if met:
                 times.append(last)
-            if len(times) == TIMES:
+            if len(times) >= TIMES and slowed >= 2:
                 break
-        if len(times) < TIMES:
+        if len(times) < TIMES or slowed < 2:
             raise Unproven(f"only {len(times)} tries met the moment in which the camera opens: {told}")
         words = self.like_an_ordinary_one(when, times, told)
         return words if off else f"{words}; {self.stays_silent(when)}"
