@@ -174,7 +174,7 @@ class CompanionRepository(
                 if (synchronized(lock) { generation != selectedGeneration }) return@launch
                 persistenceMutex.withLock {
                     val old = synchronized(lock) { sessions }
-                    val candidate = old.filterNot { it.device.id == session.device.id || it.device.endpoint == normalized } + session
+                    val candidate = old.filter { it.device.id != session.device.id }.mapNotNull { besides(it, session) } + session
                     if (synchronized(lock) { generation != selectedGeneration }) return@withLock
                     withContext(io) { store.save(candidate) }
                     // A slow persistence seam may finish after disconnect. Preserve the previous roster.
@@ -197,6 +197,16 @@ class CompanionRepository(
                 }
             }
         }
+    }
+
+    /**
+     * What stays of an earlier pairing. Another Portal that had the new one's address keeps its pairing and loses only the
+     * address, so that it can be found again. Without an id nobody knows whether it was another one: then it goes, as ever.
+     */
+    private fun besides(saved: CompanionSession, paired: CompanionSession): CompanionSession? = when {
+        saved.device.endpoint != paired.device.endpoint -> saved
+        saved.device.id.startsWith("legacy:") || paired.device.id.startsWith("legacy:") -> null
+        else -> CompanionSession(saved.device.copy(endpoint = PortalAddress.UNKNOWN), saved.token)
     }
 
     fun pairFromCode(code: String, pin: String? = null): Job {
@@ -892,23 +902,33 @@ class CompanionRepository(
     private suspend fun move(asked: List<CompanionSession>, moved: Map<String, String>) {
         val changed = persistenceMutex.withLock {
             val old = synchronized(lock) { sessions }
-            val targets = old.filter { now -> now.device.id in moved && asked.any {
+            val targets = old.filter { now -> moved[now.device.id].let { it != null && it != now.device.endpoint } && asked.any {
                 // Paired again or removed meanwhile: what the search found isn't about this pairing.
                 it.device.id == now.device.id && it.token == now.token && it.device.endpoint == now.device.endpoint
             } }
-            val candidate = old.map { session -> if (session !in targets) session
-                else CompanionSession(session.device.copy(endpoint = moved.getValue(session.device.id)), session.token) }
-            if (targets.isEmpty()) return
+            val proven = targets.mapNotNull { target -> moved[target.device.id]?.takeIf { it != PortalAddress.UNKNOWN } }.toSet()
+            val candidate = old.map { session ->
+                val endpoint = when {
+                    session in targets -> moved.getValue(session.device.id)
+                    // Another pairing was saved with an address that has just proved to be this Portal's.
+                    session.device.endpoint in proven -> PortalAddress.UNKNOWN
+                    else -> session.device.endpoint
+                }
+                if (endpoint == session.device.endpoint) session else CompanionSession(session.device.copy(endpoint = endpoint), session.token)
+            }
+            if (targets.isEmpty()) return@withLock emptySet<String>()
             try { withContext(io + NonCancellable) { store.save(candidate) } }
             catch (error: Exception) { android.util.Log.w(ACTIVE_TAG, "a new Portal address could not be saved", error); return }
             synchronized(lock) { sessions = candidate }
             mutableState.update { it.copy(devices = candidate.map { saved -> saved.device }) }
-            targets.map { it.device.id }.toSet()
+            candidate.filterIndexed { index, session -> session !== old[index] }.map { it.device.id }.toSet()
         }
         // It was asked at an address that isn't its own any more.
-        changed.filter { moved[it] != PortalAddress.UNKNOWN }.forEach { troubles.answered(it) }
+        changed.filter { it in moved && moved[it] != PortalAddress.UNKNOWN }.forEach { troubles.answered(it) }
         val open = synchronized(lock) { current?.device?.id }
-        if (open != null && open in changed) selectDevice(open)
+        // At the same address as before: it only missed a question. Its page stays as it is, unless it wasn't connected.
+        val backAgain = open != null && moved[open].let { it != null && it != PortalAddress.UNKNOWN } && !state.value.connected
+        if (open != null && (open in changed || backAgain)) selectDevice(open)
     }
 
     private suspend fun refreshTicket(selected: Ticket) {

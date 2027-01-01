@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.companion
 
+import com.portalinstaller.data.companion.PortalAddress.forPortals
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -52,7 +53,7 @@ class OkHttpCompanionTransport(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).dns(PortalAddress.GuardedDns).build(),
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).forPortals().build(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : CompanionTransport {
     override suspend fun execute(request: CompanionRequest): CompanionResponse = withContext(io) {

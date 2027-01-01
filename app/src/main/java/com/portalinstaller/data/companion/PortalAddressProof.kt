@@ -6,12 +6,18 @@
  */
 package com.portalinstaller.data.companion
 
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import okhttp3.Dns
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
@@ -61,7 +67,7 @@ internal object PortalAddressProof {
 /** Addresses the app finds and gives up by itself. Anything else (https, a name, a path) was typed in by a person. */
 internal object PortalAddress {
     private const val UNKNOWN_HOST = "unknown.invalid"
-    /** Saved for a Portal whose old address is another one's now. Nothing can be sent there, see [GuardedDns]. */
+    /** Saved for a Portal whose old address is another one's now. Nothing can be sent there, see [forPortals]. */
     const val UNKNOWN = "http://$UNKNOWN_HOST:${CompanionEndpoint.DEFAULT_PORT}"
     private val IPV4 = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
 
@@ -71,18 +77,40 @@ internal object PortalAddress {
     fun lan(endpoint: String): Lan? {
         val url = endpoint.toHttpUrlOrNull() ?: return null
         if (url.scheme != "http" || url.encodedPath != "/" || url.query != null) return null
-        val parts = IPV4.matchEntire(url.host)?.groupValues?.drop(1)?.map { it.toInt() } ?: return null
-        val private = parts[0] == 10 || parts[0] == 172 && parts[1] in 16..31 || parts[0] == 192 && parts[1] == 168
-        return if (private && parts.all { it <= 255 }) Lan(url.host, url.port) else null
+        return if (isPrivate(url.host)) Lan(url.host, url.port) else null
     }
+
+    private fun isPrivate(host: String): Boolean {
+        val parts = IPV4.matchEntire(host)?.groupValues?.drop(1)?.map { it.toInt() } ?: return false
+        return parts.all { it <= 255 } &&
+            (parts[0] == 10 || parts[0] == 172 && parts[1] in 16..31 || parts[0] == 192 && parts[1] == 168)
+    }
+
+    /** Every client that sends a pairing's token is built with this. */
+    fun OkHttpClient.Builder.forPortals(): OkHttpClient.Builder = dns(GuardedDns).proxySelector(DirectAtHome())
 
     /** For the person; null while it isn't known. */
     fun shown(endpoint: String): String? = endpoint.takeIf { it != UNKNOWN }
 
-    /** For every client that sends a pairing's token: the given-up address never reaches a name server. */
+    /** The given-up address never reaches a name server. */
     object GuardedDns : Dns {
         override fun lookup(hostname: String) =
             if (hostname == UNKNOWN_HOST) throw UnknownHostException("This Portal's address isn't known.")
             else Dns.SYSTEM.lookup(hostname)
+    }
+
+    /**
+     * A proxy set for the Wi-Fi never sees what goes to a Portal at home: it would get the token, and it would be the one
+     * that looks up the name. An address on the internet that a person typed in still goes the phone's usual way.
+     */
+    class DirectAtHome(private val usual: () -> ProxySelector? = ProxySelector::getDefault) : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            val host = uri?.host.orEmpty()
+            val atHome = isPrivate(host) || host == UNKNOWN_HOST || '.' !in host || host.endsWith(".local", ignoreCase = true)
+            return if (atHome) listOf(Proxy.NO_PROXY) else usual()?.select(uri) ?: listOf(Proxy.NO_PROXY)
+        }
+        override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) {
+            usual()?.connectFailed(uri, address, error)
+        }
     }
 }

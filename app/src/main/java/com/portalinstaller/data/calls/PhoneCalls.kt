@@ -265,25 +265,21 @@ object PhoneCalls : DefaultLifecycleObserver {
      */
     private fun startParking() = scope.launch {
         refreshSessions()
-        for (endpoint in endpoints.values) {
-            if (parkJobs[endpoint.sessionId]?.isActive == true) continue
-            parkJobs[endpoint.sessionId] = scope.launch {
-                var asked = 0L
-                var granted = 0L
-                while (isActive) {
-                    val plan = CallStandbyPolicy.plan(state.value.call != null, foreground, standby.value, asked, granted) ?: break
-                    val result = pollOne(endpoint, plan.waitMs)
-                    asked = plan.waitMs
-                    granted = result?.waitMs ?: 0L
-                    delay(if (result == null) CallStandbyPolicy.RETRY_MS else plan.delayMs)
-                }
-                parkJobs.remove(endpoint.sessionId)
+        for (sessionId in endpoints.keys) {
+            if (parkJobs[sessionId]?.isActive == true) continue
+            parkJobs[sessionId] = scope.launch {
+                CallParkLoop.run(
+                    endpoint = { endpoints[sessionId] },
+                    reload = ::refreshSessions,
+                    plan = { asked, granted -> CallStandbyPolicy.plan(state.value.call != null, foreground, standby.value, asked, granted) },
+                ) { endpoint, waitMs -> pollOne(endpoint, waitMs)?.waitMs }
+                parkJobs.remove(sessionId)
             }
         }
     }
 
     private suspend fun refreshSessions() {
-        val sessions = try { FileCompanionSessionStore.create(app).load() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        val sessions = try { FileCompanionSessionStore.create(app).load() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         endpoints = sessions.associate { it.device.id to CallEndpoint(it.device.id, it.device.endpoint, it.token) }
         mutableContacts.update { CallContacts.sync(it, sessions.map { s -> s.device.id to s.device.name }) }
     }

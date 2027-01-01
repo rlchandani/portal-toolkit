@@ -6,6 +6,7 @@
  */
 package com.portalinstaller.data.companion
 
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -84,6 +85,60 @@ class MovedPortalRepositoryTest {
         repo.refreshStatus().join(); delay(10_000)
         assertEquals(first + 1, lan.searches)
         assertTrue(store.saves.isEmpty())
+    }
+
+    /** Busy Wi-Fi: the open Portal misses one question and then proves itself where it always was. */
+    @Test fun aPortalThatMissedOneQuestionKeepsItsOpenPage() = runTest {
+        var missed = 0
+        lan.at["192.168.1.20"] = MovedPortalsLan.Device { request, host, port ->
+            if (request.url.endsWith("/whereis") && missed++ == 0) throw IOException("lost")
+            kitchen.answer(request, host, port)
+        }
+        lan.announced += "Kitchen" to "192.168.1.20"
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
+        val repo = repository(store)
+        repo.ready.join()
+        repo.selectDevice("k").join()
+        val page = repo.state.value.sessionGeneration
+        delay(20_000)
+        assertEquals("missed once, then proven", 2, missed)
+        assertEquals(page, repo.state.value.sessionGeneration)
+        assertEquals(CompanionConnection.CONNECTED, repo.state.value.connection)
+        assertTrue(store.saves.isEmpty())
+    }
+
+    @Test fun aNewPortalAtALostOnesAddressDoesNotCostTheLostOneItsPairing() = runTest {
+        val newcomer = lan.Portal("n", "Bath", "token-new")
+        lan.at["192.168.1.20"] = MovedPortalsLan.Device { request, host, port ->
+            if (request.url.endsWith("/pair")) CompanionResponse(200, """{"ok":true,"token":"${newcomer.token}","name":"Bath"}""")
+            else newcomer.answer(request, host, port)
+        }
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20")))
+        val repo = repository(store)
+        repo.ready.join()
+        repo.pair("192.168.1.20", "123456").join()
+        assertEquals(mapOf("k" to PortalAddress.UNKNOWN, "n" to url("192.168.1.20")),
+            store.sessions.associate { it.device.id to it.device.endpoint })
+        assertEquals(kitchen.token, store.sessions.first { it.device.id == "k" }.token)
+
+        // It turns up later, and the old pairing is enough.
+        delay(10 * 60_000)
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        repo.selectDevice("k").join()
+        delay(10_000)
+        assertEquals(CompanionConnection.CONNECTED, repo.state.value.connection)
+        assertEquals(url("192.168.1.30"), repo.state.value.activeDevice?.endpoint)
+    }
+
+    @Test fun aPairingWithoutAnIdLosesAnAddressThatIsAnothersNow() = runTest {
+        lan.at["192.168.1.30"] = kitchen
+        lan.announced += "Kitchen" to "192.168.1.30"
+        val unfinished = CompanionSession(lan.saved(living, "192.168.1.30").device.copy(id = "legacy:1"), living.token)
+        val store = Store(listOf(lan.saved(kitchen, "192.168.1.20"), unfinished))
+        repository(store).ready.join()
+        delay(10_000)
+        assertEquals(listOf(listOf(url("192.168.1.30"), PortalAddress.UNKNOWN)), store.saves)
     }
 
     @Test fun aPairingRemovedDuringTheSearchStaysRemoved() = runTest {

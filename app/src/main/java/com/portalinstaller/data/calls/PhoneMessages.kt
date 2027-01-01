@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import com.portalinstaller.data.companion.PortalAddress
+import com.portalinstaller.data.companion.PortalAddress.forPortals
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -59,7 +59,7 @@ object PhoneMessages {
     private val http by lazy {
         OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(TRANSFER_MS, TimeUnit.MILLISECONDS).followRedirects(false).retryOnConnectionFailure(false)
-            .dns(PortalAddress.GuardedDns).build()
+            .forPortals().build()
     }
 
     fun install(application: Application) {
