@@ -153,8 +153,8 @@ class Stop(unittest.TestCase):
 
     def test_sizes(self):
         self.assertEqual(len(listen.LONG), 40)
-        self.assertEqual(self.outcome("duo-stop-sizes"), ["PASS"] * 14)
-        self.assertEqual(self.outcome("duo-stop-sizes", width=21, word=0), ["PASS"] + ["FAIL"] * 13)
+        self.assertEqual(self.outcome("duo-stop-sizes"), ["PASS"] * 15)
+        self.assertEqual(self.outcome("duo-stop-sizes", width=21, word=0), ["PASS"] + ["FAIL"] * 14)
 
 
 def outcome(**delays):

@@ -18,7 +18,7 @@ NAMES = {"duo-listen": ("duo-listen/allowed", "duo-listen/left-by-home", "duo-li
          "duo-stop": ("duo-stop/allowed", "duo-stop/shows-its-word", "duo-stop/works"),
          "duo-stop-sizes": ("duo-stop-sizes/allowed", *(f"duo-stop-sizes/{size}-{scale}-{name}" for name in ("short", "long")
                                                         for size in ("plus", "small", "upright") for scale in (1.0, 1.3)),
-                            "duo-stop-sizes/after-ten-minutes")}
+                            "duo-stop-sizes/after-ten-minutes-long", "duo-stop-sizes/after-ten-minutes-short")}
 LONG = "Kit room with forty letters in its name."     # 40
 SOON = 5.0                  # somebody left: a second or two
 CUT = 85.0                  # nobody can say goodbye any more: the room must find out by itself, but not at every short gap
@@ -204,19 +204,26 @@ class ListenTest(DuoTest):
     def sizes(self, names: tuple) -> tuple:
         def at(size: str, scale: float, name: str):
             def work() -> str:
-                if name != self.a.name:
-                    self.a.name = name
-                    self.a.app.stop()
-                    self.a.app.write_prefs("fleet_agent", {"enabled": True, "token": self.a.fleet.token, "name": name})
+                self.called(name)
                 if (self.b.app.size, self.b.app.scale) != (size, scale):
                     self.b.app.set_size(size, scale)
                 return self.word()
             return work
-        cases = [name.partition("/")[2].split("-") for name in names[1:-1]]
-        return (self.allowed, *(at(size, float(scale), LONG if name == "long" else self.a.name) for size, scale, name in cases), self.late)
+        cases = [name.partition("/")[2].split("-") for name in names[1:-2]]
+        short = self.a.name
+        return (self.allowed, *(at(size, float(scale), LONG if name == "long" else short) for size, scale, name in cases),
+                lambda: self.late(LONG), lambda: self.late(short))
 
-    def late(self) -> str:
+    def called(self, name: str) -> None:
+        """The listening room has this name from now on."""
+        if name != self.a.name:
+            self.a.name = name
+            self.a.app.stop()
+            self.a.app.write_prefs("fleet_agent", {"enabled": True, "token": self.a.fleet.token, "name": name})
+
+    def late(self, name: str) -> str:
         """The time in the banner gets longer at 10:00: the room's clock is put on by ten minutes."""
+        self.called(name)
         self.b.app.set_size("plus", 1.0)
         self.begin()
         shell = self.b.app.device.shell
