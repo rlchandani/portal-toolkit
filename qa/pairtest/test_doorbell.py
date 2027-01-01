@@ -68,7 +68,7 @@ class Model(doorbell.DoorbellTest):
             self.page, self.over = "", self.now
 
     def nodes(self, _):
-        page = {"": ["Home"], "ring": ["Kit room", "Answer", "Decline"], "drop": ["Drop-in with Kit room", "End"], "call": ["Kit room", "End"]}[self.page]
+        page = {"": ["Home"], "ring": ["Kit room", "Answer", "Decline"], "drop": ["Drop-in with Kit room" if self.wrong == "other bar" else "Drop-in from Kit room", "End"], "call": ["Kit room", "End"]}[self.page]
         camera = ["Open camera"] if self.door and self.door["c"] and (self.page != "call" or self.wrong == "camera") else []
         if self.door and not self.page:
             gone = self.over and (self.wrong == "forgets" or self.wrong == "short" and self.now - self.over > 5)
@@ -112,7 +112,7 @@ class Doorbell(unittest.TestCase):
 
     def test_all(self):
         for wrong, seen in (("", "PPPPPP"), ("covers", "PFPFPP"), ("silent", "PFPFPF"), ("forgets", "PPFPFP"), ("short", "PPFPFP"),
-                            ("camera", "PPPPPF"), ("buttons", "PFPFPP"), ("lost", "NNNNNN")):
+                            ("camera", "PPPPPF"), ("buttons", "PFPFPP"), ("lost", "NNNNNN"), ("other bar", "PPPNNP")):
             with self.subTest(wrong):
                 self.assertEqual("".join(self.outcome(wrong)), seen)
 

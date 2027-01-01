@@ -166,12 +166,17 @@ class DoorbellTest(ListenTest):
         self.fresh()
         self.drops_in(self.b)
         words = self.shown()
-        if not any("Drop-in with" in w for w in words):
+        if not any("Drop-in from" in w for w in words):
             raise Unproven(f"{self.b.name} does not show the drop-in: {words[:10]}")
         self.rings()
-        return self.page_stays("during a drop-in", ("End", "Drop-in with"))
+        self.rang_in = True
+        return self.page_stays("during a drop-in", ("End", "Drop-in from"))
+
+    rang_in = False
 
     def after_the_drop_in(self) -> str:
+        if not self.rang_in:
+            raise Unproven("nobody rang at the door during the drop-in")
         self.must_be_live()
         self.a.tell("hangup")
         return self.comes_after("the drop-in")
