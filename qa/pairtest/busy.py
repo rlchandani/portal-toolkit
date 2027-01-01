@@ -199,10 +199,10 @@ class BusyTest(DoorbellTest):
 
     def dark(self) -> str:
         self.begin_here()
+        self.a.app.home()
+        begun = self.clock()
         self.untouched(True)
         try:
-            self.a.app.home()
-            begun = self.clock()
             if not self.until(lambda: not self.awake(), TIMEOUT * 3):
                 raise Unproven(f"the screen stays on for {TIMEOUT * 3} s also when nobody listens")
             return f"on Home it goes dark after {self.clock() - begun:.0f} s"
@@ -211,10 +211,10 @@ class BusyTest(DoorbellTest):
 
     def goes_on(self) -> str:
         self.fresh()
+        self.listens()                      # takes longer than the screen would stay on
+        begun = self.clock()
         self.untouched(True)
         try:
-            self.listens()
-            begun = self.clock()
             while (at := self.clock() - begun) < TIMEOUT * 4:
                 awake, open_ = self.awake(), self.microphone(self.b)
                 if not awake or not open_:
