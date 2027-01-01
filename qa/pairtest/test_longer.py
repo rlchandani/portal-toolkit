@@ -49,13 +49,18 @@ class Model(longer.LongerTest):
 
     def taps(self, command):
         if command.startswith("input tap 660 245") and self.wrong != "dead stop":
-            self.rung, self.stopped = None, self.now
+            self.left -= 1
+            self.rung, self.stopped = self.now if self.left else None, self.now
         return ""
 
     stopped = 0.0
 
+    left = 0                    # timers that an earlier check left ringing
+
     def timer(self):
         self.rung = self.now
+        self.ringing.append("1")
+        self.left += 1
         return "1"
 
     def state(self, *_):
@@ -77,6 +82,8 @@ class Model(longer.LongerTest):
 
     def tells(self, kind, _):
         self.dinner = kind == "dinner_call"
+        if kind == "timer_update":
+            self.rung, self.left = None, 0
 
     def screen(self, _):
         end = ("End", 600, 20, 780, 110, True)

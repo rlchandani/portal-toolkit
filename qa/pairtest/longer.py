@@ -33,10 +33,25 @@ class LongerTest(BusyTest):
 
     # ---- a timer ----
 
+    ringing = ()
+
+    @staticmethod
+    def timer_is(number: str, state: str, left: int, change: int) -> dict:
+        return {"i": number, "n": TIMER, "r": ATTIC_NAME, "o": ATTIC, "d": 60000, "rem": left, "s": state, "q": change, "by": ATTIC}
+
+    def no_timers(self) -> None:
+        """A check that ended early leaves its timer ringing; the launcher would show it again as soon as the next one is stopped."""
+        for number in self.ringing:
+            self.tells("timer_update", self.timer_is(number, "done", 0, 99))
+            if not self.until(lambda: self.state(self.b, number) in ("done", "unknown"), 5):
+                raise Unproven(f"the timer of an earlier check still rings in {self.b.name}")
+        self.ringing = []
+
     def timer(self) -> str:
         """Somebody's timer that ends in six seconds; B hears of it and tells A when it ends."""
         number = secrets.token_hex(6)
-        self.tells("timer_set", {"i": number, "n": TIMER, "r": ATTIC_NAME, "o": ATTIC, "d": 60000, "rem": 6000, "s": "run", "q": 1, "by": ATTIC})
+        self.ringing.append(number)
+        self.tells("timer_set", self.timer_is(number, "run", 6000, 1))
         for room in (self.b, self.a):
             if not self.until(lambda: self.state(room, number) == "ring", 20):
                 raise Unproven(f"the timer does not ring in {room.name}: {self.state(room, number)}")
@@ -80,6 +95,7 @@ class LongerTest(BusyTest):
     def timer_on_home(self) -> str:
         """Shows that a second ring would be noticed, and that Stop is found."""
         self.begin_here()
+        self.no_timers()
         before = self.newest()
         number = self.timer()
         if not self.until(lambda: any(TIMER in w for w in self.shown()), 6):
@@ -93,6 +109,7 @@ class LongerTest(BusyTest):
 
     def timer_in_a_drop_in(self) -> str:
         """Somebody at the door first: that line must be there again when the timer is stopped."""
+        self.no_timers()
         self.fresh()
         self.drops_in(self.b)
         self.rings()
@@ -116,6 +133,7 @@ class LongerTest(BusyTest):
 
     def timer_in_a_call(self) -> str:
         """A call that somebody has answered: a card may lie over it. But Stop works, and the call goes on."""
+        self.no_timers()
         self.fresh()
         self.answered(self.a, self.b)
         number = self.timer()
