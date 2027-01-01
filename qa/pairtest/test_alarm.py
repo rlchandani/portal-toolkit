@@ -6,6 +6,7 @@
 """python3 -I qa/pairtest/test_alarm.py: no device."""
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -79,7 +80,9 @@ class Model(alarm.AlarmTest):
     def shell(self, command, **_):
         if command.startswith("while"):
             self.now = self.due
-            gap = 3.0 if self.wrong == "misses" or self.wrong == "misses some" and self.tries % 3 == 0 else 0.5
+            took = 3.4 if self.wrong == "slow" else 1.8                 # until the key is pressed
+            gap = alarm.EARLY - float(re.search(r"done; sleep ([\d.]+)", command)[1]) - took
+            gap = 3.0 if self.wrong == "misses" or self.wrong == "misses some" and self.tries % 3 == 0 else gap
             self.log = f" {self.due - gap:.3f}  1 1 I PowerManagerService: Going to sleep due to power_button\n {self.due + 0.3:.3f}  1 1 I PowerManagerService: Waking up from Asleep\n"
             if not (self.wrong == "goes on" and self.tries == 5):
                 self.mode, self.open = "", self.wrong == "records"
@@ -110,7 +113,7 @@ class Alarm(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PP"), ("goes on", "PF"), ("records", "PF"), ("misses", "PN"), ("misses some", "PP"), ("hangs up", "FP"), ("silent", "NP"), ("no calls", "PN")):
+        for wrong, seen in (("", "PP"), ("goes on", "PF"), ("records", "PF"), ("misses", "PN"), ("misses some", "PP"), ("hangs up", "FP"), ("silent", "NP"), ("no calls", "PN"), ("slow", "PP")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, self.said)
 

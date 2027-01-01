@@ -8,13 +8,15 @@ turns the screen on again at once, so that Android's word of the dark screen com
 own log and not from the launcher's: the screen went off by the key at most 1.5 s before the alarm, and came on again within 2.5 s."""
 import json
 import re
+import statistics
 
 from longer import LongerTest
 from results import Fault, Unproven
 
 NAMES = {"duo-alarm": ("duo-alarm/alarm-alone", "duo-alarm/power-key-just-before")}
 AIMS = (0.8, 0.5, 0.2) * 4  # s before the alarm
-KEY = 0.4                   # s: "input" needs about so long until the key is pressed
+KEY = 1.8                   # s: "input" needs about so long until the key is pressed, during a call; each try measures it anew
+EARLY = 6                   # s before the alarm: from there on the emulator counts by itself
 ENOUGH = 6                  # so many tries must have met the moment
 SURE = 3                    # and it goes on, if it can, until so many surely were of the right kind
 NEAR, LIT = 1.5, 2.5
@@ -86,7 +88,7 @@ class AlarmTest(LongerTest):
         self.answered(self.a, self.b)
         if not self.microphone(self.b):
             raise Unproven(f"{self.b.name} is in a call and does not record: {self.told(self.b)}")
-        if b.now()[0] > due - 4000:
+        if b.now()[0] > due - (EARLY + 1) * 1000:
             raise Unproven("the call was not there in time before the alarm")
         return due
 
@@ -117,7 +119,7 @@ class AlarmTest(LongerTest):
 
     def key(self) -> str:
         """The key some moments before the alarm, again and again; only tries that met the moment count."""
-        told, hits, kinds = [], 0, {"surely": 0, "possible": 0, "no": 0}
+        told, hits, slow, kinds = [], 0, [], {"surely": 0, "possible": 0, "no": 0}
         for number, aim in enumerate(AIMS, 1):
             try:
                 due = self.called()
@@ -127,11 +129,14 @@ class AlarmTest(LongerTest):
                     raise Unproven(f"three tries in a row without a call: {told}") from error
                 continue
             # Android 10's "date" knows whole seconds only
-            self.b.app.device.shell(f"while [ $(date +%s) -lt {due // 1000 - 2} ]; do :; done; sleep {2 - aim - KEY:.2f}; input keyevent KEYCODE_POWER", seconds=150)
+            wait = max(0.0, EARLY - aim - (statistics.median(slow) if slow else KEY))
+            self.b.app.device.shell(f"while [ $(date +%s) -lt {due // 1000 - EARLY} ]; do sleep 0.02; done; sleep {wait:.2f}; input keyevent KEYCODE_POWER", seconds=150)
             self.wait_until(due + round(ENDED * 1000))
             log = self.b.app.device.shell("logcat -d -b main,system,events -v epoch | grep -E 'PowerManagerService|power_screen_broadcast|am_on_(paused|stop)_called'",
                                           must=False, seconds=60)
             gap = slept(log, due / 1000)
+            if gap:
+                slow.append(EARLY - wait - gap[0])
             if not met(gap):
                 told.append(f"{number}: missed ({gap and tuple(round(s, 1) for s in gap)})")
                 continue
