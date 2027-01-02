@@ -22,6 +22,7 @@ import dialled                                              # noqa: E402
 import doorbell                                             # noqa: E402
 import duo                                                  # noqa: E402
 import facts                                                # noqa: E402
+import gate                                                 # noqa: E402
 import listen                                               # noqa: E402
 import goodbye                                              # noqa: E402
 import looks                                                # noqa: E402
@@ -44,7 +45,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **goodbye.NAMES, **trio.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **gate.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **goodbye.NAMES, **trio.NAMES}
 
 
 class Log:
@@ -234,7 +235,7 @@ def main() -> int:
         commit = (given.launcher / "commit").read_text().strip()
         print(f"launcher {launcher} {commit[:10]}; phone on Android {phone.prepare(handset, eleven_o_clock())}", flush=True)
         between = connect(portal_app, handset, room)
-        test = address.AddressTest if given.part in address.NAMES else whereis.WhereisTest if given.part in whereis.NAMES else nearby.NearbyTest if given.part in nearby.NAMES else connected.ConnectTest if given.part in connected.NAMES else ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
+        test = gate.GateTest if given.part in gate.NAMES else address.AddressTest if given.part in address.NAMES else whereis.WhereisTest if given.part in whereis.NAMES else nearby.NearbyTest if given.part in nearby.NAMES else connected.ConnectTest if given.part in connected.NAMES else ring.RingTest if given.part in ring.NAMES else pairtest.PairTest
         test(handset, room, between, results, given.apks, f"launcher {launcher.partition(';')[0]}, {commit}").run(given.part)
         judge(results, logs.items(), given.out)
     except Stopped as error:

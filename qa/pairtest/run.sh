@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 # Android emulators without a window, sound or camera, for GitHub's Linux runners (.github/workflows/pair-test.yml).
-#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21, ring, ring-closed, connect, nearby, whereis, address, address-old, address-key, address-gap, address-token or duo-...
+#   run.sh pair PART LAUNCHER APKS OUT   the phone app and the Portal launcher, each on one: PART is pair, update-1.8.16, update-1.8.21, ring, ring-closed, connect, nearby, whereis, address, address-old, address-key, address-gap, address-token, gate, gate-photo, gate-old, gate-seen or duo-...
 #   run.sh one API OUT COMMAND...        one phone with this Android; runs COMMAND, ends with its result
 # Needs ANDROID_HOME with emulator, platform-tools and the "default" x86_64 images, and /dev/kvm. Everything it starts ends with it.
 set -euo pipefail
@@ -81,7 +81,7 @@ wire() {
             FRONT_OF_PHONE=emulated
         elif [[ $part == duo* ]]; then
             sudo -n tcpdump -i kit0 -U -s 128 -Z "$(id -un)" -w "$OUT/line.pcap" udp and not port 5353 > "$OUT/line.txt" 2>&1 < /dev/null &
-        elif [[ $part == address* ]]; then
+        elif [[ $part == address* || $part == gate* ]]; then
             # the phone's own end, with the heads of its requests; the kit deletes this file, for it has the run's keys in it
             sudo -n tcpdump --immediate-mode -i kit1 -U -s 2000 -Z "$(id -un)" -w "$OUT/line.pcap" tcp port 8723 or udp port 5353 > "$OUT/line.txt" 2>&1 < /dev/null &
         elif [ "$part" = nearby ]; then
@@ -125,7 +125,7 @@ case $what in
         part=$1 launcher=$2 apks=$3 OUT=$4
         mkdir -p "$OUT"
         adb start-server
-        case $part in ring* | connect | nearby | whereis | address* | duo*) wire ;; esac
+        case $part in ring* | connect | nearby | whereis | address* | gate* | duo*) wire ;; esac
         PYTHON=python3
         [ "$part" != duo-mute ] || { voices; VOICE=8554 FRONT=emulated; }
         card 0
