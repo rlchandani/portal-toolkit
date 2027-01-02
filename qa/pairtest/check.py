@@ -23,6 +23,7 @@ import doorbell                                             # noqa: E402
 import duo                                                  # noqa: E402
 import facts                                                # noqa: E402
 import listen                                               # noqa: E402
+import goodbye                                              # noqa: E402
 import looks                                                # noqa: E402
 import longer                                               # noqa: E402
 import mixed                                                # noqa: E402
@@ -43,7 +44,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
-NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **trio.NAMES}
+NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **goodbye.NAMES, **trio.NAMES}
 
 
 class Log:
@@ -143,7 +144,7 @@ def two_portals(given) -> int:
         test = next(kind for kind, names in ((listen.ListenTest, listen.NAMES), (turn.TurnTest, turn.NAMES), (doorbell.DoorbellTest, doorbell.NAMES),
                                              (busy.BusyTest, busy.NAMES), (longer.LongerTest, longer.NAMES),
                                              (alarm.AlarmTest, alarm.NAMES), (mixed.MixedTest, mixed.NAMES),
-                                             (stays.StaysTest, stays.NAMES), (dialled.DialledTest, dialled.NAMES), (looks.LooksTest, looks.NAMES), (power.PowerTest, power.NAMES), (mute.MuteTest, mute.NAMES),
+                                             (stays.StaysTest, stays.NAMES), (dialled.DialledTest, dialled.NAMES), (looks.LooksTest, looks.NAMES), (power.PowerTest, power.NAMES), (mute.MuteTest, mute.NAMES), (goodbye.GoodbyeTest, goodbye.NAMES),
                                              (duo.DuoTest, duo.NAMES)) if given.part in names)
         running = test(*rooms, results, given.out)
         running.newer = given.launcher          # mixed.py updates to it
@@ -209,7 +210,7 @@ def main() -> int:
     given = arguments()
     if given.part in trio.NAMES:
         return phone_and_two(given)
-    if given.part in {**duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES}:
+    if given.part in {**duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **goodbye.NAMES}:
         return two_portals(given)
 
     def device(serial: str) -> Device:
