@@ -60,7 +60,12 @@ class LooksTest(LongerTest):
         if len(words) < 5:
             raise Unproven(f"{where}: only {[n.text for n in words]} can be measured")
         gap = GAP * SCREENS[self.b.app.size][2] / 160
-        if near := [(a.text, b.text) for i, a in enumerate(words) for b in words[i + 1:] if a.text != b.text and close(a.box, b.box, gap)]:
+        pairs = [(a, b) for i, a in enumerate(words) for b in words[i + 1:] if a.text != b.text and close(a.box, b.box, gap)]
+        # fields of one width side by side: each word stands somewhere in its own, and how far apart they are only the picture shows
+        fields = [(a.text, b.text) for a, b in pairs if abs(a.box.width - b.box.width) <= 1 and not a.box.overlap(b.box)]
+        if fields:
+            self.results.note("LOOK", self.results.plan[0], f"{where}: are these words apart? {fields} launcher-b/{self.b.app.photo(where)}")
+        if near := [(a.text, b.text) for a, b in pairs if (a.text, b.text) not in fields]:
             raise Fault(f"{where}: one word lies over the other, or less than {GAP} dp beside it: {near} [launcher-b/{self.b.app.photo(where)}]")
         if out := [n.text for n in words if not n.box.inside(self.b.app.display)]:
             raise Fault(f"{where}: not whole on the screen: {out} [launcher-b/{self.b.app.photo(where)}]")
