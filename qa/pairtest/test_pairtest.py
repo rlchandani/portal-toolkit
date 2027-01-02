@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 import between              # noqa: E402
+import check                # noqa: E402
 import pairtest             # noqa: E402
 import phone                # noqa: E402
 from pairtest import FERN, OFFERED, OWNER       # noqa: E402
@@ -447,6 +448,37 @@ class Way(unittest.TestCase):
     def test_the_launcher_away(self):
         self.way.port = 1
         self.assertRaises((OSError, http.client.HTTPException), self.ask, "/remote/timers")
+
+
+
+class Marks(unittest.TestCase):
+    """Android drops lines when many come at once: the mark is written again until it is in the file."""
+    def log(self, folder, lost):
+        path, written = Path(folder) / "logcat.txt", []
+
+        def shell(command, **_):
+            if command.startswith("log -t"):
+                written.append(command)
+                if len(written) > lost:
+                    with path.open("a") as file:
+                        file.write(f"01-02 16:04:18.814  1  1 I {check.MARK}: {command.split()[-1]}\n")
+            return ""
+        path.write_text("")
+        device = mock.Mock(shell=shell)
+        return check.Log(device, path), written
+
+    def test_dropped_mark_is_written_again(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check.time, "sleep"):
+            log, written = self.log(folder, lost=3)
+            self.assertEqual(len(written), 4)
+            self.assertIn("end", log.end())
+            self.assertEqual(len(written), 5)
+
+    def test_mark_that_never_arrives_is_said(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check.time, "sleep"):
+            log, written = self.log(folder, lost=1000)
+            self.assertEqual(len(written), check.TRIES)
+            self.assertRaisesRegex(Unproven, "no begin mark", log.end)
 
 
 if __name__ == "__main__":

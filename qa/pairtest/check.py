@@ -45,6 +45,7 @@ from results import Fault, Results, Stopped, Unproven       # noqa: E402
 
 LOG = ("log/complete", "log/no-crash")
 MARK = "phonekit"
+TRIES = 15
 NAMES = {**pairtest.NAMES, **ring.NAMES, **connected.NAMES, **nearby.NAMES, **whereis.NAMES, **address.NAMES, **gate.NAMES, **duo.NAMES, **listen.NAMES, **turn.NAMES, **doorbell.NAMES, **busy.NAMES, **longer.NAMES, **alarm.NAMES, **mixed.NAMES, **stays.NAMES, **dialled.NAMES, **looks.NAMES, **power.NAMES, **mute.NAMES, **goodbye.NAMES, **trio.NAMES}
 
 
@@ -54,18 +55,29 @@ class Log:
         self.device, self.path = device, path
         device.shell("logcat -G 16M", must=False)
         self.process = device.follow_log(path)
-        device.shell(f"log -t {MARK} begin")
+        self.mark("begin")
+
+    def mark(self, word: str) -> None:
+        """Android drops lines when many come at once, as after its start: written again until it is in the file."""
+        for _ in range(TRIES):
+            self.device.shell(f"log -t {MARK} {word}")
+            time.sleep(1)
+            if self.marked(self.path.read_text(encoding="utf-8", errors="replace"), word):
+                return
+
+    @staticmethod
+    def marked(text: str, word: str) -> bool:
+        return any(MARK in line and word in line for line in text.splitlines())
 
     def end(self) -> str:
         """Its text; what is missing raises."""
         if self.process:
-            self.device.shell(f"log -t {MARK} end")
+            self.mark("end")
             time.sleep(4)
             self.stop()
         text = self.path.read_text(encoding="utf-8", errors="replace")
-        marks = [line for line in text.splitlines() if MARK in line]
         for word in ("begin", "end"):
-            if not any(word in line for line in marks):
+            if not self.marked(text, word):
                 raise Unproven(f"{self.path.name} has no {word} mark")
         return text
 
