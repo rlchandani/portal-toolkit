@@ -34,6 +34,27 @@ class Words(unittest.TestCase):
         self.assertFalse(power.stopped(STOP.format(999.4) + STOP.format(1006), 1000, 1005))
 
 
+class Timers(unittest.TestCase):
+    def test_ends_in_both_rooms(self):
+        """The one that rings in the listening room has to go too: its card lies over the page."""
+        for deaf, seen in ((None, None), ("10.1", "Kit den"), ("10.2", "Kit room")):
+            a, b = mock.Mock(line="10.2"), mock.Mock(line="10.1", key="ab" * 32)
+            a.name, b.name, b.app.now.return_value = "Kit room", "Kit den", (1000, 0)
+            states = {"10.1": "ring", "10.2": "ring"}
+            a.has.side_effect, b.has.side_effect = (lambda _, at=at: {"timers": [{"id": "t1", "state": states[at]}]} for at in ("10.2", "10.1"))
+            test = power.PowerTest(a, b, mock.Mock(), Path("/nowhere"))
+            test.ringing, now = ["t1"], [0.0]
+            test.clock = lambda: now.append(now[-1] + 1) or now[-1]
+            with mock.patch.object(power.socket, "socket") as line:
+                line.return_value.__enter__.return_value.sendto.side_effect = lambda _, to: states.update({to[0]: "done"} if to[0] != deaf else {})
+                if seen:
+                    with self.assertRaisesRegex(Unproven, seen):
+                        test.no_timers()
+                else:
+                    test.no_timers()
+                    self.assertEqual(test.ringing, [])
+
+
 class Model(power.PowerTest):
     def __init__(self, results, out, wrong):
         self.wrong, self.now, self.open, self.said, self.events, self.due, self.opened, self.lost_at, self.tries = wrong, 1000.0, False, "", "", None, 0.0, 0.0, 0

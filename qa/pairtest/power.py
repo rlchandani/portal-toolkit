@@ -8,8 +8,11 @@ no more and is told. Once with the key alone, once with a timer that lights the 
 moment is read from Android's own log. The listener goes on trying to come back; that must not open the microphone again."""
 import re
 import secrets
+import socket
 
 from alarm import slept
+from busy import ATTIC
+from doorbell import PORT, message
 from longer import LongerTest
 from listen import SOUND
 from results import Fault, Unproven
@@ -65,6 +68,18 @@ class PowerTest(LongerTest):
         if not room.app.look().has(shows):
             room.app.press(name)
         room.app.wait(f"“{shows}”", lambda s: s.has(shows), 10)
+
+    def no_timers(self) -> None:
+        """The timer of the try before rings in both rooms, and its card would lie over the page of either."""
+        for number in self.ringing:
+            wire = message(self.b.key, self.b.app.now()[0], "timer_update", self.timer_is(number, "done", 0, 99), ATTIC)
+            for room in (self.b, self.a):
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as line:
+                    line.sendto(wire, (room.line, PORT))
+            for room in (self.b, self.a):
+                if not self.until(lambda room=room: self.state(room, number) in ("done", "unknown"), 8):
+                    raise Unproven(f"the timer of the try before still rings in {room.name}")
+        self.ringing = []
 
     def begins(self) -> None:
         self.b.app.device.shell("input keyevent KEYCODE_WAKEUP")
