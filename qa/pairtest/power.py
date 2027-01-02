@@ -217,8 +217,8 @@ class PowerTest(LongerTest):
 
     def closed_for_long(self) -> str:
         self.b.app.device.shell("input keyevent KEYCODE_WAKEUP")
-        if not any(LOST in text for text in self.words()):
-            raise Unproven(f"{self.a.name} does not try to come back: {self.words()}")
+        if not self.until(lambda: any(LOST in text for text in self.words()), 10):
+            raise Unproven(f"{self.a.name} does not try to come back: {self.a.app.look().texts[-8:]}")
         begun = self.clock()
         while (at := self.clock() - begun) < WATCH:
             if self.microphone(self.b):
@@ -260,8 +260,14 @@ class PowerTest(LongerTest):
                 break
         if hits < ENOUGH or sure < SURE:
             raise Unproven(f"{hits} of {len(told)} tries met the moment, in {sure} the page was never stopped; wanted are {ENOUGH} and {SURE}: {told}")
-        after = f"; {self.closed_for_long()}" if work == self.broadcasts else ""
-        return f"{hits} tries met the moment{after}. Tries: {told}"
+        words = f"{hits} tries met the moment and passed: {told}"
+        if work != self.broadcasts:
+            return words
+        self.no_timers()                                # the card of the last one lies over what the listener says
+        try:
+            return f"{words}; {self.closed_for_long()}"
+        except (Fault, Unproven) as error:
+            raise type(error)(f"{error}. Before that, {words}") from error
 
     def started(self) -> None:
         number = secrets.token_hex(6)

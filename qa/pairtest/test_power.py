@@ -88,8 +88,17 @@ class Model(power.PowerTest):
     def records(self):
         self.open, self.said, self.events, self.due, self.opened = True, "", "", None, self.now
 
+    def no_timers(self):
+        self.card = False
+
+    card = False
+
+    def words(self):
+        """The card of a timer that still rings lies over the page."""
+        return [] if self.card and self.wrong != "sees through" and self.now - self.due > 12 else super().words()
+
     def started(self):
-        self.tries += 1
+        self.tries, self.card = self.tries + 1, True
         self.due = self.now + power.TIMER
 
     def microphone(self, _):
