@@ -37,8 +37,6 @@ class Model(goodbye.GoodbyeTest):
         a.app.look.side_effect = lambda: mock.Mock(texts=[self.said], has=lambda _: self.trying)
         a.app.tap.side_effect = lambda *_: self.connects()
         b.app.press.side_effect = lambda label: self.over(label)
-        b.app.device.shell.side_effect = lambda command, **_: (
-            f"RECORD_AUDIO: allow; time=+{int((self.now - self.shut) * 1000) + 9000}ms ago; duration=+9000ms" if "appops" in command else "")
         super().__init__(a, b, results, out)
         self.line = mock.Mock()
 
@@ -78,7 +76,9 @@ class Model(goodbye.GoodbyeTest):
     shut = 0.0
 
     def microphone(self, _):
-        return self.open or self.now < self.shut
+        open_ = self.open or self.now < self.shut
+        self.now += 15 if self.wrong == "slow answers" else 0.1
+        return open_
 
     def arrives(self, _=3.0):
         return 33000.0 if self.open else 0.0
@@ -90,11 +90,6 @@ class Goodbye(unittest.TestCase):
         with self.assertRaises(Unproven):
             goodbye.tries("Chain OUTPUT")
 
-    def test_ended_ago(self):
-        self.assertAlmostEqual(goodbye.ended_ago("RECORD_AUDIO: allow; time=+31s200ms ago; duration=+14s100ms"), 17.1)
-        with self.assertRaises(Unproven):
-            goodbye.ended_ago("No operations.")
-
     def outcome(self, wrong=""):
         names = list(goodbye.NAMES["duo-goodbye"])
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -104,7 +99,7 @@ class Goodbye(unittest.TestCase):
             return "".join(results.found[name][0][0] for name in names)
 
     def test_all(self):
-        for wrong, seen in (("", "PPP"), ("known fault", "PFF"), ("says it only", "PFF"), ("comes back", "FFF"), ("stays open", "FFF"), ("late", "FFF"), ("never again", "FFF")):
+        for wrong, seen in (("", "PPP"), ("known fault", "PFF"), ("says it only", "PFF"), ("comes back", "FFF"), ("stays open", "FFF"), ("late", "FFF"), ("slow answers", "PPP"), ("never again", "FFF")):
             with self.subTest(wrong):
                 self.assertEqual(self.outcome(wrong), seen, self.said)
 

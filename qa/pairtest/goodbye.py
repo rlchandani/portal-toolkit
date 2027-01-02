@@ -5,10 +5,8 @@
 
 """The end of a broadcast, as the Portal that listens to it learns of it: somebody taps Stop, leaves the page, or the screen goes off. Each time
 it should be told that it is over, and not try to come back. Afterwards both can do it again, without a new start."""
-import re
-
 from listen import SOUND
-from power import LOST, SOON, UNITS, PowerTest, opened_ago
+from power import LOST, SOON, PowerTest
 from results import Fault, Unproven
 
 NAMES = {"duo-goodbye": ("duo-goodbye/stop", "duo-goodbye/another-page", "duo-goodbye/screen-off")}
@@ -24,14 +22,6 @@ def tries(table: str) -> int:
     if not counts:
         raise Unproven(f"nothing counts the connections: {table[:200]}")
     return sum(counts)
-
-
-def ended_ago(appops: str) -> float:
-    """Seconds since the microphone was closed, in "cmd appops get ... RECORD_AUDIO": how long ago it was opened, less how long it was open."""
-    found = re.search(r"; duration=\+((?:\d+(?:ms|[dhms]))+)", appops)
-    if not found:
-        raise Unproven(f"Android does not say how long the microphone was open: {appops[:160]}")
-    return opened_ago(appops) - sum(int(number) * UNITS[unit] for number, unit in re.findall(r"(\d+)(ms|[dhms])", found[1]))
 
 
 class GoodbyeTest(PowerTest):
@@ -50,13 +40,16 @@ class GoodbyeTest(PowerTest):
     def connections(self) -> int:
         return tries(self.a.app.device.shell("iptables -L OUTPUT -v -x -n"))
 
-    def closing(self, begun: float):
-        """Seconds from `begun` until B's microphone was closed, by Android's own record: asking may take longer than the closing."""
-        if not self.until(lambda: not self.microphone(self.b), 20):
-            return None
-        asked = self.clock()
-        told = self.b.app.device.shell("cmd appops get com.immortal.launcher.debug RECORD_AUDIO", must=False)
-        return max(0.0, asked - begun - ended_ago(told))
+    def closing(self, begun: float) -> tuple:
+        """Seconds from `begun`: when B's microphone was last seen open (asking may take long, so its beginning counts), and when it was first
+        seen closed, or None."""
+        last = 0.0
+        while (asked := self.clock() - begun) < 20:
+            if not self.microphone(self.b):
+                return last, self.clock() - begun
+            last = asked
+            self.b.app.pause(0.3)
+        return last, None
 
     def says(self) -> list:
         return [text for text in self.a.app.look().texts if ENDED in text or LOST in text]
@@ -68,9 +61,9 @@ class GoodbyeTest(PowerTest):
             raise Unproven("the listener's connection was not counted")
         act()
         begun, wrong = self.clock(), []
-        closed = self.closing(begun)
-        if closed is None or closed > SOON:
-            wrong.append(f"{self.b.name}'s microphone is open for {'longer than 20' if closed is None else f'{closed:.1f}'} s")
+        last, closed = self.closing(begun)
+        if closed is None or last > SOON:
+            wrong.append(f"{self.b.name}'s microphone is still open after {last:.1f} s")
         said = self.until(self.says, TOLD) or []
         # with a dark screen for a minute the emulator turns its Wi-Fi off; and nobody has to touch the page for what follows
         self.b.app.device.shell("input keyevent KEYCODE_WAKEUP")
@@ -86,7 +79,7 @@ class GoodbyeTest(PowerTest):
             wrong.append(f"{self.a.name} takes it for a lost connection")
         if again:
             wrong.append(f"{self.a.name} tries {again} times within a minute to come back")
-        words = f"{how}: microphone closed after {'-' if closed is None else f'{closed:.1f}'} s; {self.a.name} says {sorted(heard)}, {again} new connections in a minute"
+        words = f"{how}: microphone {'never seen closed' if closed is None else f'seen closed {closed:.1f} s later, seen open until {last:.1f} s'}; {self.a.name} says {sorted(heard)}, {again} new connections in a minute"
         try:
             words = f"{words}; {self.once_more()}"
         except Unproven as error:
